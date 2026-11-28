@@ -4,12 +4,14 @@ const fs = require('fs');
 const http = require('http');
 const { WebSocketServer } = require('ws');
 const ConsoleServer = require('./server/console-server.js');
+const Dashboard = require('./server/dashboard.js');
+
+const dashboard = Dashboard.enabled() ? new Dashboard() : null;
+if (dashboard) dashboard.captureConsole();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 6598;
 
-// The console: show file, patch, programmer, pools, effects, output (Art-Net).
-// Every webpage is a remote over /ws. Shows are saved in ./shows.
 const consoleServer = new ConsoleServer({ showsDir: process.env.SHOWS_DIR || path.join(__dirname, 'shows') });
 
 app.use(express.json());
@@ -43,11 +45,11 @@ app.get('/', (req, res) => {
 });
 
 const server = http.createServer(app);
-// fixture types (parsed GDTF) can be several MB — allow big messages
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 * 1024 });
 wss.on('connection', (ws, req) => consoleServer.attach(ws, req));
 
 server.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}/`);
     console.log(`Console engine active — remotes connect on ws://localhost:${PORT}/ws`);
+    if (dashboard) dashboard.start({ consoleServer, port: PORT });
 });

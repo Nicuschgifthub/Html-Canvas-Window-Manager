@@ -100,11 +100,20 @@ class ConsoleServer {
 
     attach(ws, req) {
         const address = req && req.socket ? req.socket.remoteAddress : '?';
-        const client = { id: this._nextClientId++, name: null, address };
+        const client = {
+            id: this._nextClientId++, name: null, address,
+            userAgent: req && req.headers ? String(req.headers['user-agent'] || '') : '',
+            connectedAt: Date.now(),
+            // traffic counters (server/dashboard.js shows them)
+            stats: { inMsgs: 0, inBytes: 0, outMsgs: 0, outBytes: 0, cmds: 0, calls: 0, lastIn: null }
+        };
         this.clients.set(ws, client);
         console.log(`[Console] remote #${client.id} connected (${address}) — ${this.clients.size} connected`);
 
         ws.on('message', (data, isBinary) => {
+            client.stats.inMsgs++;
+            client.stats.inBytes += data.length || 0;
+            client.stats.lastIn = Date.now();
             if (isBinary) return;
             let msg;
             try { msg = JSON.parse(data.toString()); } catch (e) { return; }
@@ -134,12 +143,14 @@ class ConsoleServer {
     handle(ws, msg) {
         switch (msg.type) {
             case 'cmd': {
+                this._count(ws, 'cmds');
                 const result = CommandEngine.run(msg.line);
                 if (!result.ok) console.warn(`[Console] "${msg.line}": ${result.error}`);
                 this._changed();
                 return;
             }
             case 'call': {
+                this._count(ws, 'calls');
                 let reply;
                 try {
                     const result = this._call(msg.target, msg.method, Array.isArray(msg.args) ? msg.args : []);
@@ -341,11 +352,22 @@ class ConsoleServer {
         };
     }
 
+    _count(ws, key) {
+        const c = this.clients.get(ws);
+        if (c) c.stats[key]++;
+    }
+
     // ── sending ──────────────────────────────────────────────────────────
 
     _send(ws, msg) {
         if (ws.readyState !== 1) return;
-        ws.send(typeof msg === 'string' || Buffer.isBuffer(msg) ? msg : JSON.stringify(msg));
+        const data = typeof msg === 'string' || Buffer.isBuffer(msg) ? msg : JSON.stringify(msg);
+        const c = this.clients.get(ws);
+        if (c) {
+            c.stats.outMsgs++;
+            c.stats.outBytes += Buffer.isBuffer(data) ? data.length : Buffer.byteLength(data);
+        }
+        ws.send(data);
     }
 
     _broadcast(msg) {

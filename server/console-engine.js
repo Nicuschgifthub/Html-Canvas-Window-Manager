@@ -42,6 +42,7 @@ class ConsoleEngine {
 
         this._timer = null;
         this._frameMs = 0;               // render time of the last frame
+        this.stats = { frames: 0, renders: 0 };
 
         this._restartLoop();
         setInterval(() => this._sendMonitor(), MONITOR_INTERVAL_MS);
@@ -80,12 +81,14 @@ class ConsoleEngine {
 
     _frame() {
         const now = Date.now();
+        this.stats.frames++;
         // nothing moves without effects — only re-render after a change
         if (this._renderNow || this.effects.hasRunning()) {
             this._renderNow = false;
             const t0 = process.hrtime.bigint();
             this._render(now);
             this._frameMs = Number(process.hrtime.bigint() - t0) / 1e6;
+            this.stats.renders++;
         }
         if (!this.settings.enabled) return;
 
