@@ -8,10 +8,12 @@
 class FGMShowPanel {
     static _message = null;
 
+    /** DD:MM:YYYY HH:MM (24 h) */
     static _time(ms) {
         if (!ms) return '—';
         const d = new Date(ms);
-        return `${d.toLocaleDateString()} ${d.toLocaleTimeString().slice(0, 5)}`;
+        const p = (n) => String(n).padStart(2, '0');
+        return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
     }
 
     static async open() {

@@ -200,6 +200,17 @@ class ConsoleServer {
                 store.getShowFile().name = clean;
                 return store.info();
             },
+            /** Name of a page in the page menu; empty = back to "Page n". */
+            setPageName: (page, name) => {
+                const n = Number(page);
+                if (!Number.isInteger(n) || n < 0) throw new Error('Invalid page');
+                const show = store.getShowFile();
+                show.pageNames = show.pageNames || {};
+                const clean = String(name || '').trim().slice(0, 40);
+                if (clean) show.pageNames[n] = clean;
+                else delete show.pageNames[n];
+                return show.pageNames;
+            },
             info: () => store.info(),
             list: () => store.list(),
             save: () => store.save(),
@@ -220,7 +231,7 @@ class ConsoleServer {
 
     /** Top level show keys that are sent as they are (types / patch / pages / memory have their own). */
     static get SHOW_KEYS() {
-        return ['version', 'name', 'description', 'createdByHCWType', 'info', 'settings', 'hcwSettings', 'media'];
+        return ['version', 'name', 'description', 'createdByHCWType', 'info', 'settings', 'hcwSettings', 'media', 'pageNames'];
     }
 
     _snapshot() {

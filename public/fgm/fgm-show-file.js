@@ -96,6 +96,20 @@ class FGMShowFile {
         presetGroup.updatePreset(pageNumber, { color: GLOBAL_STYLES.FIELDS.PRESETS.HIGHLIGHT_COLOR });
     }
 
+    /** Page menu buttons show the show's page names (LABEL + tap a page). */
+    applyPageNames() {
+        const menu = HCWDB.getContextFieldByLocationId(GLOBAL_CORE.CONTEXT_FIELDS.PAGE_MENU.LOCATION_ID);
+        if (!menu || !Array.isArray(menu.presets)) return;
+        const names = this.showFile.pageNames || {};
+        menu.presets.forEach(p => {
+            const d = p.getData && p.getData();
+            if (!d || d._pageChangeTo === undefined) return;
+            const n = Number(d._pageChangeTo);
+            p.setLabel(names[n] || (n === 0 ? 'Menu' : `Page ${n}`));
+        });
+        if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
+    }
+
     setPageCursor(pageNumber = this.pageCursor) {
         this.pageCursor = pageNumber;
         try { sessionStorage.setItem(FGMShowFile.PAGE_KEY, String(pageNumber)); } catch (e) { /* private mode */ }
@@ -224,6 +238,7 @@ class FGMShowFile {
 
         this.showFile.pages.content = pages || {};
         HCWDB._syncIndexes();
+        this.applyPageNames();
         this.setPageCursor();
         this._layoutSig = full && !incoming.length ? null : this.layoutSignature(); // new show: send the default menus
         if (typeof FGMMapping !== 'undefined') FGMMapping.refreshAll(true);

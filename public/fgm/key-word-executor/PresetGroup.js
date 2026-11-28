@@ -39,6 +39,11 @@ class KYEPresetGroup {
         return {
             _pageChangeTo(data) {
                 const { presetGroup, preset, presetData, thisFunctionData } = data;
+                // LABEL armed → name this page (the server asks for the name) instead of switching
+                if (Pools.armed && Pools.armed.action === 'label') {
+                    ConsoleLink.command(`Page ${Number(thisFunctionData)}`);
+                    return;
+                }
                 presetGroup.updateAllPresets({ color: null });
                 preset.setColor(GS.FIELDS.PRESETS.HIGHLIGHT_COLOR);
                 FGMShowHandler.setPageCursor(thisFunctionData);

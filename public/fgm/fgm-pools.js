@@ -80,6 +80,7 @@ class FGMPools {
     static async _onServerRequest(request) {
         try {
             if (request.action === 'label') await this._label(request);
+            else if (request.action === 'pageLabel') await this._pageLabel(request);
             else if (request.action === 'make') await this._make(request);
         } catch (e) {
             console.error('Pool dialog:', e);
@@ -94,6 +95,16 @@ class FGMPools {
         });
         FGMShowHandler.setPageCursor();
         if (value !== null) await Pools.setLabel(pool, slot, String(value).trim());
+    }
+
+    static async _pageLabel({ page, name }) {
+        const value = await FGMModal.input({
+            label: `Name of page ${page} (empty = default)`,
+            initial: name,
+            verify: (v) => String(v).trim().length <= 40 ? { valid: true, infoText: '' } : { valid: false, infoText: 'Max 40 characters' }
+        });
+        FGMShowHandler.setPageCursor();
+        if (value !== null) await ConsoleLink.Show.setPageName(page, String(value).trim());
     }
 
     /** MAKE → effect slot: empty → pick a template, then edit it in the Effect Engine. */
@@ -162,6 +173,7 @@ class FGMPools {
     static armedText() {
         if (!Pools.armed) return null;
         if (Pools.armed.action === 'make') return 'MAKE → tap an Effects slot (background = cancel)';
+        if (Pools.armed.action === 'label') return 'LABEL → tap a pool slot or a page (background = cancel)';
         return `${Pools.armed.action.toUpperCase()} → tap a pool slot (background = cancel)`;
     }
 }

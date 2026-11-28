@@ -1,5 +1,8 @@
 ﻿node_modules/
 we-need.txt
+.claude
 
 # show files written by the console server
 shows/
+WORKFLOW-SERVER.md
+WORKFLOW.md

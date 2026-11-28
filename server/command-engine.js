@@ -11,6 +11,9 @@
  *   Key store | make | delete | label | selectAll | clearSelection | clear | highlight | next | prev
  *   Pool pool_type_color 5                     tap on a pool slot (recall, or the armed STORE / …)
  *   ChannelSet Gobo1 'Gobo 3'                  named channel set on the selection
+ *   Page 3                                     tap on a page button — only does something while
+ *                                              LABEL is armed (asks that remote for the page name);
+ *                                              switching pages is local to each remote
  *   Disarm                                     cancel an armed STORE / MAKE / DELETE / LABEL
  *   Highlight [on | off | toggle]
  *   Clear                                      same as Key clear
@@ -80,6 +83,16 @@ class CommandEngine {
                 const [attribute, setName] = rest;
                 if (!attribute || !setName) return { ok: false, error: "ChannelSet <attribute> '<set>'" };
                 Mapping.channelSet(attribute, setName);
+                return { ok: true };
+            }
+            case 'page': {
+                const page = Number(rest[0]);
+                if (!Number.isInteger(page) || page < 0) return { ok: false, error: 'Page <number>' };
+                if (Pools.armed && Pools.armed.action === 'label') {
+                    Pools.disarm();
+                    const names = FGMShowHandler.getShowFile().pageNames || {};
+                    Pools.uiRequest && Pools.uiRequest({ action: 'pageLabel', page, name: names[page] || (page === 0 ? 'Menu' : `Page ${page}`) });
+                }
                 return { ok: true };
             }
             case 'disarm':

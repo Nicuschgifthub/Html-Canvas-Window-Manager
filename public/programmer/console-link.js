@@ -200,6 +200,7 @@ class ConsoleLinkClient {
         if (msg.full) FGMShowHandler.applyLayout(msg.show.pages ? msg.show.pages.content : {}, true);
         else if (msg.pages) FGMShowHandler.applyLayout(msg.pages, false);
 
+        if (msg.show && 'pageNames' in msg.show) FGMShowHandler.applyPageNames();
         if (msg.show && msg.show.settings && typeof DMXOutput !== 'undefined') DMXOutput._emit('settings', DMXOutput.getSettings());
 
         if (msg.full) {

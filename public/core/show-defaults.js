@@ -30,6 +30,8 @@ class ShowDefaults {
                 lineColor: '#00ff95'
             },
             media: {},
+            // names of the pages in the page menu, page number → name (LABEL + tap a page)
+            pageNames: {},
             // parsed GDTF fixture types, key → model (see GDTFParser)
             fixtureTypes: {},
             // patched fixtures: [{ fid, name, typeKey, modeName, universe, address, invertPan, invertTilt }]
@@ -61,6 +63,7 @@ class ShowDefaults {
         out.settings = { ...base.settings, ...(show.settings || {}) };
         out.settings.artnet = { ...ShowDefaults.ARTNET, ...((show.settings || {}).artnet || {}) };
         out.hcwSettings = { ...base.hcwSettings, ...(show.hcwSettings || {}) };
+        if (!out.pageNames || typeof out.pageNames !== 'object') out.pageNames = {};
         out.pages = { content: (show.pages && show.pages.content) || {} };
         out.memory = { ...base.memory, ...(show.memory || {}) };
         out.memory.mapping = { controls: {}, ...(out.memory.mapping || {}) };

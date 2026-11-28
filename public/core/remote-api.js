@@ -25,7 +25,7 @@ const REMOTE_API = {
     Mapping: ['set', 'moveLocation', 'remove'],
     Pools: ['setLabel', 'arm', 'disarm', 'slotPressed'],
     // the show file itself (server/show-api.js)
-    Show: ['setLayout', 'setArtnet', 'setSettings', 'setName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'upload', 'export']
+    Show: ['setLayout', 'setArtnet', 'setSettings', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'upload', 'export']
 };
 
 globalThis.REMOTE_API = REMOTE_API;
