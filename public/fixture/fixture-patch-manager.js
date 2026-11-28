@@ -6,6 +6,8 @@
  *   PatchManager.getFixture(fid) / getAllFixtures()
  *
  * Everything is persisted in the show file (`fixtureTypes` + `patch`).
+ * The console server owns it; every webpage has a copy (hydrate) whose
+ * changing methods are forwarded to the server (see ConsoleLink.REMOTE).
  * Listeners get ('patchChanged' | 'typesChanged', data).
  */
 class FixturePatchManager {
@@ -216,6 +218,31 @@ class FixturePatchManager {
         this._emit('patchChanged', {});
     }
 
+    /**
+     * Webpage copy only: take the server's types and / or patch as they are.
+     * Types are replaced first so the patch is built against them.
+     */
+    hydrate({ types = null, patch = null } = {}) {
+        if (types) {
+            this._types = types;
+            this._emit('typesChanged', {});
+        }
+        if (patch || types) {
+            const entries = patch || this.toJSON();
+            this._fixtures = new Map();
+            entries.forEach(entry => {
+                try {
+                    const p = this._createPatch(entry);
+                    this._fixtures.set(p.fid, p);
+                } catch (e) {
+                    console.warn(`PatchManager: could not restore FID ${entry.fid}: ${e.message}`);
+                }
+            });
+            this._sort();
+            this._emit('patchChanged', {});
+        }
+    }
+
     // ── events ───────────────────────────────────────────────────────────
 
     on(callback) {
@@ -233,3 +260,4 @@ class FixturePatchManager {
 const PatchManager = new FixturePatchManager();
 globalThis.PatchManager = PatchManager;
 globalThis.FixturePatchManager = FixturePatchManager;
+if (typeof module !== 'undefined') module.exports = PatchManager;

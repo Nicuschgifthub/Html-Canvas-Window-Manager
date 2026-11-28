@@ -1,6 +1,10 @@
 /**
  * FixtureLibrary — getting .gdtf files into the show.
  *
+ * The .gdtf is unpacked and parsed here in the browser (JSZip, and a canvas to
+ * shrink the wheel / gobo images); the parsed fixture type is then sent to
+ * the console server (PatchManager.addType is forwarded, see REMOTE_API).
+ *
  *   FixtureLibrary.listServerFiles()       → files in the server's ./gdtf folder
  *   FixtureLibrary.importServerFile(name)  → parse + add to PatchManager, returns typeKey
  *   FixtureLibrary.importFile(file)        → same for a dropped / picked File
@@ -29,7 +33,7 @@ class FixtureLibrary {
 
     static async importFile(file) {
         const type = await GDTFParser.loadFromFile(file, { fileName: file.name });
-        const key = PatchManager.addType(type);
+        const key = await PatchManager.addType(type);
         console.log(`%c 📁 Fixture type added: ${type.manufacturer} ${type.name} → "${key}"`,
             'background:#1a3322; color:#00ff95; font-size:11px; padding:2px 6px; border-radius:3px;');
         return key;

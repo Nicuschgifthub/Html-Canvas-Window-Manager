@@ -106,7 +106,7 @@ class FGMAssignPanel {
             assignment = { type };
         }
 
-        FGMMapping.set(loc, assignment);
+        await FGMMapping.set(loc, assignment);
         return assignment;
     }
 

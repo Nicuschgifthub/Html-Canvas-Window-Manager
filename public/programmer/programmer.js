@@ -1,6 +1,10 @@
 /**
  * FixtureProgrammer — fixture selection + programmer values.
  *
+ * Runs on the console server (the real one) and on every webpage as a copy
+ * that the server keeps up to date (hydrate). On the webpage the methods that
+ * change something are forwarded to the server (see ConsoleLink.REMOTE).
+ *
  * Values are stored per fixture and channel as the raw DMX value at the
  * channel's resolution, together with the attribute / channel function that
  * produced it. That keeps 16 bit channels exact and lets one DMX channel carry
@@ -317,6 +321,75 @@ class FixtureProgrammer {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    //  Replication (server → webpage copies)
+    // ─────────────────────────────────────────────────────────────────────
+
+    /** Every programmer value as "fid\tchannelKey" → [fid, channelKey, attribute, fnIndex, raw]. */
+    snapshotValues() {
+        const out = new Map();
+        this._values.forEach((map, fid) => {
+            map.forEach((e, key) => out.set(`${fid}\t${key}`, [fid, key, e.attribute, e.fnIndex, e.raw]));
+        });
+        return out;
+    }
+
+    /**
+     * Webpage copy only: apply what the server sent.
+     * { full?, set: [[fid, key, attribute, fnIndex, raw]], del: [[fid, key]], selection?, highlight? }
+     */
+    hydrate({ full = false, set = [], del = [], selection, highlight } = {}) {
+        let valuesChanged = full || set.length > 0 || del.length > 0;
+        if (full) this._values.clear();
+        del.forEach(([fid, key]) => {
+            const map = this._values.get(fid);
+            if (!map) return;
+            map.delete(key);
+            if (!map.size) this._values.delete(fid);
+        });
+        set.forEach(([fid, key, attribute, fnIndex, raw]) => {
+            let map = this._values.get(fid);
+            if (!map) { map = new Map(); this._values.set(fid, map); }
+            map.set(key, { attribute, fnIndex, raw });
+        });
+        if (Array.isArray(selection)) {
+            const changed = selection.length !== this.selection.length || selection.some((v, i) => v !== this.selection[i]);
+            if (changed) {
+                this.selection = [...selection];
+                this._emit('selection', { selection: [...selection] });
+            }
+        }
+        if (highlight !== undefined && !!highlight !== this.highlight) {
+            this.highlight = !!highlight;
+            this._emit('highlight', { highlight: this.highlight });
+        }
+        if (valuesChanged) this._emit('values', { reason: 'server' });
+    }
+
+    /** Programmer content for the show file (restored after a server restart). */
+    toJSON() {
+        return { values: [...this.snapshotValues().values()], selection: [...this.selection], highlight: this.highlight };
+    }
+
+    loadJSON(data) {
+        this._values.clear();
+        this.selection = [];
+        this.highlight = false;
+        if (data && Array.isArray(data.values)) {
+            data.values.forEach(([fid, key, attribute, fnIndex, raw]) => {
+                const fixture = this.patch.getFixture(fid);
+                if (!fixture || !fixture.getChannel(key)) return;
+                let map = this._values.get(fid);
+                if (!map) { map = new Map(); this._values.set(fid, map); }
+                map.set(key, { attribute, fnIndex, raw });
+            });
+        }
+        if (data && Array.isArray(data.selection)) this.selection = data.selection.filter(fid => this.patch.getFixture(fid));
+        if (data && data.highlight) this.highlight = true;
+        this._emit('selection', { selection: [...this.selection] });
+        this._emit('values', { reason: 'load' });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     //  Housekeeping / events
     // ─────────────────────────────────────────────────────────────────────
 
@@ -356,3 +429,4 @@ class FixtureProgrammer {
 const Programmer = new FixtureProgrammer(PatchManager);
 globalThis.Programmer = Programmer;
 globalThis.FixtureProgrammer = FixtureProgrammer;
+if (typeof module !== 'undefined') module.exports = Programmer;

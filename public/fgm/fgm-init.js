@@ -21,11 +21,13 @@ class FGMLoadFiles {
             '/fgm/fgm-mapping.js',
             '/fgm/fgm-pools.js',
             '/fgm/fgm-fixture-sheet.js',
+            '/fgm/fgm-effect-engine.js',
             // panels (config menu)
             '/fgm/panels/patch-panel.js',
             '/fgm/panels/assign-panel.js',
             '/fgm/panels/library-panel.js',
             '/fgm/panels/output-panel.js',
+            '/fgm/panels/show-panel.js',
             // Input devices
             'fgm/input-device-interactions/fgm-keyboard-interaction.js',
             'fgm/input-device-interactions/fgm-presetGroup-interaction.js',

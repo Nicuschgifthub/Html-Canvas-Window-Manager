@@ -39,7 +39,7 @@ class FGMPatchPanel {
                     await this.addFlow();
                 } else if (action.type === 'delete') {
                     const f = fixtures[action.rowIndex];
-                    if (f) PatchManager.removeFixture(f.fid);
+                    if (f) await PatchManager.removeFixture(f.fid);
                 } else if (action.type === 'cell') {
                     const f = fixtures[action.rowIndex];
                     if (f) await this.editCell(f, action.colIndex);
@@ -66,7 +66,7 @@ class FGMPatchPanel {
                         return r;
                     }
                 });
-                if (v !== null) PatchManager.updateFixture(f.fid, { fid: Number(v) });
+                if (v !== null) await PatchManager.updateFixture(f.fid, { fid: Number(v) });
                 return;
             }
             case 1: {
@@ -75,7 +75,7 @@ class FGMPatchPanel {
                     initial: f.name,
                     verify: (val) => String(val).trim() ? { valid: true, infoText: '' } : { valid: false, infoText: 'Empty' }
                 });
-                if (v !== null) PatchManager.updateFixture(f.fid, { name: String(v).trim() });
+                if (v !== null) await PatchManager.updateFixture(f.fid, { name: String(v).trim() });
                 return;
             }
             case 2:
@@ -84,7 +84,7 @@ class FGMPatchPanel {
             case 3: {
                 const mode = await this.chooseMode(f.type, f.modeName);
                 if (mode) {
-                    PatchManager.updateFixture(f.fid, { modeName: mode });
+                    await PatchManager.updateFixture(f.fid, { modeName: mode });
                     this._checkCollisions(PatchManager.getFixture(f.fid));
                 }
                 return;
@@ -93,7 +93,7 @@ class FGMPatchPanel {
                 const v = await FGMModal.input({ label: `Address of FID ${f.fid} (universe.address)`, initial: f.addressString, verify: FGMModal.verifyAddress() });
                 if (v !== null) {
                     const a = FGMModal.parseAddress(v);
-                    PatchManager.updateFixture(f.fid, a);
+                    await PatchManager.updateFixture(f.fid, a);
                     this._checkCollisions(PatchManager.getFixture(f.fid));
                 }
                 return;
@@ -122,7 +122,7 @@ class FGMPatchPanel {
         });
         if (!picked) return;
         const changes = { invertPan: picked.includes('pan'), invertTilt: picked.includes('tilt') };
-        targets.forEach(fid => PatchManager.updateFixture(fid, changes));
+        for (const fid of targets) await PatchManager.updateFixture(fid, changes);
         if (targets.length > 1) this._message = `✓ invert set on ${targets.length} fixtures`;
     }
 
@@ -199,7 +199,7 @@ class FGMPatchPanel {
         if (addr === null) return;
         const { universe, address } = FGMModal.parseAddress(addr);
 
-        const result = PatchManager.patch({ typeKey, modeName, count: Number(count), fid: Number(fid), universe, address });
+        const result = await PatchManager.patch({ typeKey, modeName, count: Number(count), fid: Number(fid), universe, address });
         this._message = result.errors.length
             ? `⚠ ${result.errors[0]}${result.errors.length > 1 ? ` (+${result.errors.length - 1})` : ''}`
             : `✓ patched ${result.fixtures.length}`;

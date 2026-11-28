@@ -7,7 +7,7 @@ class KYEFixtureSheet {
 
         if (params.subKeyword && params.subKeyword.toLowerCase() === 'row' && params.subId !== undefined) {
             const fid = Number(params.subId);
-            if (!isNaN(fid)) Programmer.toggle(fid);
+            if (!isNaN(fid)) ConsoleLink.command(`Select toggle ${fid}`);
         }
     }
 }

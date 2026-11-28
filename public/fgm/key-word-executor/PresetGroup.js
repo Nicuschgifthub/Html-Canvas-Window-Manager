@@ -43,11 +43,9 @@ class KYEPresetGroup {
                 preset.setColor(GS.FIELDS.PRESETS.HIGHLIGHT_COLOR);
                 FGMShowHandler.setPageCursor(thisFunctionData);
             },
-            _downloadShowFile(data) {
-                if (typeof FGMShowHandler !== 'undefined' && typeof FGMShowHandler.exportShowToFile === 'function') {
-                    FGMShowHandler.exportShowToFile();
-                }
-            },
+            // shows live on the console server — save / open / new / download (older shows have "Save Show")
+            _downloadShowFile() { FGMShowPanel.open(); },
+            _openShowPanel() { FGMShowPanel.open(); },
             _openShowfileSettings(data) {
                 if (typeof FGMWindowSettings !== 'undefined' && typeof FGMWindowSettings.openAndAwaitShowSettings === 'function') {
                     FGMWindowSettings.openAndAwaitShowSettings();
@@ -67,7 +65,8 @@ class KYEPresetGroup {
             _openPatch() { FGMPatchPanel.open(); },
             _openAssignments() { FGMAssignPanel.open(); },
             _openFixtureLibrary() { FGMLibraryPanel.open(); },
-            _openOutput() { FGMOutputPanel.open(); }
+            _openOutput() { FGMOutputPanel.open(); },
+            _openEffects() { FGMEffectEngine.openModal(); }
         };
     }
 }

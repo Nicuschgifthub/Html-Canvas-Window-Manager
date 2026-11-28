@@ -1,2 +1,5 @@
 ﻿node_modules/
 we-need.txt
+
+# show files written by the console server
+shows/

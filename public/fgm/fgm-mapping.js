@@ -1,5 +1,9 @@
 /**
- * FGMMapping — what each control on the surface does.
+ * FGMMapping — the webpage side of the control mapping: tags on the windows,
+ * the generated preset buttons, and feedback from the programmer onto faders,
+ * encoders and buttons. What a control *does* is decided on the console
+ * server (MappingCore, global `Mapping`): this class only turns user input
+ * into command lines and draws the state the server sends.
  *
  * Assignments are stored per location id in the show file
  * (memory.mapping.controls["1.003"] = { type, ... }):
@@ -17,41 +21,23 @@
  *   channelSets     Preset group → the named channel sets of an attribute
  *                   (gobos, colours, strobe modes …) for the selection
  *
- * Input:    keyword executors call FGMMapping.applyFromField(field) on user actions.
- * Feedback: programmer / patch changes update faders, encoders and preset groups
- *           (without emitting actions, so nothing loops back).
+ * Input:    keyword executors call FGMMapping.applyFromField(field) on user actions
+ *           → a command line for the server ("Fader 1.003 At value 0.75").
+ * Feedback: programmer / patch / mapping changes (from the server) update faders,
+ *           encoders and preset groups. A control the user is dragging right now is
+ *           left alone, so the server's echo never pulls it back mid-drag.
+ *           Controls without an assignment show the last value any remote sent
+ *           (memory.controlValues), so every browser shows the same positions.
  */
 class FGMMapping {
 
     static get TYPES() {
-        return {
-            NONE: 'none',
-            ATTRIBUTE: 'attribute',
-            POSITION: 'position',
-            COLOR: 'color',
-            WHEEL: 'wheel',
-            FIXTURES: 'fixtures',
-            PROGRAMMER_KEYS: 'programmerKeys',
-            POOL: 'pool',
-            CHANNEL_SETS: 'channelSets'
-        };
+        return MappingCore.TYPES;
     }
 
     static get PROGRAMMER_KEYS() {
-        return [
-            { key: 'store', label: 'Store', color: '#6b1a1a' },
-            { key: 'delete', label: 'Delete', color: '#3d2a2a' },
-            { key: 'label', label: 'Label', color: '#2a2a3d' },
-            { key: 'selectAll', label: 'Select All' },
-            { key: 'clearSelection', label: 'Clear Selection' },
-            { key: 'clear', label: 'Clear Programmer' },
-            { key: 'highlight', label: 'Highlight' },
-            { key: 'prev', label: '< Prev' },
-            { key: 'next', label: 'Next >' }
-        ];
+        return MappingCore.PROGRAMMER_KEYS;
     }
-
-    static _source = null;
 
     /** HCW render scripts load asynchronously — they may not exist yet at startup. */
     static _redraw() {
@@ -64,48 +50,23 @@ class FGMMapping {
     //  Store
     // ─────────────────────────────────────────────────────────────────────
 
-    static _controls() {
-        const show = FGMShowHandler.getShowFile();
-        show.memory = show.memory || {};
-        const mapping = show.memory.mapping = show.memory.mapping || {};
-        if (!mapping.controls) mapping.controls = {};
-        return mapping.controls;
-    }
-
+    /** The assignment of a location id (from the server's copy). */
     static get(locationId) {
-        if (!locationId) return null;
-        const a = this._controls()[String(locationId)];
-        return a && a.type !== this.TYPES.NONE ? a : null;
+        return Mapping.get(locationId);
     }
 
+    /** Assign a control — the server stores it, every remote redraws. */
     static set(locationId, assignment) {
-        const controls = this._controls();
-        const field = HCWDB.getContextFieldByLocationId(locationId);
-        const before = controls[String(locationId)];
-
-        if (!assignment || assignment.type === this.TYPES.NONE) delete controls[String(locationId)];
-        else controls[String(locationId)] = assignment;
-
-        // a preset group that stops being generated gets plain presets back
-        if (field && field.getType() === GLOBAL_TYPES.CONTEXT_FIELDS.PRESETS && before && !this.get(locationId)) {
-            this._restoreGenericPresets(field);
-        }
-
-        if (field) this.refreshField(field, true);
-        FGMMapping._redraw();
+        return Mapping.set(locationId, assignment);
     }
 
     /** Move an assignment when a control's location id changes. */
     static moveLocation(oldId, newId) {
-        const controls = this._controls();
-        if (controls[oldId] && oldId !== newId) {
-            controls[newId] = controls[oldId];
-            delete controls[oldId];
-        }
+        return Mapping.moveLocation(oldId, newId);
     }
 
     static remove(locationId) {
-        delete this._controls()[String(locationId)];
+        return Mapping.remove(locationId);
     }
 
     /** Assignment types a field can take. */
@@ -194,39 +155,50 @@ class FGMMapping {
     //  Input (control → programmer)
     // ─────────────────────────────────────────────────────────────────────
 
-    /** Called by the keyword executors for user actions. Returns true when handled. */
-    static applyFromField(field) {
-        if (!field) return false;
-        const a = this.get(field.getLocationId());
-        if (!a) return false;
+    /** Quote a command line token (set names may contain spaces). */
+    static q(text) {
+        const t = String(text);
+        return t.includes("'") ? `"${t.replace(/"/g, '')}"` : `'${t}'`;
+    }
 
-        this._source = field;
-        try {
-            switch (a.type) {
-                case this.TYPES.ATTRIBUTE: {
-                    const norm = this._readFieldNorm(field);
-                    if (norm === null) return false;
-                    Programmer.setAttribute(a.attribute, norm, a.fids && a.fids.length ? a.fids : null, { source: field });
-                    return true;
-                }
-                case this.TYPES.POSITION:
-                    Programmer.setAttribute('Pan', field.pan, null, { source: field });
-                    Programmer.setAttribute('Tilt', field.tilt, null, { source: field });
-                    return true;
-                case this.TYPES.COLOR:
-                    this._applyColor(field.getColors());
-                    return true;
-                case this.TYPES.WHEEL: {
-                    const norm = this._readFieldNorm(field);
-                    Programmer.setAttribute(a.attribute, norm, null, { source: field });
-                    return true;
-                }
-                default:
-                    return false;
+    static _num(v) {
+        return String(Math.round((Number(v) || 0) * 100000) / 100000);
+    }
+
+    /**
+     * Called by the keyword executors for user actions: the control's value as a
+     * command line for the server. Returns true when something was sent.
+     */
+    static applyFromField(field) {
+        if (!field || typeof field.getLocationId !== 'function') return false;
+        const loc = field.getLocationId();
+        if (!loc || String(loc).startsWith('0.')) return false; // system windows
+        const CF = GLOBAL_TYPES.CONTEXT_FIELDS;
+        let line = null;
+
+        switch (field.getType()) {
+            case CF.FADER:
+                line = `Fader ${loc} At value ${this._num(this._readFieldNorm(field))}`;
+                break;
+            case CF.ENCODER:
+                line = `Encoder ${loc} At value ${this._num(this._readFieldNorm(field))}`;
+                break;
+            case CF.CUSTOM_WHEEL_ENCODER:
+                line = `CustomEncoder ${loc} At value ${this._num(this._readFieldNorm(field))}`;
+                break;
+            case CF.XY_PAD:
+                line = `XYPad ${loc} At pan ${this._num(field.pan)} tilt ${this._num(field.tilt)}`;
+                break;
+            case CF.COLOR_MAP_INPUT: {
+                const c = field.getColors();
+                const b = (v) => Math.round(Math.max(0, Math.min(255, Number(v) || 0)));
+                line = `ColorMap ${loc} At r ${b(c.r)} g ${b(c.g)} b ${b(c.b)} w ${b(c.white)} a ${b(c.amber)} u ${b(c.uv)}`;
+                break;
             }
-        } finally {
-            this._source = null;
         }
+        if (!line) return false;
+        ConsoleLink.command(line);
+        return true;
     }
 
     /** Fader → 0..1, Encoder → coarse (outer) + fine (inner) for ~16 bit resolution. */
@@ -260,97 +232,34 @@ class FGMMapping {
         }
     }
 
-    /**
-     * Colour from the picker (0-255 r,g,b,white,amber,uv) onto every selected
-     * fixture using whatever it has: additive mixing, CMY, or the closest colour
-     * wheel slot.
-     */
-    static _applyColor(c) {
-        const meta = { source: this._source };
-        const norm = (v) => Math.max(0, Math.min(255, v || 0)) / 255;
-
-        Programmer.getSelectedFixtures().forEach(f => {
-            const fids = [f.fid];
-            if (f.hasAttribute('ColorAdd_R') || f.hasAttribute('ColorAdd_G') || f.hasAttribute('ColorAdd_B')) {
-                Programmer.setAttribute('ColorAdd_R', norm(c.r), fids, meta);
-                Programmer.setAttribute('ColorAdd_G', norm(c.g), fids, meta);
-                Programmer.setAttribute('ColorAdd_B', norm(c.b), fids, meta);
-                Programmer.setAttribute('ColorAdd_W', norm(c.white), fids, meta);
-                Programmer.setAttribute('ColorAdd_A', norm(c.amber), fids, meta);
-                Programmer.setAttribute('ColorAdd_UV', norm(c.uv), fids, meta);
-                return;
-            }
-            if (f.hasAttribute('ColorSub_C') || f.hasAttribute('ColorSub_M') || f.hasAttribute('ColorSub_Y')) {
-                Programmer.setAttribute('ColorSub_C', 1 - norm(c.r), fids, meta);
-                Programmer.setAttribute('ColorSub_M', 1 - norm(c.g), fids, meta);
-                Programmer.setAttribute('ColorSub_Y', 1 - norm(c.b), fids, meta);
-                return;
-            }
-            const wheelPick = this._nearestWheelSet(f, c);
-            if (wheelPick) Programmer.setChannelSet(wheelPick.attribute, wheelPick.set, fids, meta);
-        });
-    }
-
-    static _nearestWheelSet(fixture, c) {
-        const hexToRgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-        let best = null;
-        ['Color1', 'Color2', 'Color3'].forEach(attribute => {
-            fixture.getChannelsForAttribute(attribute).forEach(ch => {
-                ch.functions.filter(fn => fn.attribute === attribute && fn.wheel).forEach(fn => {
-                    const wheel = fixture.type.wheels[fn.wheel];
-                    fn.sets.forEach(set => {
-                        const slot = set.wheelSlotIndex ? wheel?.slots[set.wheelSlotIndex - 1] : null;
-                        if (!set.name || !slot || !slot.hex) return;
-                        // only "pure" slot positions (physicalFrom 0 means not between two slots)
-                        if (set.physicalFrom && set.physicalFrom !== 0) return;
-                        const [r, g, b] = hexToRgb(slot.hex);
-                        const d = (r - c.r) ** 2 + (g - c.g) ** 2 + (b - c.b) ** 2;
-                        if (!best || d < best.d) best = { d, attribute, set: set.name };
-                    });
-                });
-            });
-        });
-        return best;
-    }
-
     // ─────────────────────────────────────────────────────────────────────
     //  Preset groups (generated content)
     // ─────────────────────────────────────────────────────────────────────
 
+    /** A generated preset button was pressed → command line for the server. */
     static presetFunction(name, data) {
         const { thisFunctionData } = data;
         switch (name) {
             case '_fixtureSelect':
-                Programmer.toggle(thisFunctionData);
+                ConsoleLink.command(`Select toggle ${Number(thisFunctionData)}`);
                 return;
             case '_programmerKey':
                 this.programmerKey(thisFunctionData);
                 return;
             case '_channelSet':
-                // only the selection — with nothing selected nothing changes
-                if (!Programmer.selection.length) {
-                    FGMPools._fail(`${thisFunctionData.set}: select fixtures first`);
-                    return;
-                }
-                Programmer.setChannelSet(thisFunctionData.attribute, thisFunctionData.set);
+                // the server only applies it to the selection
+                ConsoleLink.command(`ChannelSet ${thisFunctionData.attribute} ${this.q(thisFunctionData.set)}`);
                 return;
         }
     }
 
     static programmerKey(key) {
-        switch (key) {
-            case 'selectAll': Programmer.selectAll(); break;
-            case 'clearSelection': Programmer.clearSelection(); break;
-            case 'clear': Programmer.clear(); break;
-            case 'highlight': Programmer.toggleHighlight(); break;
-            case 'next': Programmer.step(1); break;
-            case 'prev': Programmer.step(-1); break;
-            case 'store':
-            case 'delete':
-            case 'label':
-                FGMPools.arm(key);
-                break;
-        }
+        ConsoleLink.command(`Key ${key}`);
+    }
+
+    static _isGenerated(preset) {
+        const d = preset && typeof preset.getData === 'function' ? preset.getData() : null;
+        return !!d && (d._fixtureSelect !== undefined || d._programmerKey !== undefined || d._poolSlot !== undefined || d._channelSet !== undefined);
     }
 
     static _restoreGenericPresets(field) {
@@ -546,25 +455,51 @@ class FGMMapping {
             this._rebuildPresets = true;
             this.queueFeedback();
         });
+        // from the server: new assignments / pool content rebuild the buttons,
+        // control values and the armed key only change what is shown
+        Mapping.on((event) => {
+            if (event === 'mapping') this._rebuildPresets = true;
+            this.queueFeedback();
+        });
+        Pools.on((event) => {
+            if (event === 'changed') this._rebuildPresets = true;
+            this.queueFeedback();
+        });
     }
 
     static queueFeedback() {
         if (this._feedbackQueued) return;
         this._feedbackQueued = true;
-        const source = this._source;
         Promise.resolve().then(() => {
             this._feedbackQueued = false;
             const rebuild = this._rebuildPresets;
             this._rebuildPresets = false;
-            this.refreshAll(rebuild, source);
+            this.refreshAll(rebuild);
         });
     }
 
-    static refreshAll(rebuildPresets = true, skipField = null) {
+    /** The control the user has the finger / mouse on right now. */
+    static isBeingDragged(field) {
+        return typeof HCW !== 'undefined' && !!HCW.pointer.contextdrag && HCW.pointer.contextwindow === field;
+    }
+
+    static refreshAll(rebuildPresets = true) {
+        if (typeof HCWDB === 'undefined') return;
         HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
-            if (!field || field === skipField || !this.isAssignable(field)) return;
+            if (!field || !this.isAssignable(field)) return;
             this.refreshField(field, rebuildPresets);
+        });
+        FGMMapping._redraw();
+    }
+
+    /** Only the windows showing an Effects pool (effect names / running state changed). */
+    static refreshEffectPools() {
+        HCWDB.getWindows().forEach(win => {
+            const field = win.getContextField && win.getContextField();
+            if (!field || !this.isAssignable(field)) return;
+            const a = this.get(field.getLocationId());
+            if (a && a.type === this.TYPES.POOL && FGMPools.isEffectPool(a.pool)) this.refreshField(field, true);
         });
         FGMMapping._redraw();
     }
@@ -572,15 +507,26 @@ class FGMMapping {
     static refreshField(field, rebuildPresets = false) {
         const a = this.get(field.getLocationId());
         if (typeof field.setTag === 'function') field.setTag(a ? this.describe(a) : null);
-        if (!a) return;
+        if (!a) {
+            // a preset group that stops being generated gets plain presets back
+            if (field.getType() === GLOBAL_TYPES.CONTEXT_FIELDS.PRESETS && Array.isArray(field.presets) && field.presets.some(p => this._isGenerated(p))) {
+                this._restoreGenericPresets(field);
+            }
+            this._showControlValue(field);
+            return;
+        }
+        // values the user is changing right now stay as they are (buttons still update)
+        const dragging = this.isBeingDragged(field);
 
         switch (a.type) {
             case this.TYPES.ATTRIBUTE: {
+                if (dragging) break;
                 const state = Programmer.getAttributeState(a.attribute, a.fids && a.fids.length ? a.fids : null);
                 if (state) this._writeFieldNorm(field, state.norm);
                 break;
             }
             case this.TYPES.POSITION: {
+                if (dragging) break;
                 const pan = Programmer.getAttributeState('Pan');
                 const tilt = Programmer.getAttributeState('Tilt');
                 if (pan) field.pan = pan.norm;
@@ -588,6 +534,7 @@ class FGMMapping {
                 break;
             }
             case this.TYPES.COLOR: {
+                if (dragging) break;
                 const r = Programmer.getAttributeState('ColorAdd_R');
                 const g = Programmer.getAttributeState('ColorAdd_G');
                 const b = Programmer.getAttributeState('ColorAdd_B');
@@ -600,6 +547,7 @@ class FGMMapping {
                 if (rebuildPresets || !field.wheelData || !field.wheelData.length) {
                     field.setWheelData(this.buildWheelData(a.attribute), true);
                 }
+                if (dragging) break;
                 const state = Programmer.getAttributeState(a.attribute);
                 if (state) this._writeFieldNorm(field, state.norm);
                 break;
@@ -618,6 +566,31 @@ class FGMMapping {
         }
     }
 
+    /** Unassigned control: the last value any remote sent for it. */
+    static _showControlValue(field) {
+        if (this.isBeingDragged(field)) return;
+        const entry = Mapping.controlValues()[String(field.getLocationId())];
+        if (!entry || !entry.v) return;
+        const v = entry.v;
+        const CF = GLOBAL_TYPES.CONTEXT_FIELDS;
+        switch (field.getType()) {
+            case CF.FADER:
+            case CF.ENCODER:
+            case CF.CUSTOM_WHEEL_ENCODER:
+                if (v.value !== undefined) this._writeFieldNorm(field, v.value);
+                break;
+            case CF.XY_PAD:
+                if (v.pan !== undefined) field.pan = v.pan;
+                if (v.tilt !== undefined) field.tilt = v.tilt;
+                break;
+            case CF.COLOR_MAP_INPUT:
+                if (typeof field.setColor === 'function' && v.r !== undefined) {
+                    field.setColor({ r: v.r, g: v.g, b: v.b, white: v.w, amber: v.a, uv: v.u });
+                }
+                break;
+        }
+    }
+
     static _updatePresetStates(field, a) {
         field.presets.forEach(p => {
             const d = p.getData() || {};
@@ -626,7 +599,7 @@ class FGMMapping {
             if (d._fixtureSelect !== undefined) on = Programmer.isSelected(d._fixtureSelect);
             else if (d._poolSlot) on = FGMPools.isActive(d._poolSlot.pool, d._poolSlot.slot);
             else if (d._programmerKey === 'highlight') on = Programmer.highlight;
-            else if (['store', 'delete', 'label'].includes(d._programmerKey)) {
+            else if (['store', 'make', 'delete', 'label'].includes(d._programmerKey)) {
                 on = !!FGMPools.armed && FGMPools.armed.action === d._programmerKey;
                 p.setFlashing(on);
             }

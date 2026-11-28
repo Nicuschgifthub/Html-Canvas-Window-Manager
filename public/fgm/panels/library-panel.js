@@ -40,7 +40,7 @@ class FGMLibraryPanel {
                     if (file) await FixtureLibrary.importServerFile(file);
                 } else if (action.type === 'delete') {
                     const t = types[action.rowIndex];
-                    if (t && !PatchManager.removeType(t.key)) {
+                    if (t && !(await PatchManager.removeType(t.key))) {
                         console.warn(`Fixture type ${t.key} is patched — unpatch it first`);
                     }
                 } else if (action.type === 'cell') {
