@@ -15,6 +15,7 @@ const start = () => {
     FGMPools.init();
     FGMEffectEngine.init();
     FGMSequences.init();
+    FGMFixtureViewer.init();
 
     DMXOutput.start();               // connects ConsoleLink
     FGMShowHandler.startLayoutSync();

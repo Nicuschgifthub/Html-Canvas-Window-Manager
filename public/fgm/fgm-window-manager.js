@@ -122,6 +122,13 @@ class FGMWindowManager {
                 FGMFixtureSheet.refreshField(sheet);
                 return sheet;
             },
+            fixtureViewer() {
+                windowBuildValues.sx = 800;
+                windowBuildValues.sy = 400;
+                windowBuildValues.minSizeX = 300;
+                windowBuildValues.minSizeY = 300;
+                return new HCWFixtureViewerField('Fixture Viewer').setLocationId(locationId);
+            },
             effectEngine() {
                 windowBuildValues.sx = 900;
                 windowBuildValues.sy = 520;

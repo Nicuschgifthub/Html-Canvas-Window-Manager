@@ -402,6 +402,31 @@ class GLOBAL_STYLES {
                 CAP_SHADOW: U.SHADOW,
                 READOUT_BG: '#0e0e0e'
             },
+            FIXTURE_VIEWER: {
+                BACKGROUND: '#0b0b0b',
+                TITLE_BG: U.TITLE_BAR_BG,
+                CARD_BG: '#121212',
+                CARD_BORDER: '#262626',
+                CARD_SELECTED: P.ACCENT_GREEN,
+                CARD_HEADER: '#181818',
+                FID: P.WHITE,
+                NAME: T.SUB,
+                STAGE_BG: '#050505',            // behind the beam
+                BEAM_RING: '#2a2a2a',           // outline of the beam area
+                BEAM_OFF: '#1a1a1a',            // shutter closed / dimmer at 0
+                GOBO_DARK: 'rgba(0,0,0,0.92)',  // a gobo without an image: drawn as a dark pattern
+                DIAL_BG: '#0f0f0f',
+                DIAL_RING: '#333333',
+                DIAL_PAN: P.ACCENT_GREEN,       // pan direction
+                DIAL_TILT: '#66a3ff',           // tilt (distance from the centre)
+                CHIP_BG: '#1a1a1a',
+                CHIP_LABEL: T.DIM,
+                CHIP_VALUE: T.SOFT,
+                CHIP_PROGRAMMED: this.STATUS.WARN,
+                BADGE_STROBE: '#ffffff',
+                BADGE_TEXT: T.MUTED,
+                EMPTY_TEXT: T.HINT
+            },
             FIXTURE_SHEET: {
                 BACKGROUND: '#0e0e0e',
                 TITLE: U.TITLE_BAR_BG,

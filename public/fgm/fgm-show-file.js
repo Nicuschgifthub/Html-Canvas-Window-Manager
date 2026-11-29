@@ -179,7 +179,8 @@ class FGMShowFile {
             f ? f.label : null,
             f && f.address ? f.address.locationId : null,
             f && f.sheetOptions ? f.sheetOptions : null,
-            f && f.sequenceSlot ? f.sequenceSlot : null
+            f && f.sequenceSlot ? f.sequenceSlot : null,
+            f && f.viewerOptions ? f.viewerOptions : null
         ];
     }
 
@@ -273,6 +274,7 @@ class FGMShowFile {
         if (loc !== undefined && loc !== field.getLocationId()) field.setLocationId(loc);
         if (df.sheetOptions) field.sheetOptions = df.sheetOptions;
         if (df.sequenceSlot !== undefined) field.sequenceSlot = df.sequenceSlot;
+        if (df.viewerOptions) field.viewerOptions = df.viewerOptions;
     }
 
     // ── show files (on the server) ───────────────────────────────────────

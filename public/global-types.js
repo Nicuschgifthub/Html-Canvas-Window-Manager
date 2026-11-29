@@ -229,6 +229,9 @@ class GLOBAL_TYPES {
             get FIXTURE_SHEET() {
                 return 'CONTEXT_FIELD_FIXTURE_SHEET';
             },
+            get FIXTURE_VIEWER() {
+                return 'CONTEXT_FIELD_FIXTURE_VIEWER';
+            },
             get CURVE_EDITOR() {
                 return 'CONTEXT_FIELD_CURVE_EDITOR';
             },
