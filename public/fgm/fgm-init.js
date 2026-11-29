@@ -72,4 +72,5 @@ class FGMLoadFiles {
     }
 }
 
-FGMLoadFiles._loadFiles();
+// main.js waits for this before it starts the page
+FGMLoadFiles.ready = FGMLoadFiles._loadFiles();

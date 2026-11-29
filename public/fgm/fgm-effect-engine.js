@@ -43,7 +43,8 @@ class FGMEffectEngine {
         this._queued = true;
         Promise.resolve().then(() => {
             this._queued = false;
-            if (this.visibleFields().length) HCWRender.updateFrame();
+            // the HCW scripts (HCWRender) load after start() — state can arrive before them
+            if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.updateFrame();
         });
     }
 

@@ -81,9 +81,18 @@ class FGMSequences {
         return null;
     }
 
-    /** Pool tile bar for a sequence slot (null = no bar). */
+    /** Pool tile bar for a sequence slot (null = no bar): "3/12 fade 40 %". */
     static tileProgress(slot) {
-        return this.phaseInfo(Sequences.playbackOf(slot));
+        const run = Sequences.playbackOf(slot);
+        const info = this.phaseInfo(run);
+        if (!info) return null;
+        const pct = `${Math.round((run.progress || 0) * 100)}%`;
+        const pos = `${run.cueNo}/${run.count}`;
+        const text = {
+            on: pos, time: `${pos} time ${pct}`, fade: `${pos} fade ${pct}`, delay: `${pos} → ${run.nextNo}`,
+            paused: `${pos} ⏸`, release: `off ${pct}`
+        }[info.phase] || pos;
+        return { ...info, text };
     }
 
     /** Update the bars on every Sequences pool tile and redraw — called on every playback update. */
@@ -100,7 +109,7 @@ class FGMSequences {
                 any = true;
             });
         });
-        if (any) HCWRender.updateFrame();
+        if (any && typeof HCWRender !== 'undefined') HCWRender.updateFrame();
     }
 
     static queueRedraw() {
@@ -108,7 +117,8 @@ class FGMSequences {
         this._queued = true;
         Promise.resolve().then(() => {
             this._queued = false;
-            if (this.fields().some(({ w }) => !w.getHiddenStatus())) HCWRender.updateFrame();
+            // the HCW scripts (HCWRender) load after start() — state can arrive before them
+            if (typeof HCWRender !== 'undefined' && this.fields().some(({ w }) => !w.getHiddenStatus())) HCWRender.updateFrame();
         });
     }
 

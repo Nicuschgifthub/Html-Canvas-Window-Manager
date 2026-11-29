@@ -467,6 +467,8 @@ class FGMMapping {
             if (event === 'changed') this._rebuildPresets = true;
             this.queueFeedback();
         });
+        // running sequences move what the controls show
+        if (typeof Sequences !== 'undefined') Sequences.on((event) => { if (event === 'values') this.queueFeedback(); });
     }
 
     static queueFeedback() {
@@ -478,6 +480,11 @@ class FGMMapping {
             this._rebuildPresets = false;
             this.refreshAll(rebuild);
         });
+    }
+
+    /** What a channel outputs before effects: programmer → running sequences → default. */
+    static _outputRaw(fixture, channel) {
+        return typeof Sequences !== 'undefined' ? Sequences.resolveRaw(fixture, channel) : Programmer.resolveRaw(fixture, channel);
     }
 
     /** The control the user has the finger / mouse on right now. */
@@ -542,15 +549,15 @@ class FGMMapping {
             // remote shows the same position.
             case this.TYPES.ATTRIBUTE: {
                 if (dragging) break;
-                const state = Programmer.getAttributeState(a.attribute, a.fids && a.fids.length ? a.fids : null);
+                const state = Programmer.getAttributeState(a.attribute, a.fids && a.fids.length ? a.fids : null, this._outputRaw);
                 if (state) this._writeFieldNorm(field, state.norm);
                 else this._showControlValue(field);
                 break;
             }
             case this.TYPES.POSITION: {
                 if (dragging) break;
-                const pan = Programmer.getAttributeState('Pan');
-                const tilt = Programmer.getAttributeState('Tilt');
+                const pan = Programmer.getAttributeState('Pan', null, this._outputRaw);
+                const tilt = Programmer.getAttributeState('Tilt', null, this._outputRaw);
                 if (pan) field.pan = pan.norm;
                 if (tilt) field.tilt = tilt.norm;
                 if (!pan && !tilt) this._showControlValue(field);
@@ -558,9 +565,9 @@ class FGMMapping {
             }
             case this.TYPES.COLOR: {
                 if (dragging) break;
-                const r = Programmer.getAttributeState('ColorAdd_R');
-                const g = Programmer.getAttributeState('ColorAdd_G');
-                const b = Programmer.getAttributeState('ColorAdd_B');
+                const r = Programmer.getAttributeState('ColorAdd_R', null, this._outputRaw);
+                const g = Programmer.getAttributeState('ColorAdd_G', null, this._outputRaw);
+                const b = Programmer.getAttributeState('ColorAdd_B', null, this._outputRaw);
                 if (r && g && b && typeof field.setColor === 'function') {
                     field.setColor({ r: Math.round(r.norm * 255), g: Math.round(g.norm * 255), b: Math.round(b.norm * 255) });
                 } else if (!r && !g && !b) {
@@ -573,7 +580,7 @@ class FGMMapping {
                     field.setWheelData(this.buildWheelData(a.attribute), true);
                 }
                 if (dragging) break;
-                const state = Programmer.getAttributeState(a.attribute);
+                const state = Programmer.getAttributeState(a.attribute, null, this._outputRaw);
                 if (state) this._writeFieldNorm(field, state.norm);
                 else this._showControlValue(field);
                 break;

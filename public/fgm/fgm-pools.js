@@ -133,10 +133,9 @@ class FGMPools {
     static slotLabel(poolType, item, slot) {
         if (!item) return '';
         if (item.sequence) {
-            const run = Sequences.playbackOf(slot);
-            const count = item.sequence.cues.length;
-            if (run && !run.releasing) return `${item.name} · ${run.cueNo}/${count}${run.paused ? ' ⏸' : ''}`;
-            return `${item.name} (${count})`;
+            // running: the cue and its phase are in the tile's bar (FGMSequences.tileProgress)
+            if (Sequences.isRunning(slot)) return item.name;
+            return `${item.name} (${item.sequence.cues.length})`;
         }
         return item.name;
     }

@@ -20,6 +20,7 @@ const start = () => {
     FGMShowHandler.startLayoutSync();
 }
 
-setTimeout(() => {
-    start();
-}, 1000);
+// start once every FGM script is loaded (a fixed timeout raced slow loads)
+(FGMLoadFiles.ready || Promise.resolve())
+    .then(start)
+    .catch(e => console.error('Page start failed:', e));

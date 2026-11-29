@@ -276,15 +276,21 @@ class FixtureProgrammer {
      * Consensus state of an attribute over fixtures (default: selection).
      * norm is the average position inside the active channel function.
      */
-    getAttributeState(attribute, fids = null) {
+    /**
+     * readRaw (optional): (fixture, channel) → raw — what to read instead of programmer / default,
+     * e.g. Sequences.resolveRaw so controls show what the fixtures output with running sequences.
+     * `programmed` always means "in the programmer".
+     */
+    getAttributeState(attribute, fids = null, readRaw = null) {
         const targets = this._targets(fids).filter(f => f.hasAttribute(attribute));
         if (!targets.length) return null;
 
         let sum = 0, count = 0, programmed = false;
         let first = null;
+        const readerOf = (f) => (readRaw ? (ch) => readRaw(f, ch) : this._reader(f));
 
         targets.forEach(f => {
-            const read = this._reader(f);
+            const read = readerOf(f);
             f.getChannelsForAttribute(attribute).forEach(ch => {
                 const fn = f.pickFunction(ch, attribute, read);
                 const raw = read(ch);
@@ -298,7 +304,7 @@ class FixtureProgrammer {
         });
 
         const norm = count ? sum / count : 0;
-        const decoded = first ? first.fixture.decodeValue(first.channel, first.raw, this._reader(first.fixture)) : null;
+        const decoded = first ? first.fixture.decodeValue(first.channel, first.raw, readerOf(first.fixture)) : null;
 
         return {
             attribute,
