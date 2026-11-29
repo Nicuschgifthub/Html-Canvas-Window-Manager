@@ -404,18 +404,21 @@ class HCWPresetField extends HCWBaseField {
 
                 // Progress Bar (if active)
                 if (hasProgress) {
+                    // a number (0..1) or { value, color, text }
+                    const raw = preset.getProgress();
+                    const info = typeof raw === 'object' ? raw : { value: raw };
                     const barHeight = 6;
-                    const progress = Math.max(0, Math.min(1, preset.getProgress()));
+                    const progress = Math.max(0, Math.min(1, Number(info.value) || 0));
 
                     ctx.fillStyle = GS.FIELDS.PRESET_GROUP.DISABLED_OVERLAY;
                     ctx.fillRect(px, py + this.itemHeight - barHeight, itemWidth, barHeight);
 
-                    ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
+                    ctx.fillStyle = info.color || GS.PALETTE.ACCENT_GREEN;
                     ctx.fillRect(px, py + this.itemHeight - barHeight, itemWidth * progress, barHeight);
 
-                    ctx.fillStyle = this.renderProps.colors.itemText;
+                    ctx.fillStyle = info.color || this.renderProps.colors.itemText;
                     ctx.font = GS.FONTS.SMALL;
-                    ctx.fillText(Math.round(progress * 100) + "%", px + (itemWidth / 2), py + this.itemHeight - barHeight - 4);
+                    ctx.fillText(info.text !== undefined ? info.text : Math.round(progress * 100) + "%", px + (itemWidth / 2), py + this.itemHeight - barHeight - 4);
                 }
 
                 ctx.textAlign = "start";

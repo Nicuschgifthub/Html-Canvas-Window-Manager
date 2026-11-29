@@ -22,6 +22,7 @@ class FGMLoadFiles {
             '/fgm/fgm-pools.js',
             '/fgm/fgm-fixture-sheet.js',
             '/fgm/fgm-effect-engine.js',
+            '/fgm/fgm-sequences.js',
             // panels (config menu)
             '/fgm/panels/patch-panel.js',
             '/fgm/panels/assign-panel.js',

@@ -90,11 +90,11 @@ class FGMWindowManager {
                 return new HCWSearchField(`Search ${locationId}`).setLocationId(locationId);
             },
             sequenceEditor() {
-                windowBuildValues.sx = 500;
-                windowBuildValues.sy = 300;
-                windowBuildValues.minSizeX = 350;
+                windowBuildValues.sx = 700;
+                windowBuildValues.sy = 400;
+                windowBuildValues.minSizeX = 400;
                 windowBuildValues.minSizeY = 200;
-                return new HCWSequenceEditorField(`Sequence ${locationId}`).setLocationId(locationId);
+                return new HCWSequenceEditorField('Sequence').setLocationId(locationId);
             },
             colorMap() {
                 windowBuildValues.sx = 400;

@@ -347,6 +347,9 @@ class GLOBAL_TYPES {
                     },
                     get EFFECT() {
                         return 'pool_type_effect';
+                    },
+                    get SEQUENCE() {
+                        return 'pool_type_sequence';
                     }
                 }
             }

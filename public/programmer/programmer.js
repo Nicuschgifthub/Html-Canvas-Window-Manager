@@ -236,8 +236,13 @@ class FixtureProgrammer {
         return out;
     }
 
-    /** Load entries (as returned by getEntries) into the programmer — one 'values' event. */
+    /**
+     * Load entries (as returned by getEntries) into the programmer — one 'values' event.
+     * meta.pool + meta.slot: the values come from that preset — they keep it as `src`
+     * until the channel is changed by hand (a cue stores them as a preset link).
+     */
     applyEntries(entries, meta = {}) {
+        const src = meta.pool && meta.slot !== undefined ? { pool: meta.pool, slot: Number(meta.slot) } : null;
         let touched = 0;
         entries.forEach(e => {
             const fixture = this.patch.getFixture(e.fid);
@@ -246,7 +251,9 @@ class FixtureProgrammer {
             const max = GDTFParser.maxValue(channel.bytes);
             let map = this._values.get(fixture.fid);
             if (!map) { map = new Map(); this._values.set(fixture.fid, map); }
-            map.set(channel.key, { attribute: e.attribute, fnIndex: e.fnIndex, raw: Math.max(0, Math.min(max, e.raw)) });
+            const entry = { attribute: e.attribute, fnIndex: e.fnIndex, raw: Math.max(0, Math.min(max, e.raw)) };
+            if (src) entry.src = src;
+            map.set(channel.key, entry);
             touched++;
         });
         if (touched) this._emit('values', { reason: 'apply', ...meta });
@@ -328,7 +335,9 @@ class FixtureProgrammer {
     snapshotValues() {
         const out = new Map();
         this._values.forEach((map, fid) => {
-            map.forEach((e, key) => out.set(`${fid}\t${key}`, [fid, key, e.attribute, e.fnIndex, e.raw]));
+            map.forEach((e, key) => out.set(`${fid}\t${key}`, e.src
+                ? [fid, key, e.attribute, e.fnIndex, e.raw, e.src]
+                : [fid, key, e.attribute, e.fnIndex, e.raw]));
         });
         return out;
     }
@@ -375,12 +384,12 @@ class FixtureProgrammer {
         this.selection = [];
         this.highlight = false;
         if (data && Array.isArray(data.values)) {
-            data.values.forEach(([fid, key, attribute, fnIndex, raw]) => {
+            data.values.forEach(([fid, key, attribute, fnIndex, raw, src]) => {
                 const fixture = this.patch.getFixture(fid);
                 if (!fixture || !fixture.getChannel(key)) return;
                 let map = this._values.get(fid);
                 if (!map) { map = new Map(); this._values.set(fid, map); }
-                map.set(key, { attribute, fnIndex, raw });
+                map.set(key, src ? { attribute, fnIndex, raw, src } : { attribute, fnIndex, raw });
             });
         }
         if (data && Array.isArray(data.selection)) this.selection = data.selection.filter(fid => this.patch.getFixture(fid));

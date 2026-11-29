@@ -14,7 +14,11 @@
  *   { type: 'state', … }                only what changed (see _diff), to every remote
  *   { type: 'reply', id, ok, result | error }   answer to a call — sent AFTER the state it caused
  *   { type: 'ui', request }             the server needs a dialog on the remote that triggered it
- *                                       (LABEL / MAKE + pool slot)
+ *                                       (LABEL / MAKE + pool slot, STORE onto an existing cue)
+ *   state.playback                      what the sequences play (PlaybackEngine.runtimeJSON),
+ *                                       ~10 Hz while a fade runs
+ *   state.playbackValues                what the sequences output per channel (diff, like the
+ *                                       programmer values) — the fixture sheet shows it
  *   { type: 'status', … } + binary 'D'  output status and DMX monitor (ConsoleEngine)
  *
  * Every change made by any remote is sent to every remote, so all of them show
@@ -28,6 +32,7 @@ const ConsoleEngine = require('./console-engine.js');
 const CommandEngine = require('./command-engine.js');
 
 const FLUSH_MS = 15;
+const PLAYBACK_UPDATE_MS = 100;
 
 class ConsoleServer {
     constructor({ showsDir = path.join(__dirname, '..', 'shows') } = {}) {
@@ -44,7 +49,7 @@ class ConsoleServer {
         });
 
         this.api = {
-            PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools,
+            PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences,
             Show: this._showApi()
         };
 
@@ -66,6 +71,7 @@ class ConsoleServer {
         Pools.uiRequest = (request) => {
             if (this._current) this._send(this._current, { type: 'ui', request });
         };
+        Sequences.uiRequest = Pools.uiRequest;
 
         PatchManager.on((event) => {
             if (event === 'typesChanged') this._typesVersion++;
@@ -78,10 +84,15 @@ class ConsoleServer {
         FixtureGrid.on(() => this._changed());
         Mapping.on(() => this._changed());
         Pools.on(() => this._changed());
+        Sequences.on(() => { this.engine.invalidate(); this._changed(); });
+        this.engine.playback.onChange = () => { this.engine.invalidate(); this._changed(); };
+        // fade progress for the remotes (only sent when it changed, see _snapshot)
+        setInterval(() => { if (this.engine.playback.hasRunning()) this._changed(); }, PLAYBACK_UPDATE_MS);
 
         this.store.on((event) => {
             if (event !== 'loaded') return;
             this._typesVersion++;
+            this.engine.playback.releaseAll();
             this._syncEngine();
             // a new show: everybody starts from scratch
             this._pagesFrom = null;
@@ -263,6 +274,8 @@ class ConsoleServer {
             selection: JSON.stringify(Programmer.selection),
             highlight: Programmer.highlight,
             runtime: JSON.stringify({ armed: rt.armed, lastRecalled: rt.lastRecalled, message: Pools.message }),
+            playback: JSON.stringify(this.engine.playback.runtimeJSON()),
+            playbackValues: this.engine.playback.snapshotValues(),
             show: sigs,
             memory,
             pages: JSON.stringify(show.pages.content),
@@ -302,6 +315,17 @@ class ConsoleServer {
         if (Object.keys(programmer).length) { msg.programmer = programmer; persistent = true; }
 
         if (now.runtime !== last.runtime) msg.runtime = Pools.runtimeJSON();
+        if (now.playback !== last.playback) msg.playback = JSON.parse(now.playback);
+
+        // sequence output (fixture sheet): a diff like the programmer values
+        const pvSet = [];
+        const pvDel = [];
+        now.playbackValues.forEach((v, k) => {
+            const before = last.playbackValues ? last.playbackValues.get(k) : null;
+            if (!before || before[4] !== v[4] || before[5] !== v[5] || before[3] !== v[3]) pvSet.push(v);
+        });
+        if (last.playbackValues) last.playbackValues.forEach((v, k) => { if (!now.playbackValues.has(k)) pvDel.push([v[0], v[1]]); });
+        if (pvSet.length || pvDel.length) msg.playbackValues = { set: pvSet, del: pvDel };
 
         ConsoleServer.SHOW_KEYS.forEach(k => {
             if (now.show[k] !== last.show[k]) { (msg.show = msg.show || {})[k] = show[k]; persistent = true; }
@@ -348,6 +372,8 @@ class ConsoleServer {
                 highlight: Programmer.highlight
             },
             runtime: Pools.runtimeJSON(),
+            playback: this.engine.playback.runtimeJSON(),
+            playbackValues: { full: true, set: [...this.engine.playback.snapshotValues().values()] },
             file: this.store.info()
         };
     }

@@ -1,358 +1,309 @@
-// will leave this for now as it is
-
+/**
+ * HCWSequenceEditorField — the cue list of one sequence.
+ *
+ * Draws Sequences (the server's copy) and the playback state, and reports
+ * touches to FGMSequences, which sends commands / calls to the console server.
+ * Nothing is played or stored here.
+ *
+ *   ┌ Seq 1 · Song A ─────────── [Seq] [⚙] [Store] [◀ Back] [⏸] [Off] [Go ▶] ┐
+ *   │ Cue 3/12 · Chorus · fading 45 %  ████████░░░░░░░░                      │
+ *   │ No │ Name        │ Trig   │ Time │ Fade │ Delay │ Content              │
+ *   │ 1  │ Intro       │ Go     │      │ 2 s  │ 1 s   │ Deep Red, Dim 9 +2   │
+ *   │▶3  │ Chorus      │ Follow │ 1 s  │ …                                    │
+ *
+ * A cue runs left to right: Time (wait) → Fade → Delay (→ next cue if Follow).
+ * The running cue fills those three cells as a progress bar.
+ *
+ * Tap No or Content → cue view (linked presets, values, tracked values).
+ * Tap any other cell → edit it. Drag the list to scroll.
+ *
+ * `sequenceSlot` is saved with the window (which sequence it shows).
+ */
 class HCWSequenceEditorField extends HCWBaseField {
-    constructor(text = 'Sequence Editor', id = Date.now()) {
-        super(text, id);
+    constructor(label = 'Sequence') {
+        super(label);
+        this.className = 'HCWSequenceEditorField';
+        this._insertClassKeyword();
 
-        this.columns = [
-            { label: 'Lock', width: 40 },
-            { label: 'No', width: 40 },
-            { label: 'Part', width: 40 },
-            { label: '▼', width: 30 },
-            { label: 'Name', width: 250 },
-            { label: 'Trig', width: 150, sub: ['Type', 'Time'] },
-            { label: 'Duration', width: 80 },
-            { label: 'Fade', width: 100, sub: ['In', 'Out'] },
-            { label: 'Delay', width: 100, sub: ['In', 'Out'] },
-            { label: 'CMD', width: 300 }, // Command
-            { label: 'MIB', width: 70 }, // Move In Black
-            { label: 'Release', width: 70 },
-            { label: 'Assert', width: 60 },
-            { label: 'Transition', width: 80 }
-        ];
-
-        this.rows = []; // Rows will be populated from sequence if available
-        this.sequence = null;
-
+        this.sequenceSlot = null;
+        this.modal = false;
         this.scrollY = 0;
-        this.scrollX = 0;
-        this.rowHeight = 25;
-        this.headerHeight = 40;
 
-        this.selectedCell = null; // { rowIndex, colIndex, subIndex }
+        this.titleHeight = 30;
+        this.statusHeight = 24;
+        this.headerHeight = 24;
+        this.rowHeight = 28;
 
-        this.colors = {
-            background: GS.FIELDS.SEQUENCE_EDITOR.BACKGROUND,
-            headerBg: GS.FIELDS.SEQUENCE_EDITOR.HEADER_BG,
-            headerText: GS.PALETTE.TEXT_SECONDARY,
-            grid: GS.PALETTE.KEY_DEFAULT,
-            text: GS.PALETTE.TEXT_PRIMARY,
-            activeRow: GS.FIELDS.SEQUENCE_EDITOR.ACTIVE_ROW,
-            activeLine: GS.FIELDS.SEQUENCE_EDITOR.ACTIVE_LINE,
-            selectedRow: GS.FIELDS.SEQUENCE_EDITOR.SELECTED_ROW,
-            selectedCell: GS.PALETTE.ACCENT_GREEN,
-            rowAlt: GS.FIELDS.SEQUENCE_EDITOR.ROW_ALT,
-            accent: GS.FIELDS.SEQUENCE_EDITOR.ACCENT
-        };
-
-        // Mock generic data if no sequence is present for testing
-        this._initMockData();
-    }
-
-    _initMockData() {
-        this.rows = [
-            { lock: 'PL', no: '0', part: '', name: 'CueZero', trig: { type: '', time: '' }, duration: '0', fade: { in: '0', out: '0' }, delay: { in: '0', out: '0' }, transition: 'Linear', cmd: '', mib: '' },
-            { lock: '', no: '1', part: '0', name: 'Intro', trig: { type: 'Go', time: '0' }, duration: '5', fade: { in: '5', out: '5' }, delay: { in: '0', out: '0' }, transition: 'Linear', active: true, cmd: '', mib: '' },
-        ];
-    }
-
-    setSequence(sequence) {
-        this.sequence = sequence;
-        this.updateRowsFromSequence();
-        return this;
-    }
-
-    updateRowsFromSequence() {
-        if (!this.sequence) return;
-        this.rows = this.sequence.cues;
-        this.updateFrame();
-    }
-
-    setCellValue(rowIndex, colIndex, subIndex, newValue) {
-        if (rowIndex < 0 || rowIndex >= this.rows.length) return;
-
-        const row = this.rows[rowIndex];
-        const col = this.columns[colIndex];
-
-        console.log(`[HCWSequenceEditor] Setting Value: Row ${rowIndex}, Col ${col.label}, Sub ${subIndex} -> ${newValue}`);
-
-        if (this.sequence) {
-            // Updating real Cue object
-            const cue = row; // Assuming rows are the cue objects now
-            switch (col.label) {
-                case 'Name': cue.name = newValue; break;
-                case 'Fade':
-                    if (subIndex === 0) cue.inFade = parseFloat(newValue) || 0;
-                    else cue.outFade = newValue === "" ? null : (parseFloat(newValue) || 0);
-                    break;
-                case 'Delay':
-                    if (subIndex === 0) cue.inDelay = parseFloat(newValue) || 0;
-                    else cue.outDelay = newValue === "" ? null : (parseFloat(newValue) || 0);
-                    break;
-                case 'Trig':
-                    if (subIndex === 0) cue.trigType = newValue;
-                    else cue.trigTime = parseFloat(newValue) || 0;
-                    break;
-                case 'CMD': cue.cmd = newValue; break;
-                case 'MIB': cue.mib = newValue; break;
-            }
-        } else {
-            // Updating mock data
-            // (Similar logic for mock data if needed)
-        }
-
-        this.updateFrame();
-    }
-
-    addCue(name = "New Cue") {
-        if (!this.sequence) {
-            console.warn("No sequence assigned to editor.");
-            return;
-        }
-        const newCue = new Cue(name);
-        this.sequence.addCue(newCue);
-        this.updateRowsFromSequence();
-        return this;
-    }
-
-    removeCueAt(index) {
-        if (!this.sequence) return;
-        this.sequence.removeCue(index);
-        this.updateRowsFromSequence();
-        return this;
-    }
-
-    selectCell(rowIndex, colIndex, subIndex = -1) {
-        this.selectedCell = { rowIndex, colIndex, subIndex };
-        this.updateFrame();
-        return this;
+        this._drag = null;
+        this.renderProps = { buttons: [], rows: [], list: null };
     }
 
     getType() {
-        return 'SEQUENCE_EDITOR';
+        return GLOBAL_TYPES.CONTEXT_FIELDS.SEQUENCE_EDITOR;
+    }
+
+    getExcludedJSONKeys() {
+        return [...super.getExcludedJSONKeys(), 'modal', '_drag', 'renderProps', 'scrollY'];
+    }
+
+    setSequenceSlot(slot) {
+        this.sequenceSlot = slot === null || slot === undefined ? null : Number(slot);
+        this.scrollY = 0;
+        this.updateFrame();
+        return this;
+    }
+
+    static get COLUMNS() {
+        return [
+            { key: 'no', label: 'No', w: 56 },
+            { key: 'name', label: 'Name', flex: 1.3 },
+            { key: 'trig', label: 'Trig', w: 68 },
+            { key: 'time', label: 'Time', w: 56 },    // before the fade
+            { key: 'fade', label: 'Fade', w: 56 },
+            { key: 'delay', label: 'Delay', w: 56 },  // after the fade, before a Follow cue
+            { key: 'content', label: 'Content', flex: 1.7 }
+        ];
+    }
+
+    _report(intent, data = {}) {
+        if (typeof FGMSequences !== 'undefined') FGMSequences.handle(this, intent, data);
+    }
+
+    // ── interaction ──────────────────────────────────────────────────────
+
+    _hit(list, x, y) {
+        return list.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) || null;
     }
 
     _interaction(interaction) {
-        if (interaction.type === 'scroll') {
-            this.scrollY -= interaction.deltaY;
+        const { type, mouseX: x, mouseY: y } = interaction;
+
+        if (type === 'mousedown') {
+            this._drag = { x, y, lastY: y, moved: false, button: this._hit(this.renderProps.buttons, x, y) };
             this.updateFrame();
-            return;
-        }
-
-        if (interaction.type === 'mousedown' || interaction.type === 'press' || interaction.type === 'click') {
-            const relX = (interaction.mouseX || 0) - this.parentWindow.contextwindow.x;
-            const relY = (interaction.mouseY || 0) - this.parentWindow.contextwindow.y;
-
-            if (relY > this.headerHeight) {
-                const rowIndex = Math.floor((relY - this.headerHeight - this.scrollY) / this.rowHeight);
-
-                if (rowIndex >= 0 && rowIndex < this.rows.length) {
-                    // Find Column
-                    let currentX = -this.scrollX;
-                    let colIndex = -1;
-                    let subIndex = -1;
-
-                    for (let i = 0; i < this.columns.length; i++) {
-                        const col = this.columns[i];
-                        if (relX >= currentX && relX < currentX + col.width) {
-                            colIndex = i;
-                            if (col.sub) {
-                                const subW = col.width / col.sub.length;
-                                subIndex = Math.floor((relX - currentX) / subW);
-                            }
-                            break;
-                        }
-                        currentX += col.width;
-                    }
-
-                    if (colIndex !== -1) {
-                        this.selectCell(rowIndex, colIndex, subIndex);
-                    }
+        } else if (type === 'mousemove' && this._drag) {
+            if (Math.abs(y - this._drag.y) > 6 || Math.abs(x - this._drag.x) > 6) this._drag.moved = true;
+            const l = this.renderProps.list;
+            if (this._drag.moved && !this._drag.button && l) {
+                this.scrollY = this._clampScroll(this.scrollY + (y - this._drag.lastY));
+                this.updateFrame();
+            }
+            this._drag.lastY = y;
+        } else if (type === 'mouseup' && this._drag) {
+            const d = this._drag;
+            this._drag = null;
+            if (!d.moved) {
+                const btn = this._hit(this.renderProps.buttons, d.x, d.y);
+                if (btn && d.button && btn.key === d.button.key) {
+                    this._report('button', { key: btn.key });
+                } else if (!d.button) {
+                    const cell = this._hit(this.renderProps.rows, d.x, d.y);
+                    if (cell) this._report('cell', { no: cell.no, col: cell.col });
                 }
             }
+            this.updateFrame();
+        } else if (type === 'scroll') {
+            this.scrollY = this._clampScroll(this.scrollY - interaction.deltaY);
+            this.updateFrame();
         }
     }
 
-    render(contextwindow) {
-        const { x, y, sx, sy } = contextwindow;
-        const ctx = HCW.ctx;
+    _clampScroll(v) {
+        const l = this.renderProps.list;
+        if (!l) return 0;
+        const seq = this.sequenceSlot ? Sequences.get(this.sequenceSlot) : null;
+        const content = (seq ? seq.cues.length : 0) * this.rowHeight;
+        return Math.min(0, Math.max(Math.min(0, l.h - content), v));
+    }
 
-        ctx.fillStyle = this.colors.background;
+    // ── drawing ──────────────────────────────────────────────────────────
+
+    _fit(ctx, text, maxWidth) {
+        text = String(text ?? '');
+        if (maxWidth <= 4) return '';
+        if (ctx.measureText(text).width <= maxWidth) return text;
+        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
+        return text + '…';
+    }
+
+    _button(ctx, b) {
+        const S = GS.FIELDS.SEQUENCE_EDITOR;
+        const pressed = this._drag && this._drag.button && this._drag.button.key === b.key;
+        ctx.fillStyle = pressed ? GS.UI.BUTTON.PRESSED_BG : (b.active ? GS.UI.BUTTON.ACTIVE_BG : (b.bg || GS.UI.BUTTON.BG));
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = b.disabled ? GS.UI.BUTTON.TEXT_DISABLED : GS.UI.BUTTON.TEXT;
+        ctx.font = GS.FONTS.SMALL_BOLD;
+        ctx.textAlign = 'center';
+        ctx.fillText(this._fit(ctx, b.label, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 1);
+        if (!b.disabled) this.renderProps.buttons.push(b);
+        return S;
+    }
+
+    render(w) {
+        const ctx = HCW.ctx;
+        if (!ctx) return;
+        const { x, y, sx, sy } = w;
+        const S = GS.FIELDS.SEQUENCE_EDITOR;
+        const ctl = typeof FGMSequences !== 'undefined' ? FGMSequences : null;
+        const slot = this.sequenceSlot;
+        const seq = slot ? Sequences.get(slot) : null;
+        const run = slot ? Sequences.playbackOf(slot) : null;
+
+        this.renderProps.buttons = [];
+        this.renderProps.rows = [];
+        this.renderProps.list = null;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, sx, sy);
+        ctx.clip();
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = S.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
-        ctx.save();
+        // ── title bar + buttons
+        ctx.fillStyle = S.TITLE_BG;
+        ctx.fillRect(x, y, sx, this.titleHeight);
+        ctx.fillStyle = GS.UI.TITLE_BAR_LINE;
+        ctx.fillRect(x, y + this.titleHeight - 2, sx, 2);
+
+        const buttons = ctl ? ctl.titleButtons(this, seq, run, sx) : [];
+        let bx = x + sx - 4;
+        const bh = this.titleHeight - 8;
+        [...buttons].reverse().forEach(b => {
+            bx -= b.w;
+            this._button(ctx, { ...b, x: bx, y: y + 3, h: bh });
+            bx -= 4;
+        });
+        ctx.font = GS.FONTS.TITLE;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
+        const title = seq ? `Seq ${slot} · ${seq.name}` : this.getLabel();
+        ctx.fillText(this._fit(ctx, title, bx - x - 12), x + 8, y + this.titleHeight / 2);
+
+        // ── status line: current cue + fade progress
+        const stY = y + this.titleHeight;
+        ctx.fillStyle = S.STATUS_BG;
+        ctx.fillRect(x, stY, sx, this.statusHeight);
+        ctx.font = GS.FONTS.SMALL;
+        ctx.textAlign = 'left';
+        const status = ctl ? ctl.statusText(seq, run) : '';
+        ctx.fillStyle = run && !run.releasing ? GS.TEXT.PRIMARY : S.TEXT_DIM;
+        const barW = Math.min(220, sx * 0.3);
+        ctx.fillText(this._fit(ctx, status, sx - barW - 24), x + 8, stY + this.statusHeight / 2);
+        const info = ctl && run ? ctl.phaseInfo(run) : null;
+        if (info) {
+            const px = x + sx - barW - 8, py = stY + 6, ph = this.statusHeight - 12;
+            ctx.fillStyle = S.PROGRESS_BG;
+            ctx.fillRect(px, py, barW, ph);
+            ctx.fillStyle = info.color;
+            ctx.fillRect(px, py, barW * info.value, ph);
+            ctx.font = GS.FONTS.TINY_BOLD;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = GS.TEXT.PRIMARY;
+            ctx.fillText(info.text, px + barW / 2, py + ph / 2 + 1);
+            ctx.textAlign = 'left';
+        }
+
+        // ── header
+        const cols = this._layoutColumns(sx);
+        const hy = stY + this.statusHeight;
+        ctx.fillStyle = S.HEADER_BG;
+        ctx.fillRect(x, hy, sx, this.headerHeight);
+        ctx.font = GS.FONTS.SMALL_BOLD;
+        ctx.fillStyle = S.HEADER_TEXT;
+        cols.forEach(c => ctx.fillText(this._fit(ctx, c.label, c.w - 8), x + c.x + 6, hy + this.headerHeight / 2));
+
+        // ── rows
+        const ly = hy + this.headerHeight;
+        const lh = y + sy - ly;
+        this.renderProps.list = { x, y: ly, w: sx, h: lh };
+        this.scrollY = this._clampScroll(this.scrollY);
         ctx.beginPath();
-        ctx.rect(x, y, sx, sy);
+        ctx.rect(x, ly, sx, lh);
         ctx.clip();
 
-        this._renderHeaders(ctx, x, y, sx);
-        this._renderRows(ctx, x, y + this.headerHeight, sx, sy - this.headerHeight);
+        if (!seq) {
+            this._empty(ctx, x, ly, sx, slot ? `Sequence ${slot} does not exist` : 'No sequence — tap "Seq" to pick or create one');
+        } else if (!seq.cues.length) {
+            this._empty(ctx, x, ly, sx, 'No cues yet — set values in the programmer, then tap Store');
+        }
+
+        (seq ? seq.cues : []).forEach((cue, i) => {
+            const ry = ly + this.scrollY + i * this.rowHeight;
+            if (ry + this.rowHeight < ly || ry > y + sy) return;
+            const current = run && !run.releasing && run.cueNo === cue.no;
+            const next = run && !run.releasing && run.nextNo === cue.no && !current;
+            ctx.fillStyle = current ? S.ROW_CURRENT : next ? S.ROW_NEXT : (i % 2 ? S.ROW_ODD : S.ROW_EVEN);
+            ctx.fillRect(x, ry, sx, this.rowHeight);
+            if (current || next) {
+                ctx.fillStyle = current ? S.CURRENT_BAR : S.NEXT_BAR;
+                ctx.fillRect(x, ry, 4, this.rowHeight);
+            }
+
+            cols.forEach(c => {
+                // running bar inside the timing cell (delay / fade of the current cue, time of the next one)
+                const bar = ctl ? ctl.cellProgress(cue, c.key, run, !!run && run.cueNo === cue.no) : null;
+                if (bar) {
+                    const bx = x + c.x + 1, bw = c.w - 2;
+                    ctx.fillStyle = bar.color + '40';
+                    ctx.fillRect(bx, ry + 2, bw * bar.value, this.rowHeight - 4);
+                    ctx.fillStyle = bar.color;
+                    ctx.fillRect(bx, ry + this.rowHeight - 4, bw * bar.value, 3);
+                }
+                const cell = ctl ? ctl.cellText(slot, cue, c.key) : { text: '' };
+                ctx.font = c.key === 'no' ? GS.FONTS.LABEL : GS.FONTS.SMALL;
+                ctx.fillStyle = cell.color || S.TEXT;
+                ctx.textAlign = 'left';
+                const prefix = c.key === 'no' ? (current ? '▶ ' : next ? '› ' : '') : '';
+                ctx.fillText(this._fit(ctx, prefix + cell.text, c.w - 10), x + c.x + 6, ry + this.rowHeight / 2 + 1);
+                this.renderProps.rows.push({ x: x + c.x, y: Math.max(ry, ly), w: c.w, h: Math.min(this.rowHeight, ry + this.rowHeight - ly), no: cue.no, col: c.key });
+            });
+
+            ctx.strokeStyle = S.GRID;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, ry + this.rowHeight - 0.5);
+            ctx.lineTo(x + sx, ry + this.rowHeight - 0.5);
+            ctx.stroke();
+        });
+
+        // column lines
+        ctx.strokeStyle = S.GRID;
+        cols.slice(1).forEach(c => {
+            ctx.beginPath();
+            ctx.moveTo(x + c.x + 0.5, hy);
+            ctx.lineTo(x + c.x + 0.5, y + sy);
+            ctx.stroke();
+        });
 
         ctx.restore();
+        ctx.textAlign = 'start';
+        ctx.textBaseline = 'alphabetic';
     }
 
-    _renderHeaders(ctx, x, y, sx) {
-        ctx.fillStyle = this.colors.headerBg;
-        ctx.fillRect(x, y, sx, this.headerHeight);
-
-        ctx.strokeStyle = this.colors.grid;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        let currentX = x - this.scrollX;
+    _empty(ctx, x, y, w, text) {
         ctx.font = GS.FONTS.SMALL;
         ctx.textAlign = 'center';
-        ctx.fillStyle = this.colors.headerText;
-
-        this.columns.forEach(col => {
-            const colWidth = col.width;
-            ctx.moveTo(currentX + colWidth, y);
-            ctx.lineTo(currentX + colWidth, y + this.headerHeight);
-
-            if (col.sub) {
-                ctx.fillText(col.label, currentX + colWidth / 2, y + 15);
-                ctx.moveTo(currentX, y + 20);
-                ctx.lineTo(currentX + colWidth, y + 20);
-                const subW = colWidth / col.sub.length;
-                col.sub.forEach((sub, i) => {
-                    ctx.fillText(sub, currentX + (i * subW) + subW / 2, y + 35);
-                    if (i > 0) {
-                        ctx.moveTo(currentX + (i * subW), y + 20);
-                        ctx.lineTo(currentX + (i * subW), y + this.headerHeight);
-                    }
-                });
-            } else {
-                ctx.fillText(col.label, currentX + colWidth / 2, y + 25);
-            }
-            currentX += colWidth;
-        });
-        ctx.moveTo(x, y + this.headerHeight);
-        ctx.lineTo(x + sx, y + this.headerHeight);
-        ctx.stroke();
+        ctx.fillStyle = GS.FIELDS.SEQUENCE_EDITOR.EMPTY_TEXT;
+        ctx.fillText(this._fit(ctx, text, w - 20), x + w / 2, y + 30);
+        ctx.textAlign = 'left';
     }
 
-    _renderRows(ctx, x, y, sx, sy) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x, y, sx, sy);
-        ctx.clip();
-
-        let currentY = y + this.scrollY;
-        this.rows.forEach((row, rowIndex) => {
-            if (currentY + this.rowHeight < y || currentY > y + sy) {
-                currentY += this.rowHeight;
-                return;
-            }
-
-            // Alternating background
-            if (rowIndex % 2 === 1) {
-                ctx.fillStyle = this.colors.rowAlt;
-                ctx.fillRect(x, currentY, sx, this.rowHeight);
-            }
-
-            if (row.active) {
-                ctx.strokeStyle = this.colors.activeLine;
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(x, currentY);
-                ctx.lineTo(x + sx, currentY);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(x, currentY + this.rowHeight);
-                ctx.lineTo(x + sx, currentY + this.rowHeight);
-                ctx.stroke();
-            }
-
-            let currentX = x - this.scrollX;
-            ctx.font = GS.FONTS.LABEL;
-            ctx.textAlign = 'center';
-            ctx.fillStyle = this.colors.text;
-
-            this.columns.forEach((col, colIndex) => {
-                const val = this._getRowValueByCol(row, col);
-                const isCellSelected = this.selectedCell && this.selectedCell.rowIndex === rowIndex && this.selectedCell.colIndex === colIndex;
-
-                if (col.sub) {
-                    const subW = col.width / col.sub.length;
-                    col.sub.forEach((sub, subIndex) => {
-                        const subVal = val[sub.toLowerCase()] || '';
-                        const isSubCellSelected = isCellSelected && this.selectedCell.subIndex === subIndex;
-
-                        if (isSubCellSelected) {
-                            // Sub-cell highlight
-                            ctx.fillStyle = this.colors.selectedCell;
-                            ctx.fillRect(currentX + (subIndex * subW), currentY, subW, this.rowHeight);
-
-                            // Light up effect (inner glow)
-                            ctx.strokeStyle = GS.FIELDS.SEQUENCE_EDITOR.LINK_LINE;
-                            ctx.lineWidth = 1;
-                            ctx.strokeRect(currentX + (subIndex * subW) + 1, currentY + 1, subW - 2, this.rowHeight - 2);
-                        }
-
-                        ctx.fillStyle = this.colors.text;
-                        ctx.fillText(subVal, currentX + (subIndex * subW) + subW / 2, currentY + 17);
-                    });
-                } else {
-                    if (isCellSelected) {
-                        // Main cell highlight
-                        ctx.fillStyle = this.colors.selectedCell;
-                        ctx.fillRect(currentX, currentY, col.width, this.rowHeight);
-
-                        // Light up effect (inner glow)
-                        ctx.strokeStyle = GS.FIELDS.SEQUENCE_EDITOR.LINK_LINE;
-                        ctx.lineWidth = 1;
-                        ctx.strokeRect(currentX + 1, currentY + 1, col.width - 2, this.rowHeight - 2);
-                    }
-                    ctx.fillStyle = this.colors.text;
-                    ctx.fillText(val, currentX + col.width / 2, currentY + 17);
-                }
-                currentX += col.width;
-            });
-            currentY += this.rowHeight;
+    /** Column x / width for the window width (fixed columns first, the rest shared by flex). */
+    _layoutColumns(sx) {
+        const cols = HCWSequenceEditorField.COLUMNS;
+        const fixed = cols.reduce((n, c) => n + (c.w || 0), 0);
+        const flex = cols.reduce((n, c) => n + (c.flex || 0), 0);
+        const free = Math.max(60, sx - fixed);
+        let cx = 0;
+        return cols.map(c => {
+            const w = c.w || Math.round(free * c.flex / flex);
+            const out = { ...c, x: cx, w };
+            cx += w;
+            return out;
         });
-        ctx.restore();
-    }
-
-    _getRowValueByCol(row, col) {
-        // If row is a Cue object, map its properties
-        if (this.sequence) {
-            const cue = row;
-            if (cue) {
-                switch (col.label) {
-                    case 'Lock': return '';
-                    case 'No': return (this.rows.indexOf(row) + 1).toString();
-                    case 'Part': return '0';
-                    case 'Name': return cue.name || '';
-                    case 'Duration': return '0'; // Logic for duration later
-                    case 'Fade': return { in: (cue.inFade || 0).toString(), out: (cue.getOutFade()).toString() };
-                    case 'Delay': return { in: (cue.inDelay || 0).toString(), out: (cue.getOutDelay()).toString() };
-                    case 'Trig': return { type: cue.trigType || 'Go', time: (cue.trigTime || 0).toString() };
-                    case 'CMD': return cue.cmd || '';
-                    case 'MIB': return cue.mib || 'None';
-                    case 'Release': return '';
-                    case 'Assert': return '';
-                    case 'Transition': return 'Linear';
-                    default: return '';
-                }
-            }
-        }
-
-        // Fallback for mock data (when no sequence is assigned)
-        switch (col.label) {
-            case 'Lock': return row.lock || '';
-            case 'No': return row.no || '';
-            case 'Part': return row.part || '';
-            case '▼': return row.arrow || '';
-            case 'Name': return row.name || '';
-            case 'Trig': return row.trig || {};
-            case 'Duration': return row.duration || '';
-            case 'Fade': return row.fade || {};
-            case 'Delay': return row.delay || {};
-            case 'CMD': return row.cmd || '';
-            case 'MIB': return row.mib || '';
-            case 'Release': return row.release || '';
-            case 'Assert': return row.assert || '';
-            case 'Transition': return row.transition || '';
-            default: return '';
-        }
     }
 }
+
+globalThis.HCWSequenceEditorField = HCWSequenceEditorField;

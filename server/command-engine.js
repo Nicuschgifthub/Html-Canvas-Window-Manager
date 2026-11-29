@@ -17,6 +17,10 @@
  *   Disarm                                     cancel an armed STORE / MAKE / DELETE / LABEL
  *   Highlight [on | off | toggle]
  *   Clear                                      same as Key clear
+ *   Seq 1 Go | Back | Pause | Off | Release    sequence playback (Seq = Sequence)
+ *   Seq 1 Goto 3.5
+ *   Store Seq 1 [Cue 3] [merge | overwrite]    programmer → cue (no cue = append, existing cue
+ *                                              without merge / overwrite → the remote asks)
  *
  * Keywords are case-insensitive. Quoted tokens ('…' or "…") keep spaces.
  */
@@ -98,6 +102,11 @@ class CommandEngine {
             case 'disarm':
                 Pools.disarm();
                 return { ok: true };
+            case 'seq':
+            case 'sequence':
+                return CommandEngine._sequence(rest);
+            case 'store':
+                return CommandEngine._store(rest);
             case 'highlight': {
                 const mode = (rest[0] || 'toggle').toLowerCase();
                 if (mode === 'on') Programmer.setHighlight(true);
@@ -108,6 +117,43 @@ class CommandEngine {
             default:
                 return { ok: false, error: `unknown command "${tokens[0]}"` };
         }
+    }
+
+    /** Seq <slot> Go | Back | Pause | Off | Release | Goto <cue> */
+    static _sequence(rest) {
+        const slot = Number(rest[0]);
+        const action = (rest[1] || 'go').toLowerCase();
+        if (!Number.isInteger(slot) || slot < 1) return { ok: false, error: 'Seq <slot> Go | Back | Pause | Off | Release | Goto <cue>' };
+        switch (action) {
+            case 'go': Playback.go(slot); return { ok: true };
+            case 'back': Playback.back(slot); return { ok: true };
+            case 'pause': Playback.pause(slot); return { ok: true };
+            case 'off': Playback.off(slot); return { ok: true };
+            case 'release': Playback.release(slot); return { ok: true };
+            case 'goto': {
+                const no = Number(rest[2]);
+                if (!Number.isFinite(no)) return { ok: false, error: 'Seq <slot> Goto <cue>' };
+                Playback.goto(slot, no);
+                return { ok: true };
+            }
+            default:
+                return { ok: false, error: `Seq: unknown action "${rest[1]}"` };
+        }
+    }
+
+    /** Store Seq <slot> [Cue <no>] [merge | overwrite] */
+    static _store(rest) {
+        const words = rest.map(t => t.toLowerCase());
+        if (words[0] !== 'seq' && words[0] !== 'sequence') return { ok: false, error: 'Store Seq <slot> [Cue <no>] [merge | overwrite]' };
+        const slot = Number(rest[1]);
+        if (!Number.isInteger(slot) || slot < 1) return { ok: false, error: 'Store Seq <slot>' };
+        const cueAt = words.indexOf('cue');
+        const no = cueAt > -1 ? Number(rest[cueAt + 1]) : null;
+        if (cueAt > -1 && !Number.isFinite(no)) return { ok: false, error: 'Store Seq <slot> Cue <no>' };
+        const mode = words.includes('merge') ? 'merge' : words.includes('overwrite') ? 'overwrite' : 'ask';
+        Pools.disarm();
+        Sequences.storeCue(slot, no, mode);
+        return { ok: true };
     }
 
     static _select(rest) {

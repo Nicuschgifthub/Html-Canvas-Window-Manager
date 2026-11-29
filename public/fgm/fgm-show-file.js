@@ -178,7 +178,8 @@ class FGMShowFile {
             f ? f.className : null,
             f ? f.label : null,
             f && f.address ? f.address.locationId : null,
-            f && f.sheetOptions ? f.sheetOptions : null
+            f && f.sheetOptions ? f.sheetOptions : null,
+            f && f.sequenceSlot ? f.sequenceSlot : null
         ];
     }
 
@@ -271,6 +272,7 @@ class FGMShowFile {
         const loc = df.address ? df.address.locationId : undefined;
         if (loc !== undefined && loc !== field.getLocationId()) field.setLocationId(loc);
         if (df.sheetOptions) field.sheetOptions = df.sheetOptions;
+        if (df.sequenceSlot !== undefined) field.sequenceSlot = df.sequenceSlot;
     }
 
     // ── show files (on the server) ───────────────────────────────────────

@@ -50,6 +50,8 @@ class ShowDefaults {
                 pools: {},
                 // effect definitions — evaluated by the console server (server/effect-engine.js)
                 effects: [],
+                // cue lists, pool slot → { name, settings, cues } (see SequencesCore) — played back by the server
+                sequences: {},
                 fixtureGrid: {}
             }
         };
@@ -72,6 +74,7 @@ class ShowDefaults {
         if (!out.memory.controlValues || typeof out.memory.controlValues !== 'object') out.memory.controlValues = {};
         if (!out.memory.fixtureGrid || typeof out.memory.fixtureGrid !== 'object') out.memory.fixtureGrid = {};
         if (!out.memory.pools || typeof out.memory.pools !== 'object') out.memory.pools = {};
+        if (!out.memory.sequences || typeof out.memory.sequences !== 'object') out.memory.sequences = {};
         if (!out.fixtureTypes) out.fixtureTypes = {};
         if (!Array.isArray(out.patch)) out.patch = [];
         return out;

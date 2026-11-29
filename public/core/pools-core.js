@@ -15,6 +15,8 @@
  *
  *   pool_type_effect     effect presets — the slots live in Effects (memory.effects,
  *                        effect.preset = slot), not in memory.pools
+ *   pool_type_sequence   cue lists — the slots live in Sequences (memory.sequences),
+ *                        STORE + tap = append a cue, MAKE + tap = edit, tap = Go
  *
  * Workflow (MA style): press STORE (programmer keys) → tap a pool slot.
  * Same for DELETE and LABEL. Tapping the background cancels.
@@ -57,7 +59,8 @@ class PoolsCore {
             { key: T.BEAM, label: 'Beam', short: 'Beam', color: '#3d2b56', featureGroups: ['Beam', 'Shapers'] },
             { key: T.FOCUS, label: 'Focus', short: 'Focus', color: '#21453f', featureGroups: ['Focus'] },
             { key: T.ALL, label: 'All', short: 'Preset', color: '#4a3a2a', featureGroups: null },
-            { key: T.EFFECT, label: 'Effects', short: 'Effect', color: '#352a5a', featureGroups: null, isEffect: true }
+            { key: T.EFFECT, label: 'Effects', short: 'Effect', color: '#352a5a', featureGroups: null, isEffect: true },
+            { key: T.SEQUENCE, label: 'Sequences', short: 'Seq', color: '#4a2a1a', featureGroups: null, isSequence: true }
         ];
     }
 
@@ -97,16 +100,25 @@ class PoolsCore {
         return poolType === GLOBAL_TYPES.POOLS.TYPES.EFFECT;
     }
 
+    isSequencePool(poolType) {
+        return poolType === GLOBAL_TYPES.POOLS.TYPES.SEQUENCE;
+    }
+
     getSlot(poolType, slot) {
         if (this.isEffectPool(poolType)) {
             const lead = Effects.preset(slot);
             return lead ? { name: lead.name, effect: lead } : null;
+        }
+        if (this.isSequencePool(poolType)) {
+            const seq = Sequences.get(slot);
+            return seq ? { name: seq.name, sequence: seq, slot: Number(slot) } : null;
         }
         return this.getPool(poolType)[String(slot)] || null;
     }
 
     highestSlot(poolType) {
         if (this.isEffectPool(poolType)) return Effects.highestPreset();
+        if (this.isSequencePool(poolType)) return Sequences.highestSlot();
         return Object.keys(this.getPool(poolType)).reduce((n, k) => Math.max(n, Number(k) || 0), 0);
     }
 
@@ -119,6 +131,7 @@ class PoolsCore {
             });
         });
         Effects.renameFid(oldFid, newFid);
+        Sequences.renameFid(oldFid, newFid);
     }
 
     // ── arming (Store / Make / Delete / Label) ───────────────────────────
@@ -158,7 +171,12 @@ class PoolsCore {
 
     /** MAKE → effect slot: the remote picks a template (empty slot) and opens the editor. */
     make(poolType, slot) {
-        if (!this.isEffectPool(poolType)) return this._fail('MAKE creates effects — tap a slot in an Effects pool');
+        if (this.isSequencePool(poolType)) {
+            Sequences.create(slot);
+            this._ask({ action: 'openSequence', slot });
+            return true;
+        }
+        if (!this.isEffectPool(poolType)) return this._fail('MAKE creates effects / edits sequences — tap an Effects or Sequences slot');
         const lead = Effects.preset(slot);
         this._ask({ action: 'make', slot, effectId: lead ? lead.id : null });
         return true;
@@ -194,6 +212,7 @@ class PoolsCore {
         const def = this.getType(poolType);
         if (!def) return false;
         if (def.isEffect) return this._fail('Effects are created with MAKE + tap');
+        if (def.isSequence) return Sequences.storeCue(slot, null, 'ask') !== false;
         const pool = this._pools()[poolType];
         const existing = pool[String(slot)];
 
@@ -233,6 +252,10 @@ class PoolsCore {
             if (lead) Effects.remove(lead.id);
             return;
         }
+        if (this.isSequencePool(poolType)) {
+            Sequences.remove(slot);
+            return;
+        }
         delete this._pools()[poolType][String(slot)];
         if (this.lastRecalled[poolType] === slot) delete this.lastRecalled[poolType];
     }
@@ -250,6 +273,7 @@ class PoolsCore {
         const text = String(name || '').trim();
         if (!item || !text) return false;
         if (item.effect) Effects.update(item.effect.id, { name: text });
+        else if (item.sequence) Sequences.update(slot, { name: text });
         else item.name = text;
         this._changed();
         return true;
@@ -259,6 +283,10 @@ class PoolsCore {
 
     recall(poolType, slot) {
         if (this.isEffectPool(poolType)) return this._recallEffect(slot);
+        if (this.isSequencePool(poolType)) {
+            if (!Sequences.get(slot)) return this._fail(`Sequence ${slot} is empty — STORE + tap to record a cue`);
+            return typeof Playback !== 'undefined' ? Playback.go(slot) : false;
+        }
         const item = this.getSlot(poolType, slot);
         if (!item) return false;
 
@@ -309,6 +337,7 @@ class PoolsCore {
         const item = this.getSlot(poolType, slot);
         if (!item) return false;
         if (item.effect) return !!item.effect.running && item.effect.fids.length > 0;
+        if (item.sequence) return Sequences.isRunning(slot);
         if (item.fids) {
             const sel = Programmer.selection;
             return sel.length === item.fids.length && item.fids.every((f, i) => sel[i] === f);

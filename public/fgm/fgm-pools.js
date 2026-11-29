@@ -82,6 +82,8 @@ class FGMPools {
             if (request.action === 'label') await this._label(request);
             else if (request.action === 'pageLabel') await this._pageLabel(request);
             else if (request.action === 'make') await this._make(request);
+            else if (request.action === 'storeCue') await FGMSequences.askStoreMode(request);
+            else if (request.action === 'openSequence') await FGMSequences.openModal({ slot: request.slot });
         } catch (e) {
             console.error('Pool dialog:', e);
         }
@@ -126,6 +128,18 @@ class FGMPools {
     static highestSlot(poolType) { return Pools.highestSlot(poolType); }
     static isActive(poolType, slot) { return Pools.isActive(poolType, slot); }
     static currentMessage() { return Pools.currentMessage(); }
+
+    /** Tile text: sequences show the running cue ("Song A · 3/12") or their cue count. */
+    static slotLabel(poolType, item, slot) {
+        if (!item) return '';
+        if (item.sequence) {
+            const run = Sequences.playbackOf(slot);
+            const count = item.sequence.cues.length;
+            if (run && !run.releasing) return `${item.name} · ${run.cueNo}/${count}${run.paused ? ' ⏸' : ''}`;
+            return `${item.name} (${count})`;
+        }
+        return item.name;
+    }
 
     /** Tile colour: Color presets show the stored colour, others the pool colour. */
     static tileColor(poolType, item) {
@@ -172,7 +186,7 @@ class FGMPools {
     /** Tag text while Store / Delete / Label waits for a slot. */
     static armedText() {
         if (!Pools.armed) return null;
-        if (Pools.armed.action === 'make') return 'MAKE → tap an Effects slot (background = cancel)';
+        if (Pools.armed.action === 'make') return 'MAKE → tap an Effects or Sequences slot (background = cancel)';
         if (Pools.armed.action === 'label') return 'LABEL → tap a pool slot or a page (background = cancel)';
         return `${Pools.armed.action.toUpperCase()} → tap a pool slot (background = cancel)`;
     }

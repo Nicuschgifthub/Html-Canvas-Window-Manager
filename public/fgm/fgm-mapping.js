@@ -295,7 +295,9 @@ class FGMMapping {
                 const count = Math.max(30, Math.ceil((FGMPools.highestSlot(a.pool) + 10) / 10) * 10);
                 for (let slot = 1; slot <= count; slot++) {
                     const item = FGMPools.getSlot(a.pool, slot);
-                    field.addPresets(new HCWPreset(item ? item.name : '')
+                    const preset = new HCWPreset(FGMPools.slotLabel(a.pool, item, slot));
+                    if (Pools.isSequencePool(a.pool)) preset.setProgress(FGMSequences.tileProgress(slot));
+                    field.addPresets(preset
                         .setId(slot)
                         .setDefaultColor(FGMPools.tileColor(a.pool, item))
                         .setData({ _poolSlot: { pool: a.pool, slot } }));
@@ -488,7 +490,11 @@ class FGMMapping {
         HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
             if (!field || !this.isAssignable(field)) return;
-            this.refreshField(field, rebuildPresets);
+            try {
+                this.refreshField(field, rebuildPresets);
+            } catch (e) {
+                console.error(`Mapping feedback for ${field.getLocationId()} failed:`, e);
+            }
         });
         FGMMapping._redraw();
     }
@@ -500,6 +506,17 @@ class FGMMapping {
             if (!field || !this.isAssignable(field)) return;
             const a = this.get(field.getLocationId());
             if (a && a.type === this.TYPES.POOL && FGMPools.isEffectPool(a.pool)) this.refreshField(field, true);
+        });
+        FGMMapping._redraw();
+    }
+
+    /** Only the windows showing a Sequences pool (names / running cue changed). */
+    static refreshSequencePools() {
+        HCWDB.getWindows().forEach(win => {
+            const field = win.getContextField && win.getContextField();
+            if (!field || !this.isAssignable(field)) return;
+            const a = this.get(field.getLocationId());
+            if (a && a.type === this.TYPES.POOL && Pools.isSequencePool(a.pool)) this.refreshField(field, true);
         });
         FGMMapping._redraw();
     }
@@ -519,10 +536,15 @@ class FGMMapping {
         const dragging = this.isBeingDragged(field);
 
         switch (a.type) {
+            // Assigned controls show the programmer value of their fixtures. When no target
+            // fixture has the attribute (e.g. nothing selected) the control moved nothing on
+            // the server — show its last value instead, like an unassigned control, so every
+            // remote shows the same position.
             case this.TYPES.ATTRIBUTE: {
                 if (dragging) break;
                 const state = Programmer.getAttributeState(a.attribute, a.fids && a.fids.length ? a.fids : null);
                 if (state) this._writeFieldNorm(field, state.norm);
+                else this._showControlValue(field);
                 break;
             }
             case this.TYPES.POSITION: {
@@ -531,6 +553,7 @@ class FGMMapping {
                 const tilt = Programmer.getAttributeState('Tilt');
                 if (pan) field.pan = pan.norm;
                 if (tilt) field.tilt = tilt.norm;
+                if (!pan && !tilt) this._showControlValue(field);
                 break;
             }
             case this.TYPES.COLOR: {
@@ -540,6 +563,8 @@ class FGMMapping {
                 const b = Programmer.getAttributeState('ColorAdd_B');
                 if (r && g && b && typeof field.setColor === 'function') {
                     field.setColor({ r: Math.round(r.norm * 255), g: Math.round(g.norm * 255), b: Math.round(b.norm * 255) });
+                } else if (!r && !g && !b) {
+                    this._showControlValue(field);
                 }
                 break;
             }
@@ -550,6 +575,7 @@ class FGMMapping {
                 if (dragging) break;
                 const state = Programmer.getAttributeState(a.attribute);
                 if (state) this._writeFieldNorm(field, state.norm);
+                else this._showControlValue(field);
                 break;
             }
             case this.TYPES.FIXTURES:

@@ -421,6 +421,7 @@ class GLOBAL_STYLES {
                 NAME: P.WHITE,
                 VALUE: T.AXIS,
                 VALUE_PROGRAMMED: this.STATUS.WARN,
+                VALUE_PLAYBACK: '#5cc8ff',    // the value comes from a running sequence
                 NO_CHANNEL_BG: P.BG_DARK
             },
             KEYBOARD: {
@@ -489,16 +490,41 @@ class GLOBAL_STYLES {
                 DISPLAY_BG: P.BG_SECONDARY
             },
             SEQUENCE_EDITOR: {
-                BACKGROUND: P.BG_PRIMARY,
-                HEADER_BG: '#1a1a1aff',
-                HEADER_TEXT: P.TEXT_PRIMARY,
-                ROW_BG: P.BG_SECONDARY,
-                ROW_ALT: '#141414',
-                ACTIVE_ROW: '#2d4d2d',
-                ACTIVE_LINE: '#00ff00',
-                SELECTED_ROW: '#000080',
-                LINK_LINE: '#66a3ff',
-                ACCENT: P.ACCENT_GREEN
+                BACKGROUND: '#0e0e0e',
+                TITLE_BG: U.TITLE_BAR_BG,
+                STATUS_BG: '#111111',
+                HEADER_BG: '#1d1d1d',
+                HEADER_TEXT: T.MUTED,
+                GRID: '#2a2a2a',
+                ROW_EVEN: '#121212',
+                ROW_ODD: '#161616',
+                ROW_CURRENT: '#123524',
+                ROW_NEXT: '#16202e',
+                CURRENT_BAR: P.ACCENT_GREEN,
+                NEXT_BAR: '#66a3ff',
+                TEXT: T.SOFT,
+                TEXT_DIM: T.DIM,
+                LINK_TEXT: '#8fc1ff',     // preset links in the content column
+                TRIG_AUTO: '#ffb35c',     // follow
+                UNUSED: '#4a4a4a',        // a Delay that does nothing (the next cue waits for Go)
+                PROGRESS_BG: '#1c1c1c',
+                PROGRESS_FILL: P.ACCENT_GREEN,
+                PROGRESS_DELAY: this.STATUS.WARN,
+                /** running bar colour per playback phase (editor, pool tiles) */
+                PHASE: {
+                    time: this.STATUS.WARN,       // waiting before the fade (Time)
+                    fade: P.ACCENT_GREEN,         // fading into the cue
+                    delay: '#66a3ff',             // after the fade, until the next (Follow) cue
+                    on: '#00a862',                // complete, waits for Go
+                    paused: '#ffb35c',
+                    release: '#ff6b5c'            // Off: fading out
+                },
+                BUTTON_GO: '#14532d',
+                BUTTON_BACK: '#1f2a44',
+                BUTTON_PAUSE: '#5a4a00',
+                BUTTON_OFF: '#5a1d1d',
+                BUTTON_STORE: '#6b1a1a',
+                EMPTY_TEXT: T.HINT
             },
             SETTINGS: {
                 BACKGROUND: P.BG_DARK,

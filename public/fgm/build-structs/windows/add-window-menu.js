@@ -12,7 +12,7 @@ _DEFS_STORE.add('window-add-menu', () => {
         { label: "Settings Menu", key: "settingsMenu", internalOnly: true },
         { label: "3D Stage View", key: "viewer3D", internalOnly: true },
         { label: "Gobo / Color Wheel", key: "customEncoder" },
-        { label: "Sequence Editor", key: "sequenceEditor", internalOnly: true },
+        { label: "Sequence", key: "sequenceEditor" },
         { label: "Table", key: "table", internalOnly: true },
         { label: "Search Bar", key: "search", internalOnly: true },
         { label: "Keyboard", key: "keyboard", internalOnly: true },

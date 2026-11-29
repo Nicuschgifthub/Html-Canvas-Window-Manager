@@ -21,6 +21,7 @@ require('../public/programmer/effects.js');
 require('../public/core/show-defaults.js');
 require('../public/core/remote-api.js');
 require('../public/core/pools-core.js');
+require('../public/core/sequences-core.js');
 require('../public/core/mapping-core.js');
 
 module.exports = {
@@ -34,5 +35,6 @@ module.exports = {
     ShowDefaults: globalThis.ShowDefaults,
     REMOTE_API: globalThis.REMOTE_API,
     Pools: globalThis.Pools,
+    Sequences: globalThis.Sequences,
     Mapping: globalThis.Mapping
 };

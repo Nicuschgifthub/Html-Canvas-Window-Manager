@@ -116,7 +116,7 @@ class ConsoleLinkClient {
      * the server. UI code keeps calling Programmer.select(…) etc. and gets a Promise.
      */
     installRemoteMethods() {
-        const objects = { PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools };
+        const objects = { PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences };
         Object.entries(REMOTE_API).forEach(([target, methods]) => {
             const obj = objects[target];
             if (!obj) return;
@@ -189,6 +189,8 @@ class ConsoleLinkClient {
         if (msg.types || msg.patch) PatchManager.hydrate({ types: msg.types || null, patch: msg.patch || null });
         if (msg.programmer) Programmer.hydrate(msg.programmer);
         if (msg.runtime) Pools.hydrateRuntime(msg.runtime);
+        if (msg.playback) Sequences.hydrateRuntime(msg.playback);
+        if (msg.playbackValues) Sequences.hydrateValues(msg.playbackValues);
 
         const mem = msg.full ? null : (msg.memory || {});
         if (msg.full || 'effects' in mem) Effects.notify();
@@ -196,6 +198,7 @@ class ConsoleLinkClient {
         if (msg.full || 'mapping' in mem) Mapping.notify('mapping');
         else if ('controlValues' in mem) Mapping.notify('values');
         if (msg.full || 'pools' in mem) Pools._emit('changed', { reason: 'server' });
+        if (msg.full || 'sequences' in mem) Sequences.notify();
 
         if (msg.full) FGMShowHandler.applyLayout(msg.show.pages ? msg.show.pages.content : {}, true);
         else if (msg.pages) FGMShowHandler.applyLayout(msg.pages, false);

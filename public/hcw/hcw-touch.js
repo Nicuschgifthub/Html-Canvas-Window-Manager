@@ -391,7 +391,8 @@ class HCWTouch {
     }
 
     static _handleMouseUp(e) {
-        e.preventDefault();
+        // listened on the whole window — only take the default away from the canvas
+        if (e.target === HCW.canvas) e.preventDefault();
         HCWTouch._lastPinchDist = null;
 
         // Check for Dragging Window End
@@ -453,6 +454,29 @@ class HCWTouch {
         // Reset Background Click no false
         if (HCWBackgroundActions.backgroundPressed()) HCWBackgroundActions.backgroundClickEnd();
 
+        HCWRender.updateFrame();
+    }
+
+    /**
+     * End whatever the pointer is doing without a click (focus lost, touch cancelled).
+     * Otherwise a control would stay "being dragged" and ignore every value from the server.
+     */
+    static _cancelPointer() {
+        if (HCWWindowActions.getMovingWindow()) HCWWindowActions.moveEnd();
+        if (HCWWindowActions.getRightResizeWindow()) HCWWindowActions.rightResize.end();
+        if (HCWWindowActions.getMultiResizeWindow()) HCWWindowActions.multiResize.end();
+        if (HCWWindowActions.getDownResizeWindow()) HCWWindowActions.downResize.end();
+        HCW.pointer._windowPressCandidate = null;
+        if (HCW.pointer.contextdrag && HCW.pointer.contextwindow) {
+            HCW.pointer.contextwindow._interaction({ type: 'mouseup' });
+        }
+        HCW.pointer.contextdrag = false;
+        HCW.pointer.contextwindow = null;
+        HCW.pointer.backgroundPress = false;
+        HCW.pointer.backgroundDragDraw = false;
+        HCW.pointer.backgroundDragSizeX = 0;
+        HCW.pointer.backgroundDragSizeY = 0;
+        HCWTouch._lastPinchDist = null;
         HCWRender.updateFrame();
     }
 
@@ -540,7 +564,9 @@ class HCWTouch {
     static setupListener() {
         HCW.canvas.addEventListener('mousedown', this._handleMouseDown);
         HCW.canvas.addEventListener('mousemove', this._handleMouseMove);
-        HCW.canvas.addEventListener('mouseup', this._handleMouseUp);
+
+        window.addEventListener('mouseup', this._handleMouseUp);
+        window.addEventListener('blur', () => this._cancelPointer());
         HCW.canvas.addEventListener('wheel', this._handleWheel);
 
         HCW.canvas.addEventListener('dragover', this._handleDragOver);
@@ -555,5 +581,6 @@ class HCWTouch {
         HCW.canvas.addEventListener('touchstart', this._handleMouseDown);
         HCW.canvas.addEventListener('touchmove', this._handleMouseMove);
         HCW.canvas.addEventListener('touchend', this._handleMouseUp);
+        HCW.canvas.addEventListener('touchcancel', () => this._cancelPointer());
     }
 }

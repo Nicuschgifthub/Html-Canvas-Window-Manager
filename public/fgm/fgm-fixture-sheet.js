@@ -9,7 +9,8 @@
  *   - otherwise the value: degrees for angles, Hz, K … or percent
  *   - another function on the same channel → its name in front ("WheelSpin 40%")
  *
- * Yellow = value is in the programmer, grey = fixture default. Wheel slots
+ * Yellow = value is in the programmer, blue = a running sequence outputs it,
+ * grey = fixture default (the programmer wins over sequences). Wheel slots
  * tint the cell with the slot colour. "*" = instances (pixels) differ.
  */
 class FGMFixtureSheet {
@@ -40,6 +41,7 @@ class FGMFixtureSheet {
         const queue = () => this.queueRefresh();
         Programmer.on(queue);
         PatchManager.on(queue);
+        Sequences.on((event) => { if (event === 'values') queue(); });
     }
 
     static queueRefresh() {
@@ -128,7 +130,7 @@ class FGMFixtureSheet {
                 id: f.fid,
                 selected,
                 cells: [
-                    { text: String(f.fid), color: hasValues ? GS.FIELDS.FIXTURE_SHEET.FID_PROGRAMMED : GS.FIELDS.FIXTURE_SHEET.FID },
+                    { text: String(f.fid), color: hasValues ? GS.FIELDS.FIXTURE_SHEET.FID_PROGRAMMED : Sequences.hasOutput(f.fid) ? GS.FIELDS.FIXTURE_SHEET.VALUE_PLAYBACK : GS.FIELDS.FIXTURE_SHEET.FID },
                     { text: f.name, color: GS.FIELDS.FIXTURE_SHEET.NAME },
                     ...attrColumns.map(c => this._cell(f, c.attribute, display))
                 ]
@@ -148,13 +150,16 @@ class FGMFixtureSheet {
         const channels = fixture.channels.filter(ch => ch.attribute === attribute);
         if (!channels.length) return { text: '', bg: GS.FIELDS.FIXTURE_SHEET.NO_CHANNEL_BG };
 
-        const read = (ch) => Programmer.resolveRaw(fixture, ch);
+        // programmer → running sequences → default (what the console outputs before effects)
+        const read = (ch) => Sequences.resolveRaw(fixture, ch);
         const first = channels[0];
         const raw = read(first);
         const mixed = channels.some(ch => read(ch) !== raw);
         const programmed = channels.some(ch => Programmer.isChannelProgrammed(fixture.fid, ch.key));
+        const played = !programmed && channels.some(ch => Sequences.outputOf(fixture.fid, ch.key));
         const { fn, set } = fixture.decodeValue(first, raw, read);
-        const programmedColor = programmed ? GS.FIELDS.FIXTURE_SHEET.VALUE_PROGRAMMED : GS.FIELDS.FIXTURE_SHEET.VALUE;
+        const C = GS.FIELDS.FIXTURE_SHEET;
+        const programmedColor = programmed ? C.VALUE_PROGRAMMED : played ? C.VALUE_PLAYBACK : C.VALUE;
 
         // range that does nothing on this fixture
         if (fn && fn.attribute === 'NoFeature' && display !== 'dmx') return { text: '—', color: programmedColor };

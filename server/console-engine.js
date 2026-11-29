@@ -5,8 +5,10 @@
  *
  * Every frame (settings.rate Hz, own clock):
  *
- *   programmer value → GDTF default
- *     → effects            (EffectEngine, LTP over the programmer / relative around it)
+ *   GDTF default
+ *     → sequences          (PlaybackEngine, LTP between sequences, fades)
+ *     → programmer         (always wins over the sequences)
+ *     → effects            (EffectEngine, LTP over that / relative around it)
  *     → highlight          (selected fixtures, while highlight is on)
  *     → Pan / Tilt invert  (FixturePatch.outputRaw)
  *     → DMX universes → Art-Net
@@ -16,6 +18,7 @@
  */
 const ArtNetSender = require('./artnet.js');
 const EffectEngine = require('./effect-engine.js');
+const PlaybackEngine = require('./playback-engine.js');
 
 const MONITOR_INTERVAL_MS = 100;
 const STATUS_INTERVAL_MS = 1000;
@@ -33,6 +36,8 @@ class ConsoleEngine {
 
         this.artnet = new ArtNetSender();
         this.effects = new EffectEngine();
+        this.playback = new PlaybackEngine();
+        globalThis.Playback = this.playback;
 
         this.universes = new Map();      // universe → Uint8Array(512), last rendered
         this._lastSent = new Map();      // universe → ms
@@ -82,8 +87,9 @@ class ConsoleEngine {
     _frame() {
         const now = Date.now();
         this.stats.frames++;
-        // nothing moves without effects — only re-render after a change
-        if (this._renderNow || this.effects.hasRunning()) {
+        this.playback.tick(now);
+        // nothing moves without effects / fades — only re-render after a change
+        if (this._renderNow || this.effects.hasRunning() || this.playback.hasRunning(now)) {
             this._renderNow = false;
             const t0 = process.hrtime.bigint();
             this._render(now);
@@ -104,20 +110,34 @@ class ConsoleEngine {
 
     _render(now) {
         const patch = PatchManager._fixtures; // Map fid → FixturePatch
-        const programmerRaw = (fixture, ch) => Programmer.resolveRaw(fixture, ch);
 
-        // 1. programmer / default, per channel (kept raw so effects and invert work in function space)
+        // 1. default, per channel (kept raw so effects and invert work in function space)
         const raws = new Map(); // fixture → Map(channelKey → raw)
         patch.forEach(fixture => {
             const m = new Map();
-            fixture.channels.forEach(ch => m.set(ch.key, programmerRaw(fixture, ch)));
+            fixture.channels.forEach(ch => m.set(ch.key, ch.default));
             raws.set(fixture, m);
         });
 
-        // 2. effects (read programmer values so relative effects never feed back into themselves)
-        this.effects.apply(patch, programmerRaw, (fixture, ch, raw) => raws.get(fixture).set(ch.key, raw), now);
+        // 2. sequences (LTP among themselves), 3. programmer on top of them
+        this.playback.apply((fixture, ch, raw) => { const m = raws.get(fixture); if (m) m.set(ch.key, raw); }, now);
+        patch.forEach(fixture => {
+            const m = raws.get(fixture);
+            fixture.channels.forEach(ch => {
+                if (Programmer.isChannelProgrammed(fixture.fid, ch.key)) m.set(ch.key, Programmer.resolveRaw(fixture, ch));
+            });
+        });
 
-        // 3. highlight, 4. invert, 5. bytes into universes
+        // 4. effects — relative ones move around the value before effects (a copy, so they never feed back into themselves)
+        const base = new Map();
+        raws.forEach((m, fixture) => base.set(fixture, new Map(m)));
+        const baseRaw = (fixture, ch) => {
+            const m = base.get(fixture);
+            return m && m.has(ch.key) ? m.get(ch.key) : ch.default;
+        };
+        this.effects.apply(patch, baseRaw, (fixture, ch, raw) => raws.get(fixture).set(ch.key, raw), now);
+
+        // 5. highlight, 6. invert, 7. bytes into universes
         const highlighted = Programmer.highlight ? new Set(Programmer.selection) : null;
         const next = new Map();
         const uni = (u) => {
