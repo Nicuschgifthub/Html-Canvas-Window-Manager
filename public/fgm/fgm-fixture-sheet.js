@@ -19,10 +19,7 @@ class FGMFixtureSheet {
     }
 
     static get GROUP_COLORS() {
-        return {
-            Dimmer: '#d4a900', Position: '#3d7cc9', Color: '#c43fae', Gobo: '#5fa83f',
-            Beam: '#8a5cc9', Focus: '#3fa89a', Shapers: '#c9773f', Video: '#5c5cc9', Control: '#777777'
-        };
+        return GS.FEATURE_GROUPS.COLORS;
     }
 
     static get DEFAULT_HIDDEN_GROUPS() {
@@ -118,7 +115,7 @@ class FGMFixtureSheet {
                 label: c.pretty,
                 width: c.group === 'Color' || c.group === 'Gobo' || c.group === 'Beam' ? 86 : 66,
                 group: c.group,
-                groupColor: this.GROUP_COLORS[c.group] || '#555555'
+                groupColor: this.GROUP_COLORS[c.group] || GS.FEATURE_GROUPS.COLOR_FALLBACK
             }))
         ];
 
@@ -131,8 +128,8 @@ class FGMFixtureSheet {
                 id: f.fid,
                 selected,
                 cells: [
-                    { text: String(f.fid), color: hasValues ? '#ffd24a' : '#ffffff' },
-                    { text: f.name, color: '#ffffff' },
+                    { text: String(f.fid), color: hasValues ? GS.FIELDS.FIXTURE_SHEET.FID_PROGRAMMED : GS.FIELDS.FIXTURE_SHEET.FID },
+                    { text: f.name, color: GS.FIELDS.FIXTURE_SHEET.NAME },
                     ...attrColumns.map(c => this._cell(f, c.attribute, display))
                 ]
             };
@@ -149,7 +146,7 @@ class FGMFixtureSheet {
 
     static _cell(fixture, attribute, display) {
         const channels = fixture.channels.filter(ch => ch.attribute === attribute);
-        if (!channels.length) return { text: '', bg: '#0a0a0a' };
+        if (!channels.length) return { text: '', bg: GS.FIELDS.FIXTURE_SHEET.NO_CHANNEL_BG };
 
         const read = (ch) => Programmer.resolveRaw(fixture, ch);
         const first = channels[0];
@@ -157,7 +154,7 @@ class FGMFixtureSheet {
         const mixed = channels.some(ch => read(ch) !== raw);
         const programmed = channels.some(ch => Programmer.isChannelProgrammed(fixture.fid, ch.key));
         const { fn, set } = fixture.decodeValue(first, raw, read);
-        const programmedColor = programmed ? '#ffd24a' : '#8a8a8a';
+        const programmedColor = programmed ? GS.FIELDS.FIXTURE_SHEET.VALUE_PROGRAMMED : GS.FIELDS.FIXTURE_SHEET.VALUE;
 
         // range that does nothing on this fixture
         if (fn && fn.attribute === 'NoFeature' && display !== 'dmx') return { text: '—', color: programmedColor };
@@ -214,7 +211,7 @@ class FGMFixtureSheet {
             title: 'Columns — feature groups to show',
             multi: true,
             selected: this.visibleGroups(field),
-            options: all.map(g => ({ label: g, value: g, color: FGMMapping._darken(this.GROUP_COLORS[g] || '#555555', 0.6) }))
+            options: all.map(g => ({ label: g, value: g, color: FGMMapping._darken(this.GROUP_COLORS[g] || GS.FEATURE_GROUPS.COLOR_FALLBACK, 0.6) }))
         });
         if (picked) {
             field.setSheetOptions({ groups: picked });

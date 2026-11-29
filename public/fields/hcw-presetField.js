@@ -292,7 +292,7 @@ class HCWPresetField extends HCWBaseField {
         ctx.fillRect(x, y, sx, sy);
 
         // 2. Header Bar
-        ctx.fillStyle = '#141414';
+        ctx.fillStyle = GS.FIELDS.PRESET_GROUP.HEADER_BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
 
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
@@ -328,28 +328,28 @@ class HCWPresetField extends HCWBaseField {
 
                 let tileBg = preset.getColor() || preset.getDefaultColor() || GS.FIELDS.PRESETS.DEFAULT_COLOR;
                 if (isPressed) {
-                    tileBg = '#00773d';
+                    tileBg = GS.FIELDS.PRESET_GROUP.TILE_PRESSED_BG;
                 } else if (isSelected) {
-                    tileBg = '#004d26';
+                    tileBg = GS.FIELDS.PRESET_GROUP.TILE_SELECTED_BG;
                 }
 
                 const isFlashing = preset.isFlashing ? preset.isFlashing() : false;
                 if (isFlashing) {
                     const pulse = (Math.sin(Date.now() / 150) + 1) / 2;
-                    if (pulse > 0.5) tileBg = '#ffffffdd';
+                    if (pulse > 0.5) tileBg = GS.FIELDS.PRESET_GROUP.TILE_PULSE;
                 }
 
                 ctx.fillStyle = tileBg;
                 ctx.fillRect(px, py, itemWidth, this.itemHeight);
 
                 // Clean Outer Outline
-                ctx.strokeStyle = isSelected ? GS.PALETTE.ACCENT_GREEN : '#2a2a2a';
+                ctx.strokeStyle = isSelected ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.PRESET_GROUP.TILE_BORDER;
                 ctx.lineWidth = isSelected ? 2 : 1;
                 ctx.strokeRect(px + 0.5, py + 0.5, itemWidth - 1, this.itemHeight - 1);
 
                 // Top-Left Index Badge (MA3 Style)
                 const presetId = preset.getId ? preset.getId() : (index + 1);
-                ctx.fillStyle = '#00000088';
+                ctx.fillStyle = GS.FIELDS.PRESET_GROUP.BADGE_BG;
                 ctx.fillRect(px, py, 22, 14);
                 ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
                 ctx.font = GS.FONTS.SMALL;
@@ -407,7 +407,7 @@ class HCWPresetField extends HCWBaseField {
                     const barHeight = 6;
                     const progress = Math.max(0, Math.min(1, preset.getProgress()));
 
-                    ctx.fillStyle = "rgba(0,0,0,0.3)";
+                    ctx.fillStyle = GS.FIELDS.PRESET_GROUP.DISABLED_OVERLAY;
                     ctx.fillRect(px, py + this.itemHeight - barHeight, itemWidth, barHeight);
 
                     ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;

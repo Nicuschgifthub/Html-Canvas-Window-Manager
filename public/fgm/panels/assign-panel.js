@@ -51,7 +51,7 @@ class FGMAssignPanel {
         const type = await FGMModal.choose({
             title: `${field.getLabel()} (${loc}) does…`,
             options: [
-                { label: 'Nothing', value: FGMMapping.TYPES.NONE, color: '#3a3a3a', selected: !current },
+                { label: 'Nothing', value: FGMMapping.TYPES.NONE, color: GS.MENU_BUTTONS.NONE, selected: !current },
                 ...types.map(t => ({ label: FGMMapping.typeLabel(t), value: t, selected: current && current.type === t }))
             ]
         });
@@ -81,7 +81,7 @@ class FGMAssignPanel {
                     title: `Fixtures for ${FGMMapping.attributeLabel(attribute)}`,
                     multi: true,
                     selected: current?.fids || [],
-                    options: fixtures.map(f => ({ label: `${f.fid} ${f.name}`, value: f.fid, color: '#1f2a44' }))
+                    options: fixtures.map(f => ({ label: `${f.fid} ${f.name}`, value: f.fid, color: GS.MENU_BUTTONS.FIXTURE }))
                 });
                 if (!fids || !fids.length) return undefined;
                 assignment.fids = fids.sort((a, b) => a - b);
@@ -113,11 +113,7 @@ class FGMAssignPanel {
     // ── attribute picker ─────────────────────────────────────────────────
 
     static get FEATURE_COLORS() {
-        return {
-            Dimmer: '#4a3b00', Position: '#1d3557', Color: '#5b1f4f', Gobo: '#2d4a22',
-            Beam: '#3d2b56', Focus: '#21453f', Control: '#3a3a3a', Shapers: '#4a2c1a',
-            Video: '#2a2a4a'
-        };
+        return GS.FEATURE_GROUPS.DARK;
     }
 
     /**
@@ -154,7 +150,7 @@ class FGMAssignPanel {
         const toOption = (a) => ({
             label: a.count ? `${a.pretty} (${a.count})` : a.pretty,
             value: a.attribute,
-            color: this.FEATURE_COLORS[a.group] || '#2b2b2b',
+            color: this.FEATURE_COLORS[a.group] || GS.FEATURE_GROUPS.DARK_FALLBACK,
             selected: a.attribute === current
         });
 
@@ -168,7 +164,7 @@ class FGMAssignPanel {
                 options: groups.map(g => ({
                     label: `${g} (${attrs.filter(a => a.group === g).length})`,
                     value: g,
-                    color: this.FEATURE_COLORS[g] || '#2b2b2b',
+                    color: this.FEATURE_COLORS[g] || GS.FEATURE_GROUPS.DARK_FALLBACK,
                     selected: attrs.some(a => a.group === g && a.attribute === current)
                 }))
             });

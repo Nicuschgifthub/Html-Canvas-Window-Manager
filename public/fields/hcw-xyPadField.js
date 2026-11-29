@@ -223,7 +223,7 @@ class HCWXYPadField extends HCWBaseField {
 
         ctx.beginPath();
         ctx.arc(targetX, targetY, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#000000';
+        ctx.fillStyle = GS.FIELDS.XY_PAD.READOUT_BG;
         ctx.fill();
 
         // Render Preset Buttons Row at Bottom

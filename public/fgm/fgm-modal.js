@@ -171,7 +171,7 @@ class FGMModal {
                 field.addPresets(p);
             });
             if (multi) {
-                field.addPresets(new HCWPreset(doneLabel).setDefaultColor('#006633').setData({ _modalDone: true }));
+                field.addPresets(new HCWPreset(doneLabel).setDefaultColor(GS.MENU_BUTTONS.CONFIRM).setData({ _modalDone: true }));
             }
             HCWRender.updateFrame();
         };

@@ -15,7 +15,7 @@ class FGMEffectEngine {
     static _timer = null;
 
     static get MODAL() { return { ID: 1013, LOCATION_ID: '0.013' }; }
-    static get CURVE_COLORS() { return ['#4aa3ff', '#ff9f3d', '#c86bff', '#5fd07a']; }
+    static get CURVE_COLORS() { return GS.EFFECTS.CURVE_COLORS; }
 
     static init() {
         const queue = () => this.queueRedraw();
@@ -119,7 +119,7 @@ class FGMEffectEngine {
                 { key: 'use-selection', label: 'Fixtures ← selection', weight: 1.4, disabled: off },
                 { key: 'rename', label: 'Name', disabled: off },
                 { key: 'run', label: e && e.running ? '■ Stop' : '▶ Run', active: !!(e && e.running), disabled: off },
-                { key: 'delete', label: 'Delete', bg: '#4a1c1c', disabled: off }
+                { key: 'delete', label: 'Delete', bg: GS.MENU_BUTTONS.DANGER_SOFT, disabled: off }
             ]
         ];
     }
@@ -309,7 +309,7 @@ class FGMEffectEngine {
             case 'delete': {
                 const ok = await this._sub(field, () => FGMModal.choose({
                     title: `Delete ${e.name}${Effects.groupOf(e).length > 1 ? ' (and the other parts of this effect)' : ''}?`,
-                    options: [{ label: 'Delete', value: 'yes', color: '#5a1d1d' }, { label: 'Keep', value: 'no' }]
+                    options: [{ label: 'Delete', value: 'yes', color: GS.MENU_BUTTONS.DANGER }, { label: 'Keep', value: 'no' }]
                 }));
                 if (ok === 'yes') { await Effects.remove(e.id); field.selectedEffectId = null; }
                 return;
@@ -383,7 +383,7 @@ class FGMEffectEngine {
                 label: `${this.prettyAttribute(a)}  (${g})`,
                 value: a,
                 selected: a === current,
-                color: FGMMapping._darken(FGMFixtureSheet.GROUP_COLORS[g] || '#555555', 0.6)
+                color: FGMMapping._darken(FGMFixtureSheet.GROUP_COLORS[g] || GS.FEATURE_GROUPS.COLOR_FALLBACK, 0.6)
             }))
         });
     }

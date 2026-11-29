@@ -36,17 +36,17 @@ class HCWFixtureSheetField extends HCWBaseField {
         this.renderProps = {
             startX: null, startY: null, endX: null, endY: null, sx: null, sy: null,
             colors: {
-                background: '#0e0e0e',
-                title: '#141414',
-                header: '#1d1d1d',
-                rowEven: '#121212',
-                rowOdd: '#171717',
-                rowSelected: '#123524',
-                selectedBar: GS.PALETTE.ACCENT_GREEN,
-                grid: '#2a2a2a',
-                text: '#d8d8d8',
-                textDim: '#6a6a6a',
-                textSub: '#b0b0b0'
+                background: GS.FIELDS.FIXTURE_SHEET.BACKGROUND,
+                title: GS.FIELDS.FIXTURE_SHEET.TITLE,
+                header: GS.FIELDS.FIXTURE_SHEET.HEADER,
+                rowEven: GS.FIELDS.FIXTURE_SHEET.ROW_EVEN,
+                rowOdd: GS.FIELDS.FIXTURE_SHEET.ROW_ODD,
+                rowSelected: GS.FIELDS.FIXTURE_SHEET.ROW_SELECTED,
+                selectedBar: GS.FIELDS.FIXTURE_SHEET.SELECTED_BAR,
+                grid: GS.FIELDS.FIXTURE_SHEET.GRID,
+                text: GS.FIELDS.FIXTURE_SHEET.TEXT,
+                textDim: GS.FIELDS.FIXTURE_SHEET.TEXT_DIM,
+                textSub: GS.FIELDS.FIXTURE_SHEET.TEXT_SUB
             }
         };
     }
@@ -263,7 +263,7 @@ class HCWFixtureSheetField extends HCWBaseField {
                 if (cell.sub) {
                     ctx.fillText(this._fit(ctx, cell.text, col.width - 8), tx, ry + this.rowHeight * 0.34 + 1);
                     ctx.font = GS.FONTS.SMALL;
-                    ctx.fillStyle = c.textSub || '#b0b0b0';
+                    ctx.fillStyle = c.textSub || GS.FIELDS.FIXTURE_SHEET.TEXT_SUB;
                     ctx.fillText(this._fit(ctx, cell.sub, col.width - 6), tx, ry + this.rowHeight * 0.72);
                     ctx.font = i < sheet.fixed ? GS.FONTS.LABEL : GS.FONTS.MONO_READOUT;
                 } else {
@@ -299,7 +299,7 @@ class HCWFixtureSheetField extends HCWBaseField {
 
         // frozen edge
         if (fixedW > 0) {
-            ctx.fillStyle = '#3a3a3a';
+            ctx.fillStyle = GS.FIELDS.FIXTURE_SHEET.FROZEN_EDGE;
             ctx.fillRect(x + fixedW - 1, headY, 2, sy - this.titleHeight);
         }
 

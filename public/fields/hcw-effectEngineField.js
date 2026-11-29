@@ -54,7 +54,7 @@ class HCWEffectEngineField extends HCWBaseField {
     }
 
     static get EFFECT_COLORS() {
-        return ['#4aa3ff', '#ff9f3d', '#c86bff', '#5fd07a', '#ff5f7a', '#e6d04a', '#3fd0c9', '#b08a5f'];
+        return GS.EFFECTS.COLORS;
     }
 
     static effectColor(index) {
@@ -219,7 +219,7 @@ class HCWEffectEngineField extends HCWBaseField {
 
     _button(ctx, b) {
         const pressed = this._drag && this._drag.zone === 'button' && this._drag.key === b.key;
-        ctx.fillStyle = pressed ? '#00773d' : b.active ? (b.activeBg || '#1f4d33') : (b.bg || '#262626');
+        ctx.fillStyle = pressed ? GS.UI.BUTTON.PRESSED_BG : b.active ? (b.activeBg || GS.UI.BUTTON.ACTIVE_BG) : (b.bg || GS.UI.BUTTON.BG);
         ctx.fillRect(b.x, b.y, b.w, b.h);
         if (b.active) {
             ctx.fillStyle = b.accent || GS.PALETTE.ACCENT_GREEN;
@@ -227,7 +227,7 @@ class HCWEffectEngineField extends HCWBaseField {
         }
         ctx.font = GS.FONTS.SMALL_BOLD;
         ctx.textAlign = 'center';
-        ctx.fillStyle = b.disabled ? '#555555' : '#e8e8e8';
+        ctx.fillStyle = b.disabled ? GS.UI.BUTTON.TEXT_DISABLED : GS.UI.BUTTON.TEXT;
         ctx.fillText(this._fit(ctx, b.label, b.w - 8), b.x + b.w / 2, b.y + b.h / 2 + 1);
         this.renderProps.buttons.push(b);
     }
@@ -259,7 +259,7 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.rect(x, y, sx, sy);
         ctx.clip();
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#0c0c0c';
+        ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
         const ctl = typeof FGMEffectEngine !== 'undefined' ? FGMEffectEngine : null;
@@ -273,7 +273,7 @@ class HCWEffectEngineField extends HCWBaseField {
         const leftW = Math.max(240, Math.min(sx - 320, Math.round(sx * 0.42)));
         this._renderGridPanel(ctx, x, bodyY, leftW, bodyH, effects, selected);
 
-        ctx.fillStyle = '#2a2a2a';
+        ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.DIVIDER;
         ctx.fillRect(x + leftW, bodyY, 2, bodyH);
 
         this._renderEffectPanel(ctx, x + leftW + 2, bodyY, sx - leftW - 2, bodyH, effects, selected, ctl);
@@ -284,7 +284,7 @@ class HCWEffectEngineField extends HCWBaseField {
     }
 
     _renderTitle(ctx, x, y, sx) {
-        ctx.fillStyle = '#141414';
+        ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.TITLE_BG;
         ctx.fillRect(x, y, sx, this.titleHeight);
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
         ctx.fillRect(x, y + this.titleHeight - 2, sx, 2);
@@ -294,7 +294,7 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.fillText(this._fit(ctx, this.getLabel(), sx * 0.4), x + 8, y + this.titleHeight / 2);
 
         let right = this.modal ? 86 : 8;
-        if (this.modal) this._button(ctx, { key: 'close', label: '✕ Close', x: x + sx - 80, y: y + 3, w: 76, h: this.titleHeight - 7, bg: '#5a1d1d' });
+        if (this.modal) this._button(ctx, { key: 'close', label: '✕ Close', x: x + sx - 80, y: y + 3, w: 76, h: this.titleHeight - 7, bg: GS.UI.BUTTON.CLOSE_BG });
 
         const showMessage = this.message && performance.now() < this._messageUntil;
         const sel = typeof Programmer !== 'undefined' ? Programmer.selection.length : 0;
@@ -302,7 +302,7 @@ class HCWEffectEngineField extends HCWBaseField {
         const text = showMessage ? this.message : `${sel} selected  ·  ${connected ? 'server ●' : '⚠ server not connected'}`;
         ctx.font = GS.FONTS.SMALL;
         ctx.textAlign = 'right';
-        ctx.fillStyle = showMessage ? '#ffd24a' : (connected ? GS.PALETTE.TEXT_SECONDARY : '#ff8a5c');
+        ctx.fillStyle = showMessage ? GS.FIELDS.EFFECT_ENGINE.MESSAGE : (connected ? GS.PALETTE.TEXT_SECONDARY : GS.FIELDS.EFFECT_ENGINE.OFFLINE);
         ctx.fillText(this._fit(ctx, text, sx * 0.55), x + sx - right, y + this.titleHeight / 2);
     }
 
@@ -324,7 +324,7 @@ class HCWEffectEngineField extends HCWBaseField {
         const gw = w - pad * 2;
         const gh = h - this.barHeight - pad * 2 - 18;
         this.renderProps.zones.grid = { x: gx, y: gy, w: gw, h: gh };
-        ctx.fillStyle = '#111111';
+        ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.PANEL_BG;
         ctx.fillRect(gx, gy, gw, gh);
 
         this.renderProps.tiles = [];
@@ -333,7 +333,7 @@ class HCWEffectEngineField extends HCWBaseField {
         if (!fixtures.length) {
             ctx.font = GS.FONTS.SMALL;
             ctx.textAlign = 'center';
-            ctx.fillStyle = '#6a6a6a';
+            ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.FOOTER_TEXT;
             ctx.fillText('No fixtures patched — Menu → Patch', gx + gw / 2, gy + 30);
             return;
         }
@@ -353,7 +353,7 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.clip();
 
         // cells
-        ctx.strokeStyle = '#1c1c1c';
+        ctx.strokeStyle = GS.FIELDS.EFFECT_ENGINE.BAR_LINE;
         ctx.lineWidth = 1;
         const vCols = Math.ceil((gw - this.gridScrollX) / cell) + 1;
         const vRows = Math.ceil((gh - this.gridScrollY) / cell) + 1;
@@ -386,7 +386,7 @@ class HCWEffectEngineField extends HCWBaseField {
             const fxIdx = selected ? selected.fids.indexOf(f.fid) : -1;
 
             ctx.globalAlpha = dragSet && dragSet.has(f.fid) ? 0.75 : 1;
-            ctx.fillStyle = isSel ? '#17573a' : '#1d1d1d';
+            ctx.fillStyle = isSel ? GS.FIELDS.EFFECT_ENGINE.TILE_SELECTED_BG : GS.FIELDS.EFFECT_ENGINE.TILE_BG;
             ctx.fillRect(tx, ty, ts, ts);
 
             // live value of the selected effect as a fill from the bottom
@@ -399,16 +399,16 @@ class HCWEffectEngineField extends HCWBaseField {
             }
 
             ctx.lineWidth = fxIdx !== -1 ? 2 : 1;
-            ctx.strokeStyle = fxIdx !== -1 ? fxColor : (isSel ? GS.PALETTE.ACCENT_GREEN : '#333333');
+            ctx.strokeStyle = fxIdx !== -1 ? fxColor : (isSel ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.EFFECT_ENGINE.TILE_BORDER);
             ctx.strokeRect(tx + 0.5, ty + 0.5, ts - 1, ts - 1);
 
             ctx.textAlign = 'center';
-            ctx.fillStyle = '#ffffff';
+            ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.TILE_TEXT;
             ctx.font = cell >= 52 ? GS.FONTS.LABEL : GS.FONTS.SMALL_BOLD;
             ctx.fillText(String(f.fid), tx + ts / 2, ty + ts / 2 - (cell >= 52 ? 6 : 0));
             if (cell >= 52) {
                 ctx.font = GS.FONTS.SMALL;
-                ctx.fillStyle = '#9a9a9a';
+                ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.TILE_SUB;
                 ctx.fillText(this._fit(ctx, f.name, ts - 6), tx + ts / 2, ty + ts / 2 + 10);
             }
 
@@ -416,7 +416,7 @@ class HCWEffectEngineField extends HCWBaseField {
             ctx.font = GS.FONTS.SMALL;
             if (isSel) {
                 ctx.textAlign = 'left';
-                ctx.fillStyle = '#7fe0ad';
+                ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.SELECT_ORDER;
                 ctx.fillText(String(selOrder.indexOf(f.fid) + 1), tx + 3, ty + 8);
             }
             if (fxIdx !== -1) {
@@ -437,7 +437,7 @@ class HCWEffectEngineField extends HCWBaseField {
         if (dragging) {
             const c = this._cellAt(d.toX, d.toY);
             if (c && c.cx >= 0 && c.cy >= 0) {
-                ctx.strokeStyle = '#ffffff';
+                ctx.strokeStyle = GS.FIELDS.EFFECT_ENGINE.DROP_TARGET;
                 ctx.setLineDash([4, 3]);
                 ctx.strokeRect(ox + c.cx * cell + 1.5, oy + c.cy * cell + 1.5, cell - 3, cell - 3);
                 ctx.setLineDash([]);
@@ -445,7 +445,7 @@ class HCWEffectEngineField extends HCWBaseField {
         }
         // selection box
         if (d && d.zone === 'grid' && d.moved && this.gridMode === 'select') {
-            ctx.fillStyle = 'rgba(0, 255, 149, 0.12)';
+            ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.SELECTION_BOX;
             ctx.strokeStyle = GS.PALETTE.ACCENT_GREEN;
             const bx = Math.min(d.x, d.toX), by = Math.min(d.y, d.toY);
             ctx.fillRect(bx, by, Math.abs(d.toX - d.x), Math.abs(d.toY - d.y));
@@ -455,7 +455,7 @@ class HCWEffectEngineField extends HCWBaseField {
 
         ctx.font = GS.FONTS.SMALL;
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#6a6a6a';
+        ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.FOOTER_TEXT;
         ctx.fillText(this.gridMode === 'select'
             ? 'Tap = select · drag = box select'
             : 'Drag a fixture (or the selection) to another cell · drag empty space to scroll',
@@ -472,7 +472,7 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
         ctx.fillText(`Effects (${effects.filter(e => e.running).length}/${effects.length} running)`, x + pad + 2, y + pad + (this.barHeight - pad) / 2);
         const addW = Math.min(150, w * 0.3);
-        this._button(ctx, { key: 'new', label: '+ New effect', x: x + w - pad - addW, y: y + pad, w: addW, h: this.barHeight - pad, bg: '#14532d' });
+        this._button(ctx, { key: 'new', label: '+ New effect', x: x + w - pad - addW, y: y + pad, w: addW, h: this.barHeight - pad, bg: GS.UI.BUTTON.CREATE_BG });
         const stopW = Math.min(90, w * 0.18);
         this._button(ctx, { key: 'stop-all', label: 'Stop all', x: x + w - pad * 2 - addW - stopW, y: y + pad, w: stopW, h: this.barHeight - pad, disabled: !effects.some(e => e.running) });
 
@@ -480,7 +480,7 @@ class HCWEffectEngineField extends HCWBaseField {
         const listY = y + this.barHeight + pad;
         const listH = Math.max(this.rowHeight * 2, Math.min(effects.length || 2, Math.floor((h * 0.32) / this.rowHeight)) * this.rowHeight);
         this.renderProps.zones.list = { x: x + pad, y: listY, w: w - pad * 2, h: listH };
-        ctx.fillStyle = '#111111';
+        ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.PANEL_BG;
         ctx.fillRect(x + pad, listY, w - pad * 2, listH);
         this.renderProps.rows = [];
 
@@ -494,7 +494,7 @@ class HCWEffectEngineField extends HCWBaseField {
         if (!effects.length) {
             ctx.font = GS.FONTS.SMALL;
             ctx.textAlign = 'center';
-            ctx.fillStyle = '#7a7a7a';
+            ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.EMPTY_TEXT;
             ctx.fillText('No effects yet — MAKE + tap an Effects pool slot, or + New effect', x + w / 2, listY + listH / 2);
         }
         effects.forEach((e, i) => {
@@ -503,22 +503,22 @@ class HCWEffectEngineField extends HCWBaseField {
             const rx = x + pad, rw = w - pad * 2;
             const color = HCWEffectEngineField.effectColor(i);
             const isSel = selected && e.id === selected.id;
-            ctx.fillStyle = isSel ? '#1f2a36' : (i % 2 ? '#151515' : '#121212');
+            ctx.fillStyle = isSel ? GS.FIELDS.EFFECT_ENGINE.ROW_SELECTED : (i % 2 ? GS.FIELDS.EFFECT_ENGINE.ROW_ODD : GS.FIELDS.EFFECT_ENGINE.ROW_EVEN);
             ctx.fillRect(rx, ry, rw, this.rowHeight);
             ctx.fillStyle = color;
             ctx.fillRect(rx, ry, 4, this.rowHeight);
 
             // run toggle
             const tw = 46;
-            ctx.fillStyle = e.running ? '#14532d' : '#262626';
+            ctx.fillStyle = e.running ? GS.FIELDS.EFFECT_ENGINE.RUN_ON_BG : GS.FIELDS.EFFECT_ENGINE.RUN_OFF_BG;
             ctx.fillRect(rx + 8, ry + 4, tw, this.rowHeight - 8);
             ctx.font = GS.FONTS.SMALL_BOLD;
             ctx.textAlign = 'center';
-            ctx.fillStyle = e.running ? '#7fe0ad' : '#9a9a9a';
+            ctx.fillStyle = e.running ? GS.FIELDS.EFFECT_ENGINE.RUN_ON_TEXT : GS.FIELDS.EFFECT_ENGINE.RUN_OFF_TEXT;
             ctx.fillText(e.running ? '▶ ON' : 'off', rx + 8 + tw / 2, ry + this.rowHeight / 2 + 1);
 
             const cols = [
-                { text: `${e.preset ? e.preset + '  ' : ''}${e.name}`, w: 0.36, color: '#ffffff', font: GS.FONTS.LABEL },
+                { text: `${e.preset ? e.preset + '  ' : ''}${e.name}`, w: 0.36, color: GS.FIELDS.EFFECT_ENGINE.ROW_TEXT, font: GS.FONTS.LABEL },
                 { text: ctl ? ctl.prettyAttribute(e.attribute) : e.attribute, w: 0.2 },
                 { text: ctl ? ctl.waveLabel(e) : e.wave, w: 0.2 },
                 { text: `${e.fids.length} fx`, w: 0.12 },
@@ -529,7 +529,7 @@ class HCWEffectEngineField extends HCWBaseField {
             ctx.textAlign = 'left';
             cols.forEach(c => {
                 ctx.font = c.font || GS.FONTS.SMALL;
-                ctx.fillStyle = c.color || '#b0b0b0';
+                ctx.fillStyle = c.color || GS.FIELDS.EFFECT_ENGINE.ROW_SUB;
                 ctx.fillText(this._fit(ctx, c.text, cw * c.w - 6), cx, ry + this.rowHeight / 2 + 1);
                 cx += cw * c.w;
             });
@@ -558,7 +558,7 @@ class HCWEffectEngineField extends HCWBaseField {
             if (!selected && effects.length) {
                 ctx.font = GS.FONTS.SMALL;
                 ctx.textAlign = 'center';
-                ctx.fillStyle = '#7a7a7a';
+                ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.EMPTY_TEXT;
                 ctx.fillText('Tap an effect to edit its curve', x + w / 2, cy + Math.max(20, ch / 2));
             }
             return;

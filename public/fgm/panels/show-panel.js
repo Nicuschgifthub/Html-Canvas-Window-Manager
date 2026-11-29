@@ -88,7 +88,7 @@ class FGMShowPanel {
             options: files.map(f => ({
                 label: `${f.name}   ·   ${this._time(f.modified)}${f.current ? '   (open)' : ''}`,
                 value: f.fileName,
-                color: f.current ? '#14532d' : undefined,
+                color: f.current ? GS.MENU_BUTTONS.CREATE : undefined,
                 selected: f.current
             }))
         });

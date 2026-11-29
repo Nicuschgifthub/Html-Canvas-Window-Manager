@@ -33,15 +33,15 @@ class HCWSequenceEditorField extends HCWBaseField {
 
         this.colors = {
             background: GS.FIELDS.SEQUENCE_EDITOR.BACKGROUND,
-            headerBg: '#1a1a1aff',
+            headerBg: GS.FIELDS.SEQUENCE_EDITOR.HEADER_BG,
             headerText: GS.PALETTE.TEXT_SECONDARY,
             grid: GS.PALETTE.KEY_DEFAULT,
             text: GS.PALETTE.TEXT_PRIMARY,
-            activeRow: '#2d4d2d',
-            activeLine: '#00ff00',
-            selectedRow: '#000080',
+            activeRow: GS.FIELDS.SEQUENCE_EDITOR.ACTIVE_ROW,
+            activeLine: GS.FIELDS.SEQUENCE_EDITOR.ACTIVE_LINE,
+            selectedRow: GS.FIELDS.SEQUENCE_EDITOR.SELECTED_ROW,
             selectedCell: GS.PALETTE.ACCENT_GREEN,
-            rowAlt: '#141414',
+            rowAlt: GS.FIELDS.SEQUENCE_EDITOR.ROW_ALT,
             accent: GS.FIELDS.SEQUENCE_EDITOR.ACCENT
         };
 
@@ -283,7 +283,7 @@ class HCWSequenceEditorField extends HCWBaseField {
                             ctx.fillRect(currentX + (subIndex * subW), currentY, subW, this.rowHeight);
 
                             // Light up effect (inner glow)
-                            ctx.strokeStyle = '#66a3ff';
+                            ctx.strokeStyle = GS.FIELDS.SEQUENCE_EDITOR.LINK_LINE;
                             ctx.lineWidth = 1;
                             ctx.strokeRect(currentX + (subIndex * subW) + 1, currentY + 1, subW - 2, this.rowHeight - 2);
                         }
@@ -298,7 +298,7 @@ class HCWSequenceEditorField extends HCWBaseField {
                         ctx.fillRect(currentX, currentY, col.width, this.rowHeight);
 
                         // Light up effect (inner glow)
-                        ctx.strokeStyle = '#66a3ff';
+                        ctx.strokeStyle = GS.FIELDS.SEQUENCE_EDITOR.LINK_LINE;
                         ctx.lineWidth = 1;
                         ctx.strokeRect(currentX + 1, currentY + 1, col.width - 2, this.rowHeight - 2);
                     }

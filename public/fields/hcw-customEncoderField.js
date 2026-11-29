@@ -236,7 +236,7 @@ class HCWCustomEncoderField extends HCWBaseField {
 
         ctx.beginPath();
         ctx.arc(cx, knobCy, outerRadius + 6, startRad, startRad + rangeRad);
-        ctx.strokeStyle = '#252525';
+        ctx.strokeStyle = GS.FIELDS.CUSTOM_ENCODER.TRACK_ARC_BG;
         ctx.lineWidth = 4;
         ctx.stroke();
 
@@ -250,16 +250,16 @@ class HCWCustomEncoderField extends HCWBaseField {
 
         // 3. Outer Wheel Rim (3D Metallic Gradient)
         const outerGrad = ctx.createRadialGradient(cx - outerRadius * 0.3, knobCy - outerRadius * 0.3, outerRadius * 0.1, cx, knobCy, outerRadius);
-        outerGrad.addColorStop(0, '#4a4040');
+        outerGrad.addColorStop(0, GS.FIELDS.CUSTOM_ENCODER.KNOB_GRAD_START);
         outerGrad.addColorStop(0.7, colors.knobOuter);
-        outerGrad.addColorStop(1, '#241f1f');
+        outerGrad.addColorStop(1, GS.FIELDS.CUSTOM_ENCODER.KNOB_GRAD_END);
 
         ctx.beginPath();
         ctx.arc(cx, knobCy, outerRadius, 0, 2 * Math.PI);
         ctx.fillStyle = outerGrad;
         ctx.fill();
 
-        ctx.strokeStyle = '#5a4f4f';
+        ctx.strokeStyle = GS.FIELDS.CUSTOM_ENCODER.KNOB_BORDER;
         ctx.lineWidth = 1;
         ctx.stroke();
 
@@ -318,7 +318,7 @@ class HCWCustomEncoderField extends HCWBaseField {
                     ctx.drawImage(img, cx - innerRadius, knobCy - innerRadius, innerRadius * 2, innerRadius * 2);
                     ctx.restore();
                 } else {
-                    ctx.fillStyle = (key.startsWith('#') || key.startsWith('rgb')) ? key : '#444';
+                    ctx.fillStyle = (key.startsWith('#') || key.startsWith('rgb')) ? key : GS.FIELDS.CUSTOM_ENCODER.SLOT_FALLBACK;
                     ctx.fill();
                 }
             });
@@ -328,13 +328,13 @@ class HCWCustomEncoderField extends HCWBaseField {
             ctx.fillStyle = this.centerColor;
             ctx.fill();
         } else {
-            ctx.fillStyle = '#0a0a0a';
+            ctx.fillStyle = GS.FIELDS.CUSTOM_ENCODER.CENTER_BG;
             ctx.fill();
         }
         ctx.restore();
 
         // Glass Inner Ring Bevel
-        ctx.strokeStyle = '#ffffff44';
+        ctx.strokeStyle = GS.FIELDS.CUSTOM_ENCODER.GLASS_RING_BEVEL;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(cx, knobCy, innerRadius, 0, Math.PI * 2);
@@ -349,7 +349,7 @@ class HCWCustomEncoderField extends HCWBaseField {
             const badgeW = (sx - 30) / 2;
             const badgeY = y + sy - badgeH - 10;
 
-            ctx.fillStyle = '#111111';
+            ctx.fillStyle = GS.FIELDS.CUSTOM_ENCODER.BADGE_BG;
             ctx.fillRect(x + 10, badgeY, badgeW, badgeH);
             ctx.strokeStyle = colors.indicator;
             ctx.lineWidth = 1;
@@ -360,7 +360,7 @@ class HCWCustomEncoderField extends HCWBaseField {
             ctx.textAlign = "center";
             ctx.fillText(this._fitText(ctx, v1Str, badgeW - 6), x + 10 + badgeW / 2, badgeY + badgeH / 2 + 4);
 
-            ctx.fillStyle = '#111111';
+            ctx.fillStyle = GS.FIELDS.CUSTOM_ENCODER.BADGE_BG;
             ctx.fillRect(x + 20 + badgeW, badgeY, badgeW, badgeH);
             ctx.strokeStyle = GS.PALETTE.ACCENT_GREEN;
             ctx.lineWidth = 1;

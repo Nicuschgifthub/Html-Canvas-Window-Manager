@@ -178,7 +178,7 @@ class HCWFaderField extends HCWBaseField {
         const capY = fillY - (capH / 2);
 
         // Cap Shadow
-        ctx.fillStyle = '#00000066';
+        ctx.fillStyle = GS.FIELDS.FADER.CAP_SHADOW;
         ctx.fillRect(capX + 2, capY + 3, capW, capH);
 
         // Cap 3D Metallic Gradient
@@ -204,7 +204,7 @@ class HCWFaderField extends HCWBaseField {
         const badgeW = sx - 16;
         const badgeX = x + 8;
 
-        ctx.fillStyle = '#0e0e0e';
+        ctx.fillStyle = GS.FIELDS.FADER.READOUT_BG;
         ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
         ctx.strokeStyle = GS.PALETTE.ACCENT_GREEN;
         ctx.lineWidth = 1;

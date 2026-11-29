@@ -60,20 +60,20 @@ class HCWSettingsField extends HCWBaseField {
 
         this.renderProps = {
             colors: {
-                background: '#0a0a0a',
-                headerBg: '#141414',
+                background: GS.FIELDS.SETTINGS.BACKGROUND,
+                headerBg: GS.FIELDS.SETTINGS.HEADER_BG,
                 accent: GS.PALETTE.ACCENT_GREEN,
                 text: GS.PALETTE.TEXT_PRIMARY,
                 textSub: GS.PALETTE.TEXT_SECONDARY,
-                boxBg: '#111111',
-                boxBorder: '#222222',
-                folderBg: '#181818',
-                folderHeaderActive: '#222222',
-                folderBorder: '#282828',
-                buttonBg: '#222222',
-                buttonActive: '#00ff95',
-                radioBg: '#161616',
-                radioActive: '#1b3b28'
+                boxBg: GS.FIELDS.SETTINGS.BOX_BG,
+                boxBorder: GS.FIELDS.SETTINGS.BOX_BORDER,
+                folderBg: GS.FIELDS.SETTINGS.FOLDER_BG,
+                folderHeaderActive: GS.FIELDS.SETTINGS.FOLDER_ACTIVE,
+                folderBorder: GS.FIELDS.SETTINGS.FOLDER_BORDER,
+                buttonBg: GS.FIELDS.SETTINGS.BUTTON_BG,
+                buttonActive: GS.FIELDS.SETTINGS.BUTTON_ACTIVE,
+                radioBg: GS.FIELDS.SETTINGS.RADIO_BG,
+                radioActive: GS.FIELDS.SETTINGS.RADIO_ACTIVE
             },
             hitTargets: []
         };
@@ -382,7 +382,7 @@ class HCWSettingsField extends HCWBaseField {
 
                             const bx = itemX + idx * (optW + optGap);
                             const bg = isSelected ? colors.radioActive : colors.radioBg;
-                            const border = isSelected ? GS.PALETTE.ACCENT_GREEN : '#2a2a2a';
+                            const border = isSelected ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.SETTINGS.RADIO_BORDER;
 
                             ctx.fillStyle = bg;
                             ctx.fillRect(bx, optY, optW, optH);
@@ -414,7 +414,7 @@ class HCWSettingsField extends HCWBaseField {
                     if (drawY + btnH >= vpY && drawY <= vpY + vpH) {
                         ctx.fillStyle = colors.buttonBg;
                         ctx.fillRect(itemX, drawY, itemW, btnH);
-                        ctx.strokeStyle = '#333333';
+                        ctx.strokeStyle = GS.FIELDS.SETTINGS.BUTTON_BORDER;
                         ctx.lineWidth = 1;
                         ctx.strokeRect(itemX + 0.5, drawY + 0.5, itemW - 1, btnH - 1);
 
@@ -463,15 +463,15 @@ class HCWSettingsField extends HCWBaseField {
                         const switchX = itemX + itemW - switchW;
                         const switchY = drawY + 2;
 
-                        ctx.fillStyle = isChecked ? '#1b3b28' : '#1c1c1c';
+                        ctx.fillStyle = isChecked ? GS.FIELDS.SETTINGS.TOGGLE_ON_BG : GS.FIELDS.SETTINGS.TOGGLE_OFF_BG;
                         ctx.fillRect(switchX, switchY, switchW, switchH);
-                        ctx.strokeStyle = isChecked ? GS.PALETTE.ACCENT_GREEN : '#333333';
+                        ctx.strokeStyle = isChecked ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.SETTINGS.TOGGLE_OFF_BORDER;
                         ctx.lineWidth = 1;
                         ctx.strokeRect(switchX + 0.5, switchY + 0.5, switchW - 1, switchH - 1);
 
                         const knobW = 18;
                         const knobX = isChecked ? switchX + switchW - knobW - 2 : switchX + 2;
-                        ctx.fillStyle = isChecked ? GS.PALETTE.ACCENT_GREEN : '#666666';
+                        ctx.fillStyle = isChecked ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.SETTINGS.TOGGLE_OFF_KNOB;
                         ctx.fillRect(knobX, switchY + 2, knobW, switchH - 4);
 
                         this.renderProps.hitTargets.push({
@@ -518,9 +518,9 @@ class HCWSettingsField extends HCWBaseField {
                         const boxW = Math.min(180, itemW * 0.5);
                         const boxX = itemX + itemW - boxW;
 
-                        ctx.fillStyle = isPressedItem(item) ? colors.folderHeaderActive : '#050505';
+                        ctx.fillStyle = isPressedItem(item) ? colors.folderHeaderActive : GS.FIELDS.SETTINGS.VALUE_BG;
                         ctx.fillRect(boxX, drawY, boxW, rowH);
-                        ctx.strokeStyle = '#222222';
+                        ctx.strokeStyle = GS.FIELDS.SETTINGS.VALUE_BORDER;
                         ctx.lineWidth = 1;
                         ctx.strokeRect(boxX + 0.5, drawY + 0.5, boxW - 1, rowH - 1);
 
@@ -562,7 +562,7 @@ class HCWSettingsField extends HCWBaseField {
             const thumbH = Math.max(18, (vpH / this.totalContentHeight) * trackH);
             const thumbY = trackY + (this.scrollOffset / this._maxScrollOffset) * (trackH - thumbH);
 
-            ctx.fillStyle = '#1e1e1e';
+            ctx.fillStyle = GS.FIELDS.SETTINGS.SCROLL_TRACK;
             ctx.fillRect(trackX, trackY, trackW, trackH);
 
             ctx.fillStyle = GS.PALETTE.ACCENT_GREEN + 'aa';

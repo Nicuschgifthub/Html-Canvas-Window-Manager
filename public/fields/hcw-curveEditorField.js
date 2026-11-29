@@ -283,11 +283,11 @@ class HCWCurveEditorField extends HCWBaseField {
         ctx.clip();
         ctx.textBaseline = 'middle';
 
-        ctx.fillStyle = '#0e0e0e';
+        ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
         // title
-        ctx.fillStyle = '#141414';
+        ctx.fillStyle = GS.UI.TITLE_BAR_BG;
         ctx.fillRect(x, y, sx, this.titleHeight);
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
         ctx.fillRect(x, y + this.titleHeight - 2, sx, 2);
@@ -333,13 +333,13 @@ class HCWCurveEditorField extends HCWBaseField {
             const by = y + 5;
             const bh = this.toolbarHeight - 10;
             const pressed = this._pressedKey === b.key;
-            ctx.fillStyle = pressed ? '#00773d' : (b.active ? (b.color || '#1f4d33') : (b.bg || '#262626'));
+            ctx.fillStyle = pressed ? GS.UI.BUTTON.PRESSED_BG : (b.active ? (b.color || GS.UI.BUTTON.ACTIVE_BG) : (b.bg || GS.UI.BUTTON.BG));
             ctx.fillRect(bx, by, bw, bh);
             if (b.active) {
-                ctx.fillStyle = b.color ? '#ffffff' : GS.PALETTE.ACCENT_GREEN;
+                ctx.fillStyle = b.color ? GS.UI.BUTTON.TEXT_ON_COLOR : GS.UI.BUTTON.ICON;
                 ctx.fillRect(bx, by + bh - 3, bw, 3);
             }
-            ctx.fillStyle = b.disabled ? '#5a5a5a' : '#e8e8e8';
+            ctx.fillStyle = b.disabled ? GS.UI.BUTTON.TEXT_DISABLED : GS.UI.BUTTON.TEXT;
             ctx.fillText(this._fit(ctx, b.label, bw - 8), bx + bw / 2, by + bh / 2);
             if (!b.disabled) this.renderProps.buttons.push({ key: b.key, x: bx, y: by, w: bw, h: bh });
         });
@@ -347,17 +347,17 @@ class HCWCurveEditorField extends HCWBaseField {
 
     _renderGraph(ctx, g) {
         // background + grid
-        ctx.fillStyle = '#121212';
+        ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.GRAPH_BG;
         ctx.fillRect(g.x, g.y, g.w, g.h);
         ctx.lineWidth = 1;
         for (let i = 0; i <= 8; i++) {
             const gx = Math.round(g.x + (i / 8) * g.w) + 0.5;
-            ctx.strokeStyle = i % 2 === 0 ? '#2c2c2c' : '#1d1d1d';
+            ctx.strokeStyle = i % 2 === 0 ? GS.FIELDS.CURVE_EDITOR.GRID_MAJOR : GS.FIELDS.CURVE_EDITOR.GRID_MINOR;
             ctx.beginPath(); ctx.moveTo(gx, g.y); ctx.lineTo(gx, g.y + g.h); ctx.stroke();
         }
         for (let i = 0; i <= 4; i++) {
             const gy = Math.round(g.y + (i / 4) * g.h) + 0.5;
-            ctx.strokeStyle = i === 2 ? '#2c2c2c' : '#1d1d1d';
+            ctx.strokeStyle = i === 2 ? GS.FIELDS.CURVE_EDITOR.GRID_MAJOR : GS.FIELDS.CURVE_EDITOR.GRID_MINOR;
             ctx.beginPath(); ctx.moveTo(g.x, gy); ctx.lineTo(g.x + g.w, gy); ctx.stroke();
         }
 
@@ -365,7 +365,7 @@ class HCWCurveEditorField extends HCWBaseField {
 
         // axis labels
         ctx.font = GS.FONTS.SMALL;
-        ctx.fillStyle = '#8a8a8a';
+        ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.AXIS_TEXT;
         ctx.textAlign = 'right';
         ctx.fillText(active ? (active.rangeTop || '100%') : '100%', g.x - 6, g.y);
         ctx.fillText(active ? (active.rangeBottom || '0%') : '0%', g.x - 6, g.y + g.h);
@@ -380,7 +380,7 @@ class HCWCurveEditorField extends HCWBaseField {
 
         if (active.effect.wave === 'random') {
             ctx.font = GS.FONTS.LABEL;
-            ctx.fillStyle = '#9a9a9a';
+            ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.INFO_TEXT;
             ctx.textAlign = 'center';
             ctx.fillText('Random — a new value every cycle for every fixture.', g.x + g.w / 2, g.y + g.h / 2 - 10);
             ctx.font = GS.FONTS.SMALL;
@@ -445,13 +445,13 @@ class HCWCurveEditorField extends HCWBaseField {
             const sel = i === this.selected;
             ctx.beginPath();
             ctx.arc(px, py, sel ? 9 : 7, 0, Math.PI * 2);
-            ctx.fillStyle = sel ? '#ffffff' : (c.color || GS.PALETTE.ACCENT_GREEN);
+            ctx.fillStyle = sel ? GS.FIELDS.CURVE_EDITOR.POINT_SELECTED : (c.color || GS.PALETTE.ACCENT_GREEN);
             ctx.fill();
             ctx.lineWidth = 2;
-            ctx.strokeStyle = '#0e0e0e';
+            ctx.strokeStyle = GS.FIELDS.CURVE_EDITOR.POINT_BORDER;
             ctx.stroke();
             ctx.font = GS.FONTS.SMALL_BOLD;
-            ctx.fillStyle = sel ? '#000000' : '#0e0e0e';
+            ctx.fillStyle = sel ? GS.FIELDS.CURVE_EDITOR.POINT_CENTER_SELECTED : GS.FIELDS.CURVE_EDITOR.POINT_CENTER;
             ctx.textAlign = 'center';
             ctx.fillText(String(i + 1), px, py + 1);
         });
@@ -481,7 +481,7 @@ class HCWCurveEditorField extends HCWBaseField {
         let lastLabelRight = -Infinity;
         [...spots.entries()].sort((a, b) => a[0] - b[0]).forEach(([key, list]) => {
             const px = g.x + key;
-            ctx.fillStyle = '#d8d8d8';
+            ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.PHASE_TICK;
             ctx.beginPath();
             ctx.moveTo(px, g.y + g.h + 16);
             ctx.lineTo(px - 4, g.y + g.h + 24);
@@ -491,7 +491,7 @@ class HCWCurveEditorField extends HCWBaseField {
             const label = list.length > 1 ? `${list[0]}+${list.length - 1}` : String(list[0]);
             const lw = ctx.measureText(label).width;
             if (px - lw / 2 > lastLabelRight + 4) {
-                ctx.fillStyle = '#9a9a9a';
+                ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.PHASE_LABEL;
                 ctx.fillText(label, px, g.y + g.h + 30);
                 lastLabelRight = px + lw / 2;
             }
@@ -505,14 +505,14 @@ class HCWCurveEditorField extends HCWBaseField {
                 const v = this._sample(c, p);
                 ctx.beginPath();
                 ctx.arc(px, this._toY(v), 4, 0, Math.PI * 2);
-                ctx.fillStyle = '#ffffff';
+                ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.RUN_DOT;
                 ctx.fill();
             }
         });
     }
 
     _renderInfo(ctx, x, y, sx) {
-        ctx.fillStyle = '#141414';
+        ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.FOOTER_BG;
         ctx.fillRect(x, y, sx, this.infoHeight);
         ctx.font = GS.FONTS.SMALL;
         ctx.textAlign = 'left';
@@ -524,7 +524,7 @@ class HCWCurveEditorField extends HCWBaseField {
                 ? `Point ${this.selected + 1} of ${pts.length}  ·  at ${Math.round(p.pos * 1000) / 10}% of the cycle  ·  value ${Math.round(p.value * 100)}%  ·  then ${p.curve}`
                 : 'Drag points · tap a point to select it · tap empty space to add a point';
         }
-        ctx.fillStyle = this.message ? '#ffd24a' : '#9a9a9a';
+        ctx.fillStyle = this.message ? GS.FIELDS.CURVE_EDITOR.MESSAGE : GS.FIELDS.CURVE_EDITOR.FOOTER_TEXT;
         ctx.fillText(this._fit(ctx, text, sx - 16), x + 8, y + this.infoHeight / 2);
     }
 }

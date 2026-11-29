@@ -277,7 +277,7 @@ class FGMMapping {
             case this.TYPES.FIXTURES:
                 PatchManager.getAllFixtures().forEach(f => {
                     field.addPresets(new HCWPreset(`${f.fid} ${f.name}`)
-                        .setDefaultColor('#1f2a44')
+                        .setDefaultColor(GS.MENU_BUTTONS.FIXTURE)
                         .setData({ _fixtureSelect: f.fid }));
                 });
                 break;
@@ -285,7 +285,7 @@ class FGMMapping {
             case this.TYPES.PROGRAMMER_KEYS:
                 this.PROGRAMMER_KEYS.forEach(k => {
                     field.addPresets(new HCWPreset(k.label)
-                        .setDefaultColor(k.color || (k.key === 'clear' ? '#5a1d1d' : '#2b2b2b'))
+                        .setDefaultColor(k.color || (k.key === 'clear' ? GS.MENU_BUTTONS.DANGER : GS.MENU_BUTTONS.DEFAULT))
                         .setData({ _programmerKey: k.key }));
                 });
                 break;
@@ -306,7 +306,7 @@ class FGMMapping {
             case this.TYPES.CHANNEL_SETS:
                 this.collectChannelSets(a.attribute).forEach(s => {
                     field.addPresets(new HCWPreset(s.name)
-                        .setDefaultColor(s.color || '#2b2b2b')
+                        .setDefaultColor(s.color || GS.MENU_BUTTONS.DEFAULT)
                         .setData({ _channelSet: { attribute: a.attribute, set: s.name, fids: s.fids } }));
                 });
                 break;
@@ -383,9 +383,9 @@ class FGMMapping {
         const wrap = (i) => ((i - 1 + count) % count) + 1;
         const keyFor = (index) => {
             const slot = wheel.slots[index - 1];
-            if (!slot) return '#444444';
+            if (!slot) return GS.MAPPING.WHEEL_SLOT_EMPTY;
             if (slot.media && fixture.type.images[slot.media]) return fixture.type.images[slot.media];
-            return slot.hex || '#dddddd';
+            return slot.hex || GS.MAPPING.WHEEL_SLOT_DEFAULT;
         };
         const nameFor = (index) => wheel.slots[index - 1]?.name || `Slot ${index}`;
 
@@ -558,7 +558,7 @@ class FGMMapping {
             case this.TYPES.POOL:
                 if (a.type === this.TYPES.PROGRAMMER_KEYS || a.type === this.TYPES.POOL || a.type === this.TYPES.CHANNEL_SETS) {
                     const note = FGMPools.armedText() || FGMPools.currentMessage();
-                    if (note) field.setTag(note, FGMPools.armed ? '#7a1f1f' : '#5a4a00');
+                    if (note) field.setTag(note, FGMPools.armed ? GS.MAPPING.TAG_ARMED : GS.MAPPING.TAG_NOTE);
                 }
                 if (rebuildPresets || field.presets.length === 0) this._buildPresets(field, a);
                 this._updatePresetStates(field, a);

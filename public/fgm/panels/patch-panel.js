@@ -142,7 +142,7 @@ class FGMPatchPanel {
             ...loaded.map(({ key, type }) => ({
                 label: `${type.manufacturer} ${type.name}`,
                 value: { key },
-                color: '#14532d'
+                color: GS.MENU_BUTTONS.CREATE
             })),
             ...files
                 .filter(file => !FixtureLibrary.loadedKeyForFile(file.name))

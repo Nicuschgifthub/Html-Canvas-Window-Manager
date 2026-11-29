@@ -57,7 +57,7 @@ class HCWKeyboardField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.KEYBOARD;
     }
 
-    setTextColor(color = '#00ff95') {
+    setTextColor(color = GS.FIELDS.KEYBOARD.DISPLAY_TEXT) {
         this.renderProps.colors.displayText = color;
         return this;
     }
@@ -216,7 +216,7 @@ class HCWKeyboardField extends HCWBaseField {
         ctx.fillRect(x, y, sx, sy);
 
         // 2. Header Bar
-        ctx.fillStyle = '#141414';
+        ctx.fillStyle = GS.FIELDS.KEYBOARD.HEADER_BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
 
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
@@ -236,7 +236,7 @@ class HCWKeyboardField extends HCWBaseField {
 
         ctx.fillStyle = this.renderProps.colors.displayBg;
         ctx.fillRect(daX, displayY, daW, daH);
-        ctx.strokeStyle = '#282828';
+        ctx.strokeStyle = GS.FIELDS.KEYBOARD.DISPLAY_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(daX, displayY, daW, daH);
 
@@ -327,14 +327,14 @@ class HCWKeyboardField extends HCWBaseField {
                 }
 
                 let bg = this.renderProps.colors.keyDefault;
-                let borderColor = '#383838';
+                let borderColor = GS.FIELDS.KEYBOARD.BORDER_DEFAULT;
 
                 if (keyRaw === 'ENTER') {
                     bg = this.renderProps.colors.specialKey;
                     borderColor = GS.PALETTE.ACCENT_GREEN;
                 } else if (keyRaw === 'DELETE' || keyRaw === '<=') {
                     bg = this.renderProps.colors.deleteKey;
-                    borderColor = '#880000';
+                    borderColor = GS.FIELDS.KEYBOARD.BORDER_DELETE;
                 } else if (keyRaw === 'SHIFT') {
                     bg = this.isUpperCase ? this.renderProps.colors.shiftKeyActive : this.renderProps.colors.shiftKey;
                 }
@@ -342,7 +342,7 @@ class HCWKeyboardField extends HCWBaseField {
                 if (this._pressedKey === keyRaw) {
                     if (keyRaw === 'ENTER') bg = this.renderProps.colors.specialKeyActive;
                     else if (keyRaw === 'DELETE' || keyRaw === '<=') bg = this.renderProps.colors.deleteKeyActive;
-                    else if (keyRaw === 'SHIFT') bg = '#aaaaaa';
+                    else if (keyRaw === 'SHIFT') bg = GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED;
                     else bg = this.renderProps.colors.keyActive;
                 }
 

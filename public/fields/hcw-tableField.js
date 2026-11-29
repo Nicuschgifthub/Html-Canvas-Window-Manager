@@ -45,9 +45,9 @@ class HCWTableField extends HCWBaseField {
                 deleteBtnText: GS.PALETTE.TEXT_PRIMARY,
                 addBtnBg: GS.PALETTE.KEY_SPECIAL,
                 addBtnText: GS.PALETTE.TEXT_PRIMARY,
-                listHeaderText: '#ffffff',
-                listLabelText: '#888888',
-                listSeparator: '#444444'
+                listHeaderText: GS.FIELDS.TABLE.LIST_HEADER_TEXT,
+                listLabelText: GS.FIELDS.TABLE.LIST_LABEL_TEXT,
+                listSeparator: GS.FIELDS.TABLE.LIST_SEPARATOR
             }
         };
     }
@@ -73,7 +73,7 @@ class HCWTableField extends HCWBaseField {
         return this;
     }
 
-    setButtonAddRowLabelBGColor(color = '#006600') {
+    setButtonAddRowLabelBGColor(color = GS.MENU_BUTTONS.ADD_ROW) {
         this.renderProps.colors.addBtnBg = color;
         return this;
     }
@@ -236,7 +236,7 @@ class HCWTableField extends HCWBaseField {
         ctx.fillRect(w.x, w.y, w.sx, w.sy);
 
         if (this.titleHeight > 0) {
-            ctx.fillStyle = '#141414';
+            ctx.fillStyle = GS.FIELDS.TABLE.TITLE_BG;
             ctx.fillRect(w.x, w.y, w.sx, this.titleHeight);
             ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
             ctx.fillRect(w.x, w.y + this.titleHeight - 2, w.sx, 2);

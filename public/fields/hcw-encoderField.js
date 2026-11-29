@@ -295,7 +295,7 @@ class HCWEncoderField extends HCWBaseField {
         // Center Cap Dot
         ctx.beginPath();
         ctx.arc(cx, knobCy, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#0a0a0a';
+        ctx.fillStyle = GS.FIELDS.ENCODER.CENTER_BG;
         ctx.fill();
 
         // 5. Dual Readout Pill Badges at Bottom
@@ -308,7 +308,7 @@ class HCWEncoderField extends HCWBaseField {
             const badgeY = y + sy - badgeH - 10;
 
             // Outer V1 Badge (Left)
-            ctx.fillStyle = '#111111';
+            ctx.fillStyle = GS.FIELDS.ENCODER.BADGE_BG;
             ctx.fillRect(x + 10, badgeY, badgeW, badgeH);
             ctx.strokeStyle = colors.indicator;
             ctx.lineWidth = 1;
@@ -320,7 +320,7 @@ class HCWEncoderField extends HCWBaseField {
             ctx.fillText(v1Str, x + 10 + badgeW / 2, badgeY + badgeH / 2 + 4);
 
             // Inner V2 Badge (Right)
-            ctx.fillStyle = '#111111';
+            ctx.fillStyle = GS.FIELDS.ENCODER.BADGE_BG;
             ctx.fillRect(x + 20 + badgeW, badgeY, badgeW, badgeH);
             ctx.strokeStyle = colors.indicatorInner;
             ctx.lineWidth = 1;

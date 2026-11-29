@@ -80,7 +80,7 @@ class HCW3DViewerField extends HCWBaseField {
                 const tileX = Math.floor(xi / step);
                 const tileZ = Math.floor(zi / step);
                 const even = (tileX + tileZ) % 2 === 0;
-                ctx.fillStyle = even ? '#0d0d0d' : '#111111';
+                ctx.fillStyle = even ? GS.FIELDS.VIEWER_3D.FLOOR_EVEN : GS.FIELDS.VIEWER_3D.FLOOR_ODD;
 
                 ctx.beginPath();
                 ctx.moveTo(p1.x, p1.y);
@@ -93,7 +93,7 @@ class HCW3DViewerField extends HCWBaseField {
         }
 
         // Grid lines over top
-        ctx.strokeStyle = '#1f2923';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.GRID;
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let i = -gridSize; i <= gridSize; i += step) {
@@ -108,7 +108,7 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.stroke();
 
         // Center axis lines
-        ctx.strokeStyle = '#00ff9540';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.AXIS;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         const ax1 = this._project3D(-gridSize, floorY, 0, cx, cy);
@@ -121,7 +121,7 @@ class HCW3DViewerField extends HCWBaseField {
     }
 
     // Render a full moving head fixture with true 3D ray-plane floor intercept & dual-layer volumetric beam
-    _renderMovingHeadFixture(ctx, cx, cy, wx, color = '#00ff95', panNorm = 0.5, tiltNorm = 0.6) {
+    _renderMovingHeadFixture(ctx, cx, cy, wx, color = GS.FIELDS.VIEWER_3D.DEFAULT_BEAM, panNorm = 0.5, tiltNorm = 0.6) {
         const floorY = 120;
         const mountY = -120;
         const mountX = wx;
@@ -145,14 +145,14 @@ class HCW3DViewerField extends HCWBaseField {
         const yokeR2 = this._project3D(mountX + yokeSpread * yokeCosP, yokeBottom, yokeSpread * yokeSinP, cx, cy);
 
         // Draw Yoke Structure
-        ctx.strokeStyle = '#555555';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.YOKE;
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(yokeL1.x, yokeL1.y); ctx.lineTo(yokeL2.x, yokeL2.y);
         ctx.moveTo(yokeR1.x, yokeR1.y); ctx.lineTo(yokeR2.x, yokeR2.y);
         ctx.stroke();
 
-        ctx.strokeStyle = '#222222';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.YOKE_OUTLINE;
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
@@ -285,7 +285,7 @@ class HCW3DViewerField extends HCWBaseField {
             // A2. Intense Inner Hotspot Spot
             ctx.beginPath();
             ctx.ellipse(hitCenterPt.x, hitCenterPt.y, Math.max(3, maxPoolRadius * 0.35), Math.max(2, maxPoolRadius * 0.2), 0, 0, Math.PI * 2);
-            ctx.fillStyle = '#ffffffdd';
+            ctx.fillStyle = GS.FIELDS.VIEWER_3D.BEAM_HOTSPOT;
             ctx.fill();
 
             // A3. Subtle Floor Specular Ring Outline
@@ -329,7 +329,7 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.closePath();
 
         const coreGrad = ctx.createLinearGradient(lensPt.x, lensPt.y, hitCenterPt.x, hitCenterPt.y);
-        coreGrad.addColorStop(0, '#ffffff');
+        coreGrad.addColorStop(0, GS.FIELDS.VIEWER_3D.BEAM_CORE);
         coreGrad.addColorStop(0.2, color + 'cc');
         coreGrad.addColorStop(0.7, color + '66');
         coreGrad.addColorStop(1, color + '10');
@@ -338,7 +338,7 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.fill();
 
         // B3. Atmospheric Dust Strands (Subtle volumetric rays)
-        ctx.strokeStyle = '#ffffff35';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.BEAM_DUST;
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let s = 0; s < 3; s++) {
@@ -355,8 +355,8 @@ class HCW3DViewerField extends HCWBaseField {
         const headRadius = Math.max(5, 14 * headPt.scale);
 
         // Head Housing Cylinder
-        ctx.fillStyle = '#262626';
-        ctx.strokeStyle = '#444444';
+        ctx.fillStyle = GS.FIELDS.VIEWER_3D.HEAD_BODY;
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.HEAD_BORDER;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(headPt.x, headPt.y, headRadius, 0, Math.PI * 2);
@@ -365,7 +365,7 @@ class HCW3DViewerField extends HCWBaseField {
         // Lens Flare / Source Bloom at Lens Position
         const flareR = Math.max(3, headRadius * 0.7);
         const flareGrad = ctx.createRadialGradient(lensPt.x, lensPt.y, 0, lensPt.x, lensPt.y, flareR * 1.8);
-        flareGrad.addColorStop(0, '#ffffff');
+        flareGrad.addColorStop(0, GS.FIELDS.VIEWER_3D.LENS_FLARE);
         flareGrad.addColorStop(0.35, color + 'ff');
         flareGrad.addColorStop(0.8, color + '55');
         flareGrad.addColorStop(1, color + '00');
@@ -385,7 +385,7 @@ class HCW3DViewerField extends HCWBaseField {
         const p4 = this._project3D(x1, y + 12, z + 12, cx, cy);
 
         // Top chord
-        ctx.strokeStyle = '#888888';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.TRUSS_CHORD;
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
@@ -399,7 +399,7 @@ class HCW3DViewerField extends HCWBaseField {
 
         // Cross diagonals
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = '#666666';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.TRUSS_DIAGONAL;
         const steps = 6;
         const dx = (x2 - x1) / steps;
         for (let i = 0; i <= steps; i++) {
@@ -415,11 +415,11 @@ class HCW3DViewerField extends HCWBaseField {
                 ctx.moveTo(tpTop.x, tpTop.y); ctx.lineTo(tpBot.x, tpBot.y);
                 ctx.stroke();
 
-                ctx.strokeStyle = '#555555';
+                ctx.strokeStyle = GS.FIELDS.VIEWER_3D.TRUSS_JOINT;
                 ctx.beginPath();
                 ctx.moveTo(tpTop.x, tpTop.y); ctx.lineTo(tpTop2.x, tpTop2.y);
                 ctx.stroke();
-                ctx.strokeStyle = '#666666';
+                ctx.strokeStyle = GS.FIELDS.VIEWER_3D.TRUSS_DIAGONAL;
             }
         }
     }
@@ -430,11 +430,11 @@ class HCW3DViewerField extends HCWBaseField {
         this._renderTruss(ctx, cx, cy, -240, 240, -120, 0);
 
         const fixturePositions = [
-            { x: -180, pan: 0.35, tilt: 0.65, color: '#00ff95' },
-            { x: -90, pan: 0.55, tilt: 0.55, color: '#4499ff' },
-            { x: 0, pan: 0.50, tilt: 0.70, color: '#ffffff' },
-            { x: 90, pan: 0.45, tilt: 0.60, color: '#ff4499' },
-            { x: 180, pan: 0.62, tilt: 0.50, color: '#ffaa00' }
+            { x: -180, pan: 0.35, tilt: 0.65, color: GS.FIELDS.VIEWER_3D.DEMO_BEAMS[0] },
+            { x: -90, pan: 0.55, tilt: 0.55, color: GS.FIELDS.VIEWER_3D.DEMO_BEAMS[1] },
+            { x: 0, pan: 0.50, tilt: 0.70, color: GS.FIELDS.VIEWER_3D.DEMO_BEAMS[2] },
+            { x: 90, pan: 0.45, tilt: 0.60, color: GS.FIELDS.VIEWER_3D.DEMO_BEAMS[3] },
+            { x: 180, pan: 0.62, tilt: 0.50, color: GS.FIELDS.VIEWER_3D.DEMO_BEAMS[4] }
         ];
 
         // Sort fixtures back-to-front based on camera depth Z
@@ -452,7 +452,7 @@ class HCW3DViewerField extends HCWBaseField {
     _renderSingleMovingHead(ctx, cx, cy) {
         this._renderFloor(ctx, cx, cy);
         this._renderTruss(ctx, cx, cy, -80, 80, -120, 0);
-        this._renderMovingHeadFixture(ctx, cx, cy, 0, '#00ff95', 0.5, 0.65);
+        this._renderMovingHeadFixture(ctx, cx, cy, 0, GS.FIELDS.VIEWER_3D.DEFAULT_BEAM, 0.5, 0.65);
     }
 
     // Cube for testing
@@ -468,12 +468,12 @@ class HCW3DViewerField extends HCWBaseField {
         ];
 
         const faces = [
-            [0, 1, 2, 3, '#00ff95cc'],
-            [4, 5, 6, 7, '#00aa55cc'],
-            [0, 1, 5, 4, '#00dd77cc'],
-            [2, 3, 7, 6, '#006633cc'],
-            [0, 3, 7, 4, '#00ee88cc'],
-            [1, 2, 6, 5, '#008844cc']
+            [0, 1, 2, 3, GS.FIELDS.VIEWER_3D.CUBE_FACES[0]],
+            [4, 5, 6, 7, GS.FIELDS.VIEWER_3D.CUBE_FACES[1]],
+            [0, 1, 5, 4, GS.FIELDS.VIEWER_3D.CUBE_FACES[2]],
+            [2, 3, 7, 6, GS.FIELDS.VIEWER_3D.CUBE_FACES[3]],
+            [0, 3, 7, 4, GS.FIELDS.VIEWER_3D.CUBE_FACES[4]],
+            [1, 2, 6, 5, GS.FIELDS.VIEWER_3D.CUBE_FACES[5]]
         ];
 
         const projected = vertices.map(v => this._project3D(v.x, v.y, v.z, cx, cy));
@@ -486,7 +486,7 @@ class HCW3DViewerField extends HCWBaseField {
         sortedFaces.forEach(item => {
             const f = item.face;
             ctx.fillStyle = f[4];
-            ctx.strokeStyle = '#ffffff33';
+            ctx.strokeStyle = GS.FIELDS.VIEWER_3D.CUBE_EDGE;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(projected[f[0]].x, projected[f[0]].y);
@@ -576,7 +576,7 @@ class HCW3DViewerField extends HCWBaseField {
         }
 
         // 1. Background
-        ctx.fillStyle = '#080808';
+        ctx.fillStyle = GS.FIELDS.VIEWER_3D.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
         // 2. Header Bar
@@ -605,17 +605,17 @@ class HCW3DViewerField extends HCWBaseField {
         const vpH = sy - this.headerHeight - this.presetBarHeight - 10;
 
         // Deep dark background with subtle vignette
-        ctx.fillStyle = '#050505';
+        ctx.fillStyle = GS.FIELDS.VIEWER_3D.VIEWPORT_BG;
         ctx.fillRect(vpX, vpY, vpW, vpH);
 
         const vignette = ctx.createRadialGradient(
             vpX + vpW / 2, vpY + vpH / 2, vpH * 0.1,
             vpX + vpW / 2, vpY + vpH / 2, vpH * 0.85
         );
-        vignette.addColorStop(0, 'rgba(0,0,0,0)');
-        vignette.addColorStop(1, 'rgba(0,0,0,0.65)');
+        vignette.addColorStop(0, GS.FIELDS.VIEWER_3D.VIGNETTE_INNER);
+        vignette.addColorStop(1, GS.FIELDS.VIEWER_3D.VIGNETTE_OUTER);
 
-        ctx.strokeStyle = '#1a1a1a';
+        ctx.strokeStyle = GS.FIELDS.VIEWER_3D.VIEWPORT_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(vpX, vpY, vpW, vpH);
 
@@ -658,8 +658,8 @@ class HCW3DViewerField extends HCWBaseField {
             let isActive = this.activePreset === preset.id;
             if (preset.id === 'AutoRotate') isActive = this.autoRotate;
 
-            const bg = isActive ? '#1a3322' : '#111111';
-            const border = isActive ? GS.PALETTE.ACCENT_GREEN : '#2a2a2a';
+            const bg = isActive ? GS.FIELDS.VIEWER_3D.BUTTON_ACTIVE : GS.FIELDS.VIEWER_3D.BUTTON_BG;
+            const border = isActive ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.VIEWER_3D.BUTTON_BORDER;
             const textColor = isActive ? GS.PALETTE.ACCENT_GREEN : GS.PALETTE.TEXT_SECONDARY;
 
             ctx.fillStyle = bg;

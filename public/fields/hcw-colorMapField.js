@@ -233,7 +233,7 @@ class HCWColorMapField extends HCWBaseField {
 
         // 2. Header Bar
         const headerH = 26;
-        ctx.fillStyle = '#141414';
+        ctx.fillStyle = GS.FIELDS.COLOR_MAP.HEADER_BG;
         ctx.fillRect(w.x, w.y, w.sx, headerH);
 
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
@@ -258,7 +258,7 @@ class HCWColorMapField extends HCWBaseField {
         // Readout Dark Box
         ctx.fillStyle = GS.PALETTE.BG_SECONDARY;
         ctx.fillRect(w.x + pad, topY, readoutW, previewH);
-        ctx.strokeStyle = '#282828';
+        ctx.strokeStyle = GS.FIELDS.COLOR_MAP.MAP_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(w.x + pad, topY, readoutW, previewH);
 
@@ -280,7 +280,7 @@ class HCWColorMapField extends HCWBaseField {
         const previewX = w.x + pad + readoutW + pad;
         ctx.fillStyle = `rgb(${finalR}, ${finalG}, ${finalB})`;
         ctx.fillRect(previewX, topY, previewW, previewH);
-        ctx.strokeStyle = '#ffffff44';
+        ctx.strokeStyle = GS.UI.GLASS_EDGE;
         ctx.strokeRect(previewX, topY, previewW, previewH);
 
         // 4. 2D Color Map Canvas & Vertical LED Faders
@@ -294,7 +294,7 @@ class HCWColorMapField extends HCWBaseField {
         if (this._colorMapCanvas instanceof HTMLCanvasElement) {
             ctx.drawImage(this._colorMapCanvas, mapX, mapY);
         }
-        ctx.strokeStyle = '#333333';
+        ctx.strokeStyle = GS.FIELDS.COLOR_MAP.PREVIEW_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(mapX, mapY, mapSize, mapSize);
 
@@ -306,29 +306,29 @@ class HCWColorMapField extends HCWBaseField {
 
         ctx.beginPath();
         ctx.arc(cursorX, cursorY, 6, 0, Math.PI * 2);
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = GS.FIELDS.COLOR_MAP.CURSOR_RING;
         ctx.lineWidth = 2;
         ctx.stroke();
 
         ctx.beginPath();
         ctx.arc(cursorX, cursorY, 2, 0, Math.PI * 2);
-        ctx.fillStyle = '#000000';
+        ctx.fillStyle = GS.FIELDS.COLOR_MAP.CURSOR_DOT;
         ctx.fill();
 
         // 5. Vertical Strips: V (Brightness), W (White), A (Amber), U (UV)
         const vFaderAreaW = innerW - mapSize - (pad * 2);
         const vKeys = ['value', 'white', 'amber', 'uv'];
         const vLabels = ['V', 'W', 'A', 'U'];
-        const vColors = ['#ffffff', '#e0e0e0', '#ffbf00', '#bb00ff'];
+        const vColors = GS.FIELDS.COLOR_MAP.EXTRA_CHANNELS;
         const vFaderW = Math.max(12, (vFaderAreaW - (pad * (vKeys.length - 1))) / vKeys.length);
 
         vKeys.forEach((k, i) => {
             const vx = mapX + mapSize + pad + (i * (vFaderW + pad));
 
             // Slot Track
-            ctx.fillStyle = '#0f0f0f';
+            ctx.fillStyle = GS.FIELDS.COLOR_MAP.SLOT_BG;
             ctx.fillRect(vx, mapY, vFaderW, mapSize);
-            ctx.strokeStyle = '#252525';
+            ctx.strokeStyle = GS.FIELDS.COLOR_MAP.SLOT_BORDER;
             ctx.lineWidth = 1;
             ctx.strokeRect(vx, mapY, vFaderW, mapSize);
 
@@ -345,7 +345,7 @@ class HCWColorMapField extends HCWBaseField {
             }
 
             // Label at Top of Fader Slot
-            ctx.fillStyle = '#888888';
+            ctx.fillStyle = GS.FIELDS.COLOR_MAP.TEXT_MUTED;
             ctx.font = GS.FONTS.SMALL_BOLD;
             ctx.textAlign = 'center';
             ctx.fillText(vLabels[i], vx + vFaderW / 2, mapY + 12);
@@ -361,18 +361,18 @@ class HCWColorMapField extends HCWBaseField {
         const hSliderH = Math.max(14, Math.floor(availableH / 3) - 4);
         const hSliderW = innerW - 25;
 
-        this.renderProps.sliders.r = this._drawModernHSlider(ctx, 'R', mapX + 25, hy, hSliderW, hSliderH, rgb.r, '#ff4444'); hy += hSliderH + 4;
-        this.renderProps.sliders.g = this._drawModernHSlider(ctx, 'G', mapX + 25, hy, hSliderW, hSliderH, rgb.g, '#44ff44'); hy += hSliderH + 4;
-        this.renderProps.sliders.b = this._drawModernHSlider(ctx, 'B', mapX + 25, hy, hSliderW, hSliderH, rgb.b, '#4444ff');
+        this.renderProps.sliders.r = this._drawModernHSlider(ctx, 'R', mapX + 25, hy, hSliderW, hSliderH, rgb.r, GS.FIELDS.COLOR_MAP.RED_SLIDER); hy += hSliderH + 4;
+        this.renderProps.sliders.g = this._drawModernHSlider(ctx, 'G', mapX + 25, hy, hSliderW, hSliderH, rgb.g, GS.FIELDS.COLOR_MAP.GREEN_SLIDER); hy += hSliderH + 4;
+        this.renderProps.sliders.b = this._drawModernHSlider(ctx, 'B', mapX + 25, hy, hSliderW, hSliderH, rgb.b, GS.FIELDS.COLOR_MAP.BLUE_SLIDER);
 
         ctx.textAlign = "start";
     }
 
     _drawModernHSlider(ctx, label, x, y, w, h, value, color) {
         // Track Slot
-        ctx.fillStyle = '#0e0e0e';
+        ctx.fillStyle = GS.FIELDS.COLOR_MAP.SLIDER_BG;
         ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = '#222222';
+        ctx.strokeStyle = GS.FIELDS.COLOR_MAP.SLIDER_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(x, y, w, h);
 
@@ -392,7 +392,7 @@ class HCWColorMapField extends HCWBaseField {
         ctx.fillText(label, x - 6, y + (h / 2) + 4);
 
         // Value Badge (Right overlay)
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = GS.FIELDS.COLOR_MAP.SLIDER_THUMB;
         ctx.font = GS.FONTS.MONO_READOUT;
         ctx.textAlign = "right";
         ctx.fillText(value.toString(), x + w - 6, y + (h / 2) + 4);

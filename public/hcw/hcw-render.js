@@ -24,9 +24,9 @@ class HCWCanvasDraw {
 
 class HCWRender {
     static debugDraw(window) {
-        HCWCanvasDraw.drawRect(window.contextwindow.x, window.contextwindow.y, 5, 5, '#ff0000');
-        HCWCanvasDraw.drawRect(window.contextwindow.x2, window.contextwindow.y2, 5, 5, '#ff0000');
-        HCWCanvasDraw.drawRect(window.contextwindow.x, window.contextwindow.y, window.contextwindow.sx, window.contextwindow.sy, '#ff0000');
+        HCWCanvasDraw.drawRect(window.contextwindow.x, window.contextwindow.y, 5, 5, GS.CANVAS.DEBUG);
+        HCWCanvasDraw.drawRect(window.contextwindow.x2, window.contextwindow.y2, 5, 5, GS.CANVAS.DEBUG);
+        HCWCanvasDraw.drawRect(window.contextwindow.x, window.contextwindow.y, window.contextwindow.sx, window.contextwindow.sy, GS.CANVAS.DEBUG);
     }
 
     static _drawBaseBox(window) {
@@ -96,16 +96,16 @@ class HCWRender {
         if (maxW < 20) return;
 
         ctx.save();
-        ctx.font = 'bold 10px Arial, sans-serif';
+        ctx.font = GS.WINDOW.TAG_FONT;
         let text = tag.text;
         while (text.length > 1 && ctx.measureText(text).width + 8 > maxW) text = text.slice(0, -2) + '…';
         const w = Math.min(maxW, ctx.measureText(text).width + 8);
         const x = window.x + zone;
         const y = window.y + window.sy - zone;
 
-        ctx.fillStyle = tag.color || '#0b3d27';
+        ctx.fillStyle = tag.color || GS.WINDOW.TAG_BG;
         ctx.fillRect(x, y, w, zone);
-        ctx.fillStyle = '#00ff95';
+        ctx.fillStyle = GS.WINDOW.TAG_TEXT;
         ctx.textBaseline = 'middle';
         ctx.fillText(text, x + 4, y + zone / 2 + 1);
         ctx.restore();

@@ -26,7 +26,7 @@ class FGMPresetGroupInteraction {
                 this.field.addPresets(
                     new HCWPreset("<- Back")
                         .setData({ _internalAction: 'BACK' })
-                        .setColor('#443333')
+                        .setColor(GS.MENU_BUTTONS.BACK)
                 );
             }
 
@@ -35,7 +35,7 @@ class FGMPresetGroupInteraction {
                 const p = new HCWPreset(opt.label).setData(opt);
 
                 if (opt.children) {
-                    p.setColor(opt.color || '#2c3e50');
+                    p.setColor(opt.color || GS.MENU_BUTTONS.SUBMENU);
                 } else {
                     if (opt.color) p.setColor(opt.color);
 

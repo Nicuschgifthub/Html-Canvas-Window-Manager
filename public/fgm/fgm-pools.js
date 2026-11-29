@@ -130,7 +130,7 @@ class FGMPools {
     /** Tile colour: Color presets show the stored colour, others the pool colour. */
     static tileColor(poolType, item) {
         const def = this.getType(poolType);
-        if (!item) return '#202020';
+        if (!item) return GS.MAPPING.POOL_EMPTY;
         if (item.effect) {
             const idx = Effects.list().indexOf(item.effect);
             return FGMMapping._darken(HCWEffectEngineField.effectColor(Math.max(0, idx)), 0.45);

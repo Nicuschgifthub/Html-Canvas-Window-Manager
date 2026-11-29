@@ -170,7 +170,7 @@ class HCWNumberField extends HCWBaseField {
         ctx.fillRect(x, y, sx, sy);
 
         // 2. Header Bar
-        ctx.fillStyle = '#141414';
+        ctx.fillStyle = GS.FIELDS.NUMBER_KEYPAD.HEADER_BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
 
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
@@ -190,7 +190,7 @@ class HCWNumberField extends HCWBaseField {
 
         ctx.fillStyle = this.renderProps.colors.displayBg;
         ctx.fillRect(daX, displayY, daW, daH);
-        ctx.strokeStyle = '#282828';
+        ctx.strokeStyle = GS.FIELDS.NUMBER_KEYPAD.DISPLAY_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(daX, displayY, daW, daH);
 
@@ -236,14 +236,14 @@ class HCWNumberField extends HCWBaseField {
             rowKeys.forEach((key, colIndex) => {
                 const btnX = gridX + (colIndex * (colW + this.gap));
                 let bg = (key === 'ENTER') ? this.renderProps.colors.enterKey : this.renderProps.colors.keyDefault;
-                let borderColor = '#383838';
+                let borderColor = GS.FIELDS.NUMBER_KEYPAD.BORDER_DEFAULT;
 
                 if (key === 'ENTER' || key === 'Please') {
                     bg = this.renderProps.colors.enterKey;
                     borderColor = GS.PALETTE.ACCENT_GREEN;
                 } else if (key === 'CLR' || key === '<=') {
                     bg = GS.PALETTE.KEY_DELETE;
-                    borderColor = '#880000';
+                    borderColor = GS.FIELDS.NUMBER_KEYPAD.BORDER_DELETE;
                 }
 
                 if (this._pressedKey === key) {
