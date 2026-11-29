@@ -110,11 +110,27 @@ class FGMShowFile {
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
     }
 
+    /** True while a temporary window (menu, keyboard, panel) is visible. */
+    isModalOpen() {
+        return HCWDB.getWindows().some(w => !w.getHiddenStatus() && !FGMShowFile.isPersistentWindow(w));
+    }
+
     setPageCursor(pageNumber = this.pageCursor) {
         this.pageCursor = pageNumber;
         try { sessionStorage.setItem(FGMShowFile.PAGE_KEY, String(pageNumber)); } catch (e) { /* private mode */ }
 
         this.setPagePresetGroupHighlight(pageNumber);
+
+        // A modal (menu, keyboard, panel …) is on screen: keep the page hidden
+        // behind it. Otherwise something async (e.g. a layout update from another
+        // remote) would bring the page back while the menu is still open.
+        // Modal flows remove their window first and then call setPageCursor().
+        if (this.isModalOpen()) {
+            HCWDB.getWindows().forEach(window => {
+                if (FGMShowFile.isPersistentWindow(window) && !window.getHiddenStatus()) window.setHidden(true);
+            });
+            return;
+        }
 
         HCWDB.getWindows().forEach(window => {
             const pageId = window.getPageId();

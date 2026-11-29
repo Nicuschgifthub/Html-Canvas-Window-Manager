@@ -134,6 +134,41 @@ class HCWSettingsField extends HCWBaseField {
         return this;
     }
 
+    /** Find a schema item (any depth) by id. */
+    findItem(id) {
+        const find = (items) => {
+            if (!Array.isArray(items)) return null;
+            for (const item of items) {
+                if (item.id === id) return item;
+                if (item.type === 'folder') {
+                    const hit = find(item.items);
+                    if (hit) return hit;
+                }
+            }
+            return null;
+        };
+        return find(this.schema && this.schema.items);
+    }
+
+    /** Merge props into an item, e.g. updateItem('ip', { value: '2.0.0.1', color: '#f00' }). */
+    updateItem(id, props) {
+        const item = this.findItem(id);
+        if (item) {
+            Object.assign(item, props);
+            this.updateFrame();
+        }
+        return this;
+    }
+
+    /** Shorten text with "…" so it fits into maxWidth. */
+    _fit(ctx, text, maxWidth) {
+        text = String(text ?? '');
+        if (maxWidth <= 0) return '';
+        if (ctx.measureText(text).width <= maxWidth) return text;
+        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
+        return text + '…';
+    }
+
     _interaction(interaction) {
         if (interaction.type === 'mousedown') {
             this._isDraggingScroll = true;
@@ -149,6 +184,7 @@ class HCWSettingsField extends HCWBaseField {
                     this._pressedTarget = t;
                 }
             });
+            if (this._pressedTarget) this.updateFrame();
 
         } else if (interaction.type === 'mousemove') {
             if (this._isDraggingScroll) {
@@ -172,39 +208,19 @@ class HCWSettingsField extends HCWBaseField {
         } else if (interaction.type === 'mouseup') {
             if (this._isDraggingScroll && !this._hasDragged && this._pressedTarget) {
                 const t = this._pressedTarget;
+                const A = GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATES;
 
                 if (t.targetType === 'folderToggle') {
                     t.item.collapsed = !t.item.collapsed;
                 } else if (t.targetType === 'radioOption') {
                     t.item.value = t.optValue;
-                    this.emitAction(GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATE || 'ACTION_SETTINGS_UPDATE', {
-                        id: t.item.id,
-                        value: t.optValue,
-                        item: t.item
-                    });
-                } else if (t.targetType === 'button') {
-                    this.emitAction(GLOBAL_TYPES.ACTIONS.SETTINGS_BUTTON_PRESS || 'ACTION_SETTINGS_BUTTON_PRESS', {
-                        id: t.item.id,
-                        action: t.item.id,
-                        item: t.item
-                    });
+                    this.emitAction(A.CHANGE, { id: t.item.id, value: t.optValue, item: t.item });
                 } else if (t.targetType === 'toggle') {
                     t.item.value = !t.item.value;
-                    this.emitAction(GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATE || 'ACTION_SETTINGS_UPDATE', {
-                        id: t.item.id,
-                        value: t.item.value,
-                        item: t.item
-                    });
-                } else if (t.targetType === 'textInput') {
-                    const newInput = prompt(`Edit value for "${t.item.label}":`, t.item.value || '');
-                    if (newInput !== null) {
-                        t.item.value = newInput;
-                        this.emitAction(GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATE || 'ACTION_SETTINGS_UPDATE', {
-                            id: t.item.id,
-                            value: t.item.value,
-                            item: t.item
-                        });
-                    }
+                    this.emitAction(A.CHANGE, { id: t.item.id, value: t.item.value, item: t.item });
+                } else if (t.targetType === 'button' || t.targetType === 'textInput') {
+                    // the owner decides what a press does (open a keyboard, a sub menu …)
+                    this.emitAction(A.PRESS, { id: t.item.id, item: t.item });
                 }
             }
 
@@ -242,7 +258,7 @@ class HCWSettingsField extends HCWBaseField {
         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = 'left';
-        ctx.fillText(this.getLabel(), x + 10, y + 18);
+        ctx.fillText(this._fit(ctx, this.getLabel(), sx - 20), x + 10, y + 18);
 
         // 3. Viewport Boundaries & Canvas Clipping
         const vpX = x + 4;
@@ -259,6 +275,8 @@ class HCWSettingsField extends HCWBaseField {
         let unrolledY = y + this.headerHeight + 8;
         const itemsAreaW = vpW - 12;
         const startX = vpX + 4;
+
+        const isPressedItem = (item) => !!(this._pressedTarget && this._pressedTarget.item === item && !this._hasDragged);
 
         const renderItems = (items, depth = 0) => {
             if (!Array.isArray(items)) return;
@@ -400,10 +418,24 @@ class HCWSettingsField extends HCWBaseField {
                         ctx.lineWidth = 1;
                         ctx.strokeRect(itemX + 0.5, drawY + 0.5, itemW - 1, btnH - 1);
 
-                        ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
+                        if (isPressedItem(item)) {
+                            ctx.fillStyle = colors.folderHeaderActive;
+                            ctx.fillRect(itemX + 1, drawY + 1, itemW - 2, btnH - 2);
+                        }
+
+                        ctx.fillStyle = item.color || GS.PALETTE.ACCENT_GREEN;
                         ctx.font = GS.FONTS.SMALL_BOLD;
-                        ctx.textAlign = 'center';
-                        ctx.fillText(item.label || item.id, itemX + itemW / 2, drawY + 17);
+                        if (item.hint) {
+                            ctx.textAlign = 'left';
+                            ctx.fillText(this._fit(ctx, item.label || item.id, itemW * 0.55), itemX + 10, drawY + 17);
+                            ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
+                            ctx.font = GS.FONTS.SMALL;
+                            ctx.textAlign = 'right';
+                            ctx.fillText(this._fit(ctx, item.hint, itemW * 0.4), itemX + itemW - 10, drawY + 17);
+                        } else {
+                            ctx.textAlign = 'center';
+                            ctx.fillText(this._fit(ctx, item.label || item.id, itemW - 12), itemX + itemW / 2, drawY + 17);
+                        }
 
                         this.renderProps.hitTargets.push({
                             targetType: 'button',
@@ -451,7 +483,28 @@ class HCWSettingsField extends HCWBaseField {
 
                     unrolledY += rowH + 6;
 
-                } else if (item.type === 'text') {
+                } else if (item.type === 'info') {
+                    // --- Read-only label / value line ---
+                    const rowH = 22;
+                    const drawY = unrolledY - this.scrollOffset;
+
+                    if (drawY + rowH >= vpY && drawY <= vpY + vpH) {
+                        ctx.font = GS.FONTS.LABEL;
+                        ctx.textAlign = 'left';
+                        ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
+                        const label = item.label || item.id || '';
+                        ctx.fillText(this._fit(ctx, label, itemW * 0.45), itemX, drawY + 15);
+                        const labelW = Math.min(ctx.measureText(label).width, itemW * 0.45);
+
+                        ctx.font = GS.FONTS.MONO_READOUT;
+                        ctx.textAlign = 'right';
+                        ctx.fillStyle = item.color || GS.PALETTE.TEXT_PRIMARY;
+                        ctx.fillText(this._fit(ctx, item.value, itemW - labelW - 12), itemX + itemW, drawY + 15);
+                    }
+
+                    unrolledY += rowH + 2;
+
+                } else if (item.type === 'text' || item.type === 'value') {
                     // --- Text Input / Display Box ---
                     const rowH = 26;
                     const drawY = unrolledY - this.scrollOffset;
@@ -460,21 +513,21 @@ class HCWSettingsField extends HCWBaseField {
                         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
                         ctx.font = GS.FONTS.LABEL;
                         ctx.textAlign = 'left';
-                        ctx.fillText(item.label || item.id, itemX, drawY + 17);
+                        ctx.fillText(this._fit(ctx, item.label || item.id, itemW * 0.5 - 8), itemX, drawY + 17);
 
                         const boxW = Math.min(180, itemW * 0.5);
                         const boxX = itemX + itemW - boxW;
 
-                        ctx.fillStyle = '#050505';
+                        ctx.fillStyle = isPressedItem(item) ? colors.folderHeaderActive : '#050505';
                         ctx.fillRect(boxX, drawY, boxW, rowH);
                         ctx.strokeStyle = '#222222';
                         ctx.lineWidth = 1;
                         ctx.strokeRect(boxX + 0.5, drawY + 0.5, boxW - 1, rowH - 1);
 
-                        ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
+                        ctx.fillStyle = item.color || GS.PALETTE.ACCENT_GREEN;
                         ctx.font = GS.FONTS.MONO_READOUT;
                         ctx.textAlign = 'right';
-                        ctx.fillText(String(item.value || ''), boxX + boxW - 8, drawY + 17);
+                        ctx.fillText(this._fit(ctx, item.value ?? '', boxW - 14), boxX + boxW - 8, drawY + 17);
 
                         this.renderProps.hitTargets.push({
                             targetType: 'textInput',

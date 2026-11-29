@@ -111,8 +111,8 @@ class FGMWindowSettings {
                 FGMMapping.remove(targetContext.getLocationId());
                 HCWDB.removeWindowByWindowId(targetWindow.getId());
             }
-            FGMShowHandler.setPageCursor();
             HCWDB.removeWindowByWindowId(settingsWindow.getId());
+            FGMShowHandler.setPageCursor();
             HCWRender.updateFrame();
             return;
         }

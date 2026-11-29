@@ -7,6 +7,8 @@
  *   const action = await FGMModal.nextTableAction();   // { type: 'cell'|'add'|'delete'|'close', rowIndex, colIndex }
  *   const value  = await FGMModal.choose({ title, options: [{ label, value, color }] });
  *   const text   = await FGMModal.input({ label, initial, verify });
+ *   const menu   = FGMModal.openSettings({ title, schema });   // HCWSettingsField menu
+ *   const action = await FGMModal.nextSettingsAction();        // { type: 'change'|'press'|'close', id, value, item }
  *   FGMModal.showOnly(table.window);   // re-show the table after a sub dialog
  *   FGMModal.close(table.window);
  */
@@ -14,6 +16,7 @@ class FGMModal {
 
     static get TABLE() { return { ID: 1010, LOCATION_ID: '0.010' }; }
     static get MENU() { return { ID: 1011, LOCATION_ID: '0.011' }; }
+    static get SETTINGS() { return { ID: 1012, LOCATION_ID: '0.012' }; }
 
     static _focusRect() {
         return HCWPositions.getMiddleUserFocusPosition(1) || { x: 100, y: 100, sx: 600, sy: 400 };
@@ -85,6 +88,61 @@ class FGMModal {
                     return { type: 'add' };
                 case GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_DELETE:
                     return { type: 'delete', rowIndex: resolvedAction.rowIndex };
+                default:
+                    return { type: 'close' };
+            }
+        }
+    }
+
+    // ── settings menu ────────────────────────────────────────────────────
+
+    /**
+     * Open a HCWSettingsField (folders, toggles, radios, value rows, info rows,
+     * buttons) as a full-screen menu. Item values are mutated in place by the
+     * field, so the caller can keep the returned field and update it live.
+     */
+    static openSettings({ title, schema, slot = FGMModal.SETTINGS }) {
+        const existing = HCWDB.getWindowById(slot.ID);
+        if (existing) HCWDB.removeWindowByWindowId(slot.ID);
+
+        const { x, y, sx, sy } = this._focusRect();
+        const field = new HCWSettingsField(title)
+            .setLocationId(slot.LOCATION_ID)
+            .setSchema(schema);
+
+        const window = new HCWWindow()
+            .setTouchZoneColor(GLOBAL_STYLES.FIELDS_GLOBAL.TEMP_TOUCH_ZONE_COLOR)
+            .setPosition(x, y)
+            .setSize(sx, sy)
+            .setContextField(field)
+            .setPageId(GLOBAL_CORE.DEFS.PAGES.EMPTY)
+            .setId(slot.ID);
+
+        FGMShowHandler.setPageEmpty();
+        HCWDB.addWindows([window]);
+        HCWRender.updateFrame();
+        return { window, field };
+    }
+
+    /** Resolves with { type: 'change', id, value, item } | { type: 'press', id, item } | { type: 'close' }. */
+    static async nextSettingsAction() {
+        const A = GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATES;
+        while (true) {
+            const { GlobalActionType, resolvedAction } = await GlobalInterrupter.waitForSome(
+                A.CHANGE,
+                A.PRESS,
+                GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED,
+                GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG,
+                GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED
+            );
+
+            switch (GlobalActionType) {
+                case GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED:
+                    continue;
+                case A.CHANGE:
+                    return { type: 'change', id: resolvedAction.id, value: resolvedAction.value, item: resolvedAction.item };
+                case A.PRESS:
+                    return { type: 'press', id: resolvedAction.id, item: resolvedAction.item };
                 default:
                     return { type: 'close' };
             }

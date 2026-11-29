@@ -140,6 +140,19 @@ class GLOBAL_TYPES {
                 }
             },
 
+            get SETTINGS_UPDATES() {
+                return {
+                    /** toggle / radio changed — data: { id, value, item } */
+                    get CHANGE() {
+                        return 'ACTION_SETTINGS_UPDATE';
+                    },
+                    /** button, value or text row pressed — data: { id, item } */
+                    get PRESS() {
+                        return 'ACTION_SETTINGS_BUTTON_PRESS';
+                    }
+                }
+            },
+
             get FIXTURE_SHEET_UPDATES() {
                 return {
                     get ROW_PRESS() {
