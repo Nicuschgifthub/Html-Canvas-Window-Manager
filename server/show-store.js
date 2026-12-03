@@ -151,6 +151,22 @@ class ShowStore {
             .sort((a, b) => b.modified - a.modified);
     }
 
+    /**
+     * Delete a show file. The running show cannot be deleted (open another one first).
+     * The file is moved to ./shows/.trash, so a wrong tap can still be undone by hand.
+     */
+    remove(fileName) {
+        const file = this._path(fileName);
+        const base = path.basename(file);
+        if (base === this.fileName) throw new Error('The open show cannot be deleted — open another show first');
+        if (!fs.existsSync(file)) throw new Error(`${base} does not exist`);
+        const trash = path.join(this.dir, '.trash');
+        fs.mkdirSync(trash, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        fs.renameSync(file, path.join(trash, base.replace(/\.json$/i, `_${stamp}.json`)));
+        return this.list();
+    }
+
     info() {
         return { name: this.show.name, fileName: this.fileName, savedAt: this.savedAt };
     }

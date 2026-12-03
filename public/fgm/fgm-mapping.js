@@ -262,11 +262,54 @@ class FGMMapping {
         return !!d && (d._fixtureSelect !== undefined || d._programmerKey !== undefined || d._poolSlot !== undefined || d._channelSet !== undefined);
     }
 
-    static _restoreGenericPresets(field) {
+    static _isSetupPreset(preset) {
+        const d = preset && typeof preset.getData === 'function' ? preset.getData() : null;
+        return !!d && d._setupAssign !== undefined;
+    }
+
+    /** What an unassigned preset group offers to become (tap one = assign it). */
+    static setupOptions() {
+        const T = this.TYPES;
+        return [
+            { label: 'Fixture Select', color: GS.MENU_BUTTONS.FIXTURE, assign: { type: T.FIXTURES } },
+            { label: 'Programmer Keys', color: GS.MENU_BUTTONS.SUBMENU, assign: { type: T.PROGRAMMER_KEYS } },
+            ...FGMPools.TYPES.map(t => ({ label: t.label, color: t.color, assign: { type: T.POOL, pool: t.key } })),
+            { label: 'Channel Sets …', color: GS.MENU_BUTTONS.SUBMENU, assign: { type: T.CHANNEL_SETS } }
+        ];
+    }
+
+    /** Unassigned preset group → one button per thing it can become. */
+    static _buildSetupPresets(field) {
         field.clearAllPresets();
-        field.addPresets(...Array.from({ length: 50 }, (_, i) =>
-            new HCWPreset().setLabel(`Preset ${i + 1}`).setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _presetNumber: i })
+        field.scrollY = 0;
+        field.addPresets(...this.setupOptions().map(o =>
+            new HCWPreset(o.label).setDefaultColor(o.color).setData({ _setupAssign: o.assign })
         ));
+    }
+
+    /** A setup button of an unassigned preset group was pressed → assign the group. */
+    static async setupPressed(field, assign) {
+        if (!field || !assign) return;
+        const T = this.TYPES;
+        let assignment = { ...assign };
+
+        if (assign.type === T.CHANNEL_SETS) {
+            const attribute = await FGMAssignPanel.chooseAttribute({ title: `${field.getLabel()} → sets of…`, onlyWithSets: true });
+            FGMShowHandler.setPageCursor();
+            if (!attribute) {
+                if (!FGMAssignPanel.collectAttributes(true).length) FGMPools._fail('Channel Sets: no patched fixture has named sets');
+                this._redraw();
+                return;
+            }
+            assignment.attribute = attribute;
+        }
+
+        const label = assign.type === T.POOL ? FGMPools.getType(assign.pool)?.label
+            : assign.type === T.CHANNEL_SETS ? `${this.attributeLabel(assignment.attribute)} Sets`
+            : this.typeLabel(assign.type);
+        if (label) field.setLabel(label);
+
+        await this.set(field.getLocationId(), assignment);   // the server's echo rebuilds the buttons
     }
 
     static _buildPresets(field, a) {
@@ -532,9 +575,10 @@ class FGMMapping {
         const a = this.get(field.getLocationId());
         if (typeof field.setTag === 'function') field.setTag(a ? this.describe(a) : null);
         if (!a) {
-            // a preset group that stops being generated gets plain presets back
-            if (field.getType() === GLOBAL_TYPES.CONTEXT_FIELDS.PRESETS && Array.isArray(field.presets) && field.presets.some(p => this._isGenerated(p))) {
-                this._restoreGenericPresets(field);
+            // an unassigned preset group shows what it can become (Fixture Select, Programmer Keys, pools …)
+            if (field.getType() === GLOBAL_TYPES.CONTEXT_FIELDS.PRESETS && Array.isArray(field.presets)
+                && !(field.presets.length && field.presets.every(p => this._isSetupPreset(p)))) {
+                this._buildSetupPresets(field);
             }
             this._showControlValue(field);
             return;

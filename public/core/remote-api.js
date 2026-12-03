@@ -27,7 +27,7 @@ const REMOTE_API = {
     // cue list editing — playback (Go / Back / …) is sent as command lines ("Seq 1 Go")
     Sequences: ['create', 'remove', 'update', 'storeCue', 'updateCue', 'removeCue', 'removeLink', 'removeValues'],
     // the show file itself (server/show-api.js)
-    Show: ['setLayout', 'setArtnet', 'setSettings', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'upload', 'export']
+    Show: ['setLayout', 'setArtnet', 'setSettings', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'remove', 'upload', 'export']
 };
 
 globalThis.REMOTE_API = REMOTE_API;

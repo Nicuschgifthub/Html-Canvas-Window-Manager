@@ -104,14 +104,10 @@ class FGMWindowManager {
                 return new HCWColorMapField(`ColorMap ${locationId}`).setLocationId(locationId);
             },
             presetGroup() {
-                return new HCWPresetField(`Presets ${locationId}`).setLocationId(locationId).addPresets(
-                    ...Array.from({ length: 50 }, (_, i) =>
-                        new HCWPreset()
-                            .setLabel(`Preset ${i + 1}`)
-                            .setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR)
-                            .setData({ _presetNumber: i })
-                    )
-                );
+                // starts unassigned: its buttons offer what it can become (Fixture Select, pools …)
+                const field = new HCWPresetField(`Presets ${locationId}`).setLocationId(locationId);
+                FGMMapping._buildSetupPresets(field);
+                return field;
             },
             fixtureSheet() {
                 windowBuildValues.sx = 600;

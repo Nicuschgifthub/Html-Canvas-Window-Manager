@@ -239,6 +239,7 @@ class ConsoleServer {
             saveAs: (name) => store.saveAs(name),
             newShow: (name) => store.newShow(name || 'New Show'),
             open: (fileName) => store.open(fileName),
+            remove: (fileName) => store.remove(fileName),
             upload: (data) => store.upload(data),
             export: () => store.exportJSON(true)
         };

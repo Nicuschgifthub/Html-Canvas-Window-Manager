@@ -3,7 +3,8 @@
  *
  * The running show is saved automatically on the server a moment after every
  * change; "Save" writes it right now. Opening / New / Upload switch every
- * connected remote to that show.
+ * connected remote to that show. Delete moves a show file to ./shows/.trash
+ * (the open show cannot be deleted).
  */
 class FGMShowPanel {
     static _message = null;
@@ -29,6 +30,7 @@ class FGMShowPanel {
                 { label: '💾 Save as …', value: 'new name, new file', edit: () => this.saveAs() },
                 { label: '📂 Open …', value: 'a show on the server', edit: () => this.openFromServer() },
                 { label: '✚ New show', value: 'empty show', edit: () => this.newShow() },
+                { label: '🗑 Delete …', value: 'a show on the server', edit: () => this.deleteFromServer() },
                 { label: '⬇ Download', value: 'show file to this computer', edit: () => FGMShowHandler.exportShowToFile() },
                 { label: '⬆ Upload', value: 'drop a show .json on the window', edit: () => this.pickFile() }
             ];
@@ -97,6 +99,30 @@ class FGMShowPanel {
         await ConsoleLink.Show.save();
         const info = await ConsoleLink.Show.open(fileName);
         this._message = `✓ opened ${info.name}`;
+    }
+
+    static async deleteFromServer() {
+        const files = (await ConsoleLink.Show.list()).filter(f => !f.current);
+        if (!files.length) { this._message = 'no other shows to delete (the open show cannot be deleted)'; return; }
+        const fileName = await FGMModal.choose({
+            title: 'Delete a show (the open show is not listed)',
+            options: files.map(f => ({
+                label: `${f.name}   ·   ${this._time(f.modified)}`,
+                value: f.fileName
+            }))
+        });
+        if (!fileName) return;
+        const file = files.find(f => f.fileName === fileName);
+        const sure = await FGMModal.choose({
+            title: `Delete "${file.name}" (shows/${fileName})?`,
+            options: [
+                { label: '🗑 Delete', value: 'yes', color: GS.MENU_BUTTONS.BACK },
+                { label: 'Cancel', value: 'no' }
+            ]
+        });
+        if (sure !== 'yes') return;
+        await ConsoleLink.Show.remove(fileName);
+        this._message = `✓ deleted ${file.name} (moved to shows/.trash)`;
     }
 
     static async newShow() {

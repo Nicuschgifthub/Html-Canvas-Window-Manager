@@ -65,6 +65,8 @@ class KYEPresetGroup {
             _programmerKey(data) { FGMMapping.presetFunction('_programmerKey', data); },
             _channelSet(data) { FGMMapping.presetFunction('_channelSet', data); },
             _poolSlot(data) { FGMPools.slotPressed(data.thisFunctionData); },
+            // unassigned preset group: the button says what the group should become
+            _setupAssign(data) { FGMMapping.setupPressed(data.presetGroup, data.thisFunctionData); },
 
             // config menu
             _openPatch() { FGMPatchPanel.open(); },
