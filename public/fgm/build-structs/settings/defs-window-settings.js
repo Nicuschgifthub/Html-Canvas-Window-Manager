@@ -7,7 +7,7 @@ _DEFS_STORE.add('window-settings', (input) => {
             label: "Label",
             getValue: () => targetContext.getLabel(),
             getKeyboardValue: () => targetContext.getLabel(), // Overridden for strings
-            setterFunction: (value) => targetContext.setLabel(value),
+            setterFunction: (value) => targetContext.setUserLabel(value.trim()),
             isReadOnly: false,
             setterValueVerify: (newValue) => {
                 const val = newValue.trim();

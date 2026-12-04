@@ -93,7 +93,6 @@ class FGMAssignPanel {
             });
             if (!pool) return undefined;
             assignment = { type, pool };
-            if (!current || current.type !== T.POOL || current.pool !== pool) field.setLabel(FGMPools.getType(pool).label);
         } else if (type === T.WHEEL) {
             const attribute = await this.chooseAttribute({ title: `${field.getLabel()} → wheel`, onlyWheels: true, current: current?.attribute });
             if (!attribute) return undefined;
@@ -106,6 +105,7 @@ class FGMAssignPanel {
             assignment = { type };
         }
 
+        field.setAutoLabel(FGMMapping.autoLabel(assignment));
         await FGMMapping.set(loc, assignment);
         return assignment;
     }

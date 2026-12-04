@@ -111,6 +111,22 @@ class FGMMapping {
         }[type] || type;
     }
 
+    /** Label a field gets from its assignment (e.g. "Dimmer"), null when there is none. */
+    static autoLabel(a) {
+        if (!a) return null;
+        const T = this.TYPES;
+        switch (a.type) {
+            case T.NONE: return null;
+            case T.ATTRIBUTE: return this.attributeLabel(a.attribute);
+            case T.POSITION: return 'Pan / Tilt';
+            case T.COLOR: return 'Color Mix';
+            case T.WHEEL: return `${this.attributeLabel(a.attribute)} Wheel`;
+            case T.POOL: return FGMPools.getType(a.pool)?.label || null;
+            case T.CHANNEL_SETS: return `${this.attributeLabel(a.attribute)} Sets`;
+            default: return this.typeLabel(a.type);
+        }
+    }
+
     /** Human readable description, e.g. "Dimmer · Selection". */
     static describe(a) {
         if (!a || a.type === this.TYPES.NONE) return '—';
@@ -304,10 +320,7 @@ class FGMMapping {
             assignment.attribute = attribute;
         }
 
-        const label = assign.type === T.POOL ? FGMPools.getType(assign.pool)?.label
-            : assign.type === T.CHANNEL_SETS ? `${this.attributeLabel(assignment.attribute)} Sets`
-            : this.typeLabel(assign.type);
-        if (label) field.setLabel(label);
+        field.setAutoLabel(this.autoLabel(assignment));
 
         await this.set(field.getLocationId(), assignment);   // the server's echo rebuilds the buttons
     }

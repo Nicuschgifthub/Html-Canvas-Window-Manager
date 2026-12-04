@@ -1,6 +1,7 @@
 class HCWBaseField {
     constructor(label) {
         this.label = label;
+        this.labelCustom = false; // true once the user renamed it → assignments no longer auto-label it
         this.parentWindow = null;
         this.renderProps = {};
         this.actionFunction = null;
@@ -40,6 +41,16 @@ class HCWBaseField {
         return this;
     }
 
+    setUserLabel(label) {
+        this.labelCustom = true;
+        return this.setLabel(label);
+    }
+
+    setAutoLabel(label) {
+        if (label && !this.labelCustom) this.setLabel(label);
+        return this;
+    }
+
     setParentWindow(win) {
         this.parentWindow = win;
         return this;
@@ -49,10 +60,6 @@ class HCWBaseField {
         return this.parentWindow;
     }
 
-    /**
-     * Short text shown on the window frame (e.g. what a fader is assigned to).
-     * Drawn by HCWRender — fields don't need to handle it themselves.
-     */
     setTag(text = null, color = null) {
         this.tag = text ? { text: String(text), color } : null;
         return this;
