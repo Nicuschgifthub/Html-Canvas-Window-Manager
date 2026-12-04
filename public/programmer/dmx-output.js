@@ -7,7 +7,8 @@
  *   - mirrors the rendered universes the server sends back (~10 Hz) for the monitor
  *   - mirrors the server status (packets, errors, effects running …)
  *
- * Settings: { enabled, ip, port, universeStart, rate }
+ * Settings: { enabled, ip, port, universeStart, rate }   (rate = output rate of every protocol)
+ * sACN settings (show file settings.sacn): { enabled, mode, ip, universeStart, priority, sourceName }
  * Universe 1 of the patch is sent as Art-Net port-address `universeStart` (default 0).
  */
 class DMXOutputEngine {
@@ -15,6 +16,7 @@ class DMXOutputEngine {
         this.universes = new Map();     // universe (1-based) → Uint8Array(512), as the server outputs it
         this.status = null;             // last status message from the server
         this.stats = { packets: 0, errors: 0, lastError: null };
+        this.sacnStats = { packets: 0, errors: 0, lastError: null };
         this._listeners = [];
     }
 
@@ -34,6 +36,19 @@ class DMXOutputEngine {
     async updateSettings(changes) {
         await ConsoleLink.Show.setArtnet(changes);
         this._emit('settings', this.getSettings());
+    }
+
+    getSacnSettings() {
+        const show = (typeof FGMShowHandler !== 'undefined' && FGMShowHandler) ? FGMShowHandler.getShowFile() : null;
+        if (!show) return ShowDefaults.SACN;
+        show.settings = show.settings || {};
+        show.settings.sacn = { ...ShowDefaults.SACN, ...(show.settings.sacn || {}) };
+        return show.settings.sacn;
+    }
+
+    async updateSacnSettings(changes) {
+        await ConsoleLink.Show.setSacn(changes);
+        this._emit('settings', this.getSacnSettings());
     }
 
     start() {
@@ -73,6 +88,8 @@ class DMXOutputEngine {
         this._statusAt = performance.now();
         const a = status.artnet || {};
         this.stats = { packets: a.packets || 0, errors: a.errors || 0, lastError: a.lastError || null };
+        const s = status.sacn || {};
+        this.sacnStats = { packets: s.packets || 0, errors: s.errors || 0, lastError: s.lastError || null };
         this._emit('status', status);
     }
 

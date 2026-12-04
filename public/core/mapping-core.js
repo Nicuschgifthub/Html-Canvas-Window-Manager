@@ -13,7 +13,7 @@
  *   color           Color picker → RGB(W/A/UV) mixing, CMY or nearest wheel slot
  *   wheel           Gobo / Color wheel → a wheel attribute (Gobo1, Color1 …)
  *   fixtures        Preset group → one button per patched fixture (selects it)
- *   programmerKeys  Preset group → Store / Make / … / Select all / Clear / Highlight / Next …
+ *   programmerKeys  Preset group → Store / Make / Delete / Label / Move / … / Select all / Clear / Highlight / Next …
  *   pool            Preset group → a pool (Groups, Dimmer, Position, Color, Gobo,
  *                   Beam, Focus, All, Effects)
  *   channelSets     Preset group → the named channel sets of an attribute
@@ -49,6 +49,7 @@ class MappingCore {
             { key: 'make', label: 'Make', color: '#352a5a' },
             { key: 'delete', label: 'Delete', color: '#3d2a2a' },
             { key: 'label', label: 'Label', color: '#2a2a3d' },
+            { key: 'move', label: 'Move', color: '#2a3d3a' },
             { key: 'selectAll', label: 'Select All' },
             { key: 'clearSelection', label: 'Clear Selection' },
             { key: 'clear', label: 'Clear Programmer' },
@@ -222,6 +223,7 @@ class MappingCore {
             case 'make':
             case 'delete':
             case 'label':
+            case 'move':
                 Pools.arm(key);
                 break;
             default:

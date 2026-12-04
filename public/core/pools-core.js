@@ -20,6 +20,9 @@
  *
  * Workflow (MA style): press STORE (programmer keys) → tap a pool slot.
  * Same for DELETE and LABEL. Tapping the background cancels.
+ * MOVE → tap the source slot → tap the target slot (same pool). A used target
+ * swaps places with the source. Sequence cues and programmer values that link
+ * to a moved preset follow it.
  * MAKE → tap an Effects slot: empty → pick a template and edit it, used → edit it.
  * Without an armed action a tap recalls the slot:
  *   group  → selects its fixtures
@@ -41,7 +44,7 @@
  */
 class PoolsCore {
     constructor() {
-        this.armed = null;           // { action: 'store' | 'make' | 'delete' | 'label' }
+        this.armed = null;           // { action: 'store' | 'make' | 'delete' | 'label' | 'move', from?: { pool, slot } }
         this.lastRecalled = {};      // poolType → slot (tile feedback)
         this.message = null;         // { text, until } — short info on the pool / key windows
         this.uiRequest = null;       // (request) → ask the remote that triggered the action (server sets it)
@@ -134,7 +137,7 @@ class PoolsCore {
         Sequences.renameFid(oldFid, newFid);
     }
 
-    // ── arming (Store / Make / Delete / Label) ───────────────────────────
+    // ── arming (Store / Make / Delete / Label / Move) ───────────────────────────
 
     arm(action) {
         if (this.armed && this.armed.action === action) { this.disarm(); return; }
@@ -154,6 +157,18 @@ class PoolsCore {
     slotPressed(poolType, slot) {
         slot = Number(slot);
         const armed = this.armed;
+        if (armed && armed.action === 'move') {
+            if (!armed.from) {
+                if (!this.getSlot(poolType, slot)) return this._fail('Move: slot is empty — tap a used slot first');
+                this.armed = { action: 'move', from: { pool: poolType, slot } };
+                this._changed();
+                return;
+            }
+            this.disarm();
+            this.move(armed.from.pool, armed.from.slot, poolType, slot);
+            this._changed();
+            return;
+        }
         if (armed) {
             this.disarm();
             if (armed.action === 'make') this.make(poolType, slot);
@@ -258,6 +273,42 @@ class PoolsCore {
         }
         delete this._pools()[poolType][String(slot)];
         if (this.lastRecalled[poolType] === slot) delete this.lastRecalled[poolType];
+    }
+
+    // ── move ─────────────────────────────────────────────────────────────
+
+    /** Move a slot to another slot of the same pool; a used target swaps places. */
+    move(poolType, from, toPool, to) {
+        from = Number(from); to = Number(to);
+        if (toPool !== poolType) return this._fail('Move: the target must be in the same pool');
+        if (!Number.isInteger(to) || to < 1) return this._fail('Move: invalid target slot');
+        if (from === to) return false;
+        if (!this.getSlot(poolType, from)) return this._fail('Move: slot is empty');
+
+        if (this.isEffectPool(poolType)) {
+            const a = Effects.presetEffects(from), b = Effects.presetEffects(to);
+            if (a[0]) Effects.update(a[0].id, { preset: to });
+            if (b[0]) Effects.update(b[0].id, { preset: from });
+            return true;
+        }
+        if (this.isSequencePool(poolType)) {
+            if (Sequences.playbackOf(from) || Sequences.playbackOf(to)) return this._fail('Move: switch the sequence off first');
+            return Sequences.move(from, to);
+        }
+
+        const pool = this._pools()[poolType];
+        const a = pool[String(from)], b = pool[String(to)];
+        pool[String(to)] = a;
+        if (b) pool[String(from)] = b; else delete pool[String(from)];
+
+        // whatever points at the two slots follows them
+        const swap = (s) => (s === from ? to : s === to ? (b ? from : s) : s);
+        if (this.lastRecalled[poolType] === from || this.lastRecalled[poolType] === to) {
+            this.lastRecalled[poolType] = swap(this.lastRecalled[poolType]);
+        }
+        if (typeof Sequences !== 'undefined' && Sequences.relinkPreset) Sequences.relinkPreset(poolType, swap);
+        if (typeof Programmer !== 'undefined' && Programmer.relinkPreset) Programmer.relinkPreset(poolType, swap);
+        return true;
     }
 
     /** LABEL → slot: the remote asks for the name and answers with setLabel. */

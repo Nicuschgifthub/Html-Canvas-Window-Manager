@@ -232,6 +232,12 @@ class GLOBAL_TYPES {
             get FIXTURE_VIEWER() {
                 return 'CONTEXT_FIELD_FIXTURE_VIEWER';
             },
+            get NETWORK() {
+                return 'CONTEXT_FIELD_NETWORK';
+            },
+            get SHOW() {
+                return 'CONTEXT_FIELD_SHOW';
+            },
             get CURVE_EDITOR() {
                 return 'CONTEXT_FIELD_CURVE_EDITOR';
             },

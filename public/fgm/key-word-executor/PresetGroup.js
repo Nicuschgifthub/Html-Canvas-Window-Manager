@@ -49,8 +49,8 @@ class KYEPresetGroup {
                 FGMShowHandler.setPageCursor(thisFunctionData);
             },
             // shows live on the console server — save / open / new / download (older shows have "Save Show")
-            _downloadShowFile() { FGMShowPanel.open(); },
-            _openShowPanel() { FGMShowPanel.open(); },
+            _downloadShowFile() { FGMShowLoader.open(); },
+            _openShowPanel() { FGMShowLoader.open(); },
             _openShowfileSettings(data) {
                 if (typeof FGMWindowSettings !== 'undefined' && typeof FGMWindowSettings.openAndAwaitShowSettings === 'function') {
                     FGMWindowSettings.openAndAwaitShowSettings();
@@ -72,7 +72,8 @@ class KYEPresetGroup {
             _openPatch() { FGMPatchPanel.open(); },
             _openAssignments() { FGMAssignPanel.open(); },
             _openFixtureLibrary() { FGMLibraryPanel.open(); },
-            _openOutput() { FGMOutputPanel.open(); },
+            _openOutput() { FGMNetwork.open('artnet'); },
+            _openNodes() { FGMNetwork.open('nodes'); },
             _openEffects() { FGMEffectEngine.openModal(); }
         };
     }

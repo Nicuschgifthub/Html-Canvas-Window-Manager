@@ -1,7 +1,7 @@
 /**
  * FGMPools — the webpage side of the pools (Groups, presets, Effects).
  *
- * The pools and the armed Store / Make / Delete / Label action live on the
+ * The pools and the armed Store / Make / Delete / Label / Move action live on the
  * console server (PoolsCore, global `Pools` — the workflow is described
  * there). This class:
  *   - sends taps on pool slots as command lines ("Pool pool_type_color 5")
@@ -186,6 +186,12 @@ class FGMPools {
     static armedText() {
         if (!Pools.armed) return null;
         if (Pools.armed.action === 'make') return 'MAKE → tap an Effects or Sequences slot (background = cancel)';
+        if (Pools.armed.action === 'move') {
+            const from = Pools.armed.from;
+            return from
+                ? `MOVE ${this.getType(from.pool)?.short || ''} ${from.slot} → tap the target slot (background = cancel)`
+                : 'MOVE → tap the slot to move (background = cancel)';
+        }
         if (Pools.armed.action === 'label') return 'LABEL → tap a pool slot or a page (background = cancel)';
         return `${Pools.armed.action.toUpperCase()} → tap a pool slot (background = cancel)`;
     }

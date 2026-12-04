@@ -28,6 +28,15 @@ class ConsoleLinkClient {
         this._calls = new Map();         // id → { resolve, reject }
         this._nextCallId = 1;
         this._started = false;
+        this.lostAt = null;              // when the connection was lost (ms)
+        this.nextRetryAt = null;         // when the next connect attempt runs (ms)
+    }
+
+    /** Try to connect right now (instead of waiting for the next retry). */
+    retryNow() {
+        if (this.connected || (this.ws && this.ws.readyState === WebSocket.CONNECTING)) return;
+        this._retryMs = 1000;
+        this.connect();
     }
 
     get url() {
@@ -41,6 +50,7 @@ class ConsoleLinkClient {
         if (this._started) return;
         this._started = true;
         this.installRemoteMethods();
+        if (typeof ConnectionOverlay !== 'undefined') ConnectionOverlay.start();
         this.connect();
     }
 
@@ -71,6 +81,7 @@ class ConsoleLinkClient {
             this._calls.forEach(({ reject }) => reject(new Error('Console server disconnected')));
             this._calls.clear();
             if (was) {
+                this.lostAt = Date.now();
                 console.warn('Console server disconnected — retrying');
                 this._emit('connection', { connected: false });
             }
@@ -82,6 +93,7 @@ class ConsoleLinkClient {
 
     _scheduleRetry() {
         clearTimeout(this._retryTimer);
+        this.nextRetryAt = Date.now() + this._retryMs;     // shown by the connection overlay
         this._retryTimer = setTimeout(() => this.connect(), this._retryMs);
         this._retryMs = Math.min(5000, this._retryMs * 1.5);
     }
@@ -127,9 +139,12 @@ class ConsoleLinkClient {
                 });
             });
         });
-        this.Show = {};
-        (REMOTE_API.Show || []).forEach(method => {
-            this.Show[method] = (...args) => this.call('Show', method, args);
+        // server-only targets (no local copy): ConsoleLink.Show.save(), ConsoleLink.ArtNetNodes.list() …
+        ['Show', 'ArtNetNodes'].forEach(target => {
+            this[target] = {};
+            (REMOTE_API[target] || []).forEach(method => {
+                this[target][method] = (...args) => this.call(target, method, args);
+            });
         });
     }
 

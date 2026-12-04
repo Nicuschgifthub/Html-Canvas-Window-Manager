@@ -676,7 +676,7 @@ class FGMMapping {
             if (d._fixtureSelect !== undefined) on = Programmer.isSelected(d._fixtureSelect);
             else if (d._poolSlot) on = FGMPools.isActive(d._poolSlot.pool, d._poolSlot.slot);
             else if (d._programmerKey === 'highlight') on = Programmer.highlight;
-            else if (['store', 'make', 'delete', 'label'].includes(d._programmerKey)) {
+            else if (['store', 'make', 'delete', 'label', 'move'].includes(d._programmerKey)) {
                 on = !!FGMPools.armed && FGMPools.armed.action === d._programmerKey;
                 p.setFlashing(on);
             }

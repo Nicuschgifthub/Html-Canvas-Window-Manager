@@ -11,12 +11,15 @@
  *     → effects            (EffectEngine, LTP over that / relative around it)
  *     → highlight          (selected fixtures, while highlight is on)
  *     → Pan / Tilt invert  (FixturePatch.outputRaw)
- *     → DMX universes → Art-Net
+ *     → DMX universes → Art-Net and / or sACN (E1.31), each universe to every
+ *       destination OutputRouting gives it (default mapping + routes)
  *
  * Remotes get the rendered universes back (~10 Hz, binary) for the DMX
  * monitor, plus a status message once a second (sent through `broadcast`).
  */
 const ArtNetSender = require('./artnet.js');
+const SACNSender = require('./sacn.js');
+const ArtNetNodes = require('./artnet-nodes.js');
 const EffectEngine = require('./effect-engine.js');
 const PlaybackEngine = require('./playback-engine.js');
 
@@ -32,9 +35,12 @@ class ConsoleEngine {
     constructor({ broadcast, remoteCount }) {
         this.broadcast = broadcast;
         this.remoteCount = remoteCount;
-        this.settings = ShowDefaults.ARTNET;
+        this.settings = ShowDefaults.ARTNET;      // Art-Net + the output rate (all protocols)
+        this.sacnSettings = ShowDefaults.SACN;
 
         this.artnet = new ArtNetSender();
+        this.nodes = new ArtNetNodes(this.artnet);
+        this.sacn = new SACNSender();
         this.effects = new EffectEngine();
         this.playback = new PlaybackEngine();
         globalThis.Playback = this.playback;
@@ -71,6 +77,25 @@ class ConsoleEngine {
         this.invalidate();
     }
 
+    _sacnStreams(settings) {
+        const out = new Map();     // `${ip}/${universe}` → dest
+        if (!settings.enabled) return out;
+        this.universes.forEach((_, u) => OutputRouting.sacnDestinations(u, settings).forEach(d => out.set(`${d.ip}/${d.universe}`, d)));
+        return out;
+    }
+
+    setSacnSettings(sacn) {
+        const before = this.sacnSettings;
+        const next = { ...ShowDefaults.SACN, ...(sacn || {}) };
+        // streams that stop: receivers drop us right away instead of holding the last frame until their timeout
+        const now = this._sacnStreams(next);
+        const gone = [...this._sacnStreams(before).entries()].filter(([k]) => !now.has(k)).map(([, d]) => d);
+        if (gone.length) this.sacn.terminate(gone, before);
+        this.sacnSettings = next;
+        this.universes.forEach((_, u) => this._changed.add(u));
+        this.invalidate();
+    }
+
     setEffects(list) {
         this.effects.setEffects(list);
         this.invalidate();
@@ -96,14 +121,17 @@ class ConsoleEngine {
             this._frameMs = Number(process.hrtime.bigint() - t0) / 1e6;
             this.stats.renders++;
         }
-        if (!this.settings.enabled) return;
+        const artnet = !!this.settings.enabled;
+        const sacn = !!this.sacnSettings.enabled;
+        if (!artnet && !sacn) return;
 
         this.universes.forEach((data, u) => {
-            const stale = now - (this._lastSent.get(u) || 0) > 1000; // Art-Net keep-alive
+            const stale = now - (this._lastSent.get(u) || 0) > 800; // keep-alive (sACN receivers time out after 2.5 s)
             if (this._changed.has(u) || stale) {
                 this._changed.delete(u);
                 this._lastSent.set(u, now);
-                this.artnet.send(u, data, this.settings);
+                if (artnet) OutputRouting.artnetDestinations(u, this.settings).forEach(d => this.artnet.sendTo(d.portAddress, data, d.ip, d.port, u));
+                if (sacn) OutputRouting.sacnDestinations(u, this.sacnSettings).forEach(d => this.sacn.send(d, data, this.sacnSettings));
             }
         });
     }
@@ -201,6 +229,12 @@ class ConsoleEngine {
                 errors: this.artnet.stats.errors,
                 lastError: this.artnet.stats.lastError,
                 sourcePort: this.artnet.boundPort
+            },
+            sacn: {
+                enabled: !!this.sacnSettings.enabled,
+                packets: this.sacn.stats.packets,
+                errors: this.sacn.stats.errors,
+                lastError: this.sacn.stats.lastError
             },
             fixtures: PatchManager._fixtures.size,
             universes: this.universes.size,

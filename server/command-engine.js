@@ -8,13 +8,13 @@
  *   ColorMap 1.007 At r 255 g 0 b 0 w 0 a 0 u 0  0..255
  *   Select toggle 101 | add 101 102 | remove 101 | replace 101 102
  *   Select all | none | next | prev
- *   Key store | make | delete | label | selectAll | clearSelection | clear | highlight | next | prev
+ *   Key store | make | delete | label | move | selectAll | clearSelection | clear | highlight | next | prev
  *   Pool pool_type_color 5                     tap on a pool slot (recall, or the armed STORE / …)
  *   ChannelSet Gobo1 'Gobo 3'                  named channel set on the selection
  *   Page 3                                     tap on a page button — only does something while
  *                                              LABEL is armed (asks that remote for the page name);
  *                                              switching pages is local to each remote
- *   Disarm                                     cancel an armed STORE / MAKE / DELETE / LABEL
+ *   Disarm                                     cancel an armed STORE / MAKE / DELETE / LABEL / MOVE
  *   Highlight [on | off | toggle]
  *   Clear                                      same as Key clear
  *   Seq 1 Go | Back | Pause | Off | Release    sequence playback (Seq = Sequence)

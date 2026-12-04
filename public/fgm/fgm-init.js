@@ -24,12 +24,13 @@ class FGMLoadFiles {
             '/fgm/fgm-effect-engine.js',
             '/fgm/fgm-sequences.js',
             '/fgm/fgm-fixture-viewer.js',
+            '/fgm/fgm-network.js',
+            '/fgm/fgm-show-loader.js',
             // panels (config menu)
             '/fgm/panels/patch-panel.js',
             '/fgm/panels/assign-panel.js',
             '/fgm/panels/library-panel.js',
             '/fgm/panels/output-panel.js',
-            '/fgm/panels/show-panel.js',
             // Input devices
             'fgm/input-device-interactions/fgm-keyboard-interaction.js',
             'fgm/input-device-interactions/fgm-presetGroup-interaction.js',

@@ -236,6 +236,17 @@ class FixtureProgrammer {
         return out;
     }
 
+    /** A preset of `pool` moved: swap(oldSlot) → newSlot for every value that came from it. */
+    relinkPreset(pool, swap) {
+        let changed = false;
+        this._values.forEach(map => map.forEach(e => {
+            if (!e.src || e.src.pool !== pool) return;
+            const next = swap(e.src.slot);
+            if (next !== e.src.slot) { e.src = { pool, slot: next }; changed = true; }
+        }));
+        if (changed) this._emit('values', { reason: 'relink' });
+    }
+
     /**
      * Load entries (as returned by getEntries) into the programmer — one 'values' event.
      * meta.pool + meta.slot: the values come from that preset — they keep it as `src`

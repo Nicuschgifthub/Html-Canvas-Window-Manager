@@ -311,7 +311,7 @@ var HCWFactory = {
         HCWColorMapField, HCWTableField, HCWCustomEncoderField,
         HCWSearchField, HCWSearchResult, HCWXYPadField, HCW3DViewerField,
         HCWSettingsField, HCWFixtureSheetField, HCWCurveEditorField, HCWEffectEngineField,
-        HCWSequenceEditorField, HCWFixtureViewerField
+        HCWSequenceEditorField, HCWFixtureViewerField, HCWPanelField, HCWNetworkField, HCWShowField
     },
 
     serialize(data) {

@@ -8,9 +8,9 @@ _DEFS_STORE.add('window-config-menu', () => {
             new HCWPreset().setLabel("Fixture Types").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openFixtureLibrary: {} }),
             new HCWPreset().setLabel("Effects").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openEffects: {} }),
             new HCWPreset().setLabel("Output").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openOutput: {} }),
+            new HCWPreset().setLabel("Nodes").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openNodes: {} }),
             new HCWPreset().setLabel("Show").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openShowPanel: {} }),
             //new HCWPreset().setLabel("Status").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({}),
-            //new HCWPreset().setLabel("ArtNet").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({}),
             //new HCWPreset().setLabel("Fixtures").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({})
         );
 

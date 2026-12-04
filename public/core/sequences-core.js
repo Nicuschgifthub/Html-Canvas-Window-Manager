@@ -139,6 +139,28 @@ class SequencesCore {
         return true;
     }
 
+    /** Move a sequence to another pool slot; a used target swaps places. Not while either one plays. */
+    move(from, to) {
+        const all = this._all();
+        const a = all[String(from)], b = all[String(to)];
+        if (!a) return false;
+        all[String(to)] = a;
+        if (b) all[String(from)] = b; else delete all[String(from)];
+        this._changed();
+        return true;
+    }
+
+    /** A preset of `pool` moved: swap(oldSlot) → newSlot for every cue link to it. */
+    relinkPreset(pool, swap) {
+        let changed = false;
+        Object.values(this._all()).forEach(seq => (seq.cues || []).forEach(cue => (cue.links || []).forEach(l => {
+            if (l.pool !== pool) return;
+            const next = swap(l.slot);
+            if (next !== l.slot) { l.slot = next; changed = true; }
+        })));
+        if (changed) this._changed();
+    }
+
     /** changes: { name?, settings? } */
     update(slot, changes = {}) {
         const seq = this.get(slot);

@@ -26,8 +26,10 @@ const REMOTE_API = {
     Pools: ['setLabel', 'arm', 'disarm', 'slotPressed'],
     // cue list editing — playback (Go / Back / …) is sent as command lines ("Seq 1 Go")
     Sequences: ['create', 'remove', 'update', 'storeCue', 'updateCue', 'removeCue', 'removeLink', 'removeValues'],
+    // Art-Net node discovery + configuration (server/artnet-nodes.js) — no local copy, ConsoleLink.ArtNetNodes.*
+    ArtNetNodes: ['list', 'poll', 'setNames', 'setPortAddress', 'command', 'locate', 'ipQuery', 'ipProgram'],
     // the show file itself (server/show-api.js)
-    Show: ['setLayout', 'setArtnet', 'setSettings', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'remove', 'upload', 'export']
+    Show: ['setLayout', 'setArtnet', 'setSacn', 'setSettings', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'remove', 'upload', 'export']
 };
 
 globalThis.REMOTE_API = REMOTE_API;

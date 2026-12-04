@@ -50,7 +50,8 @@ class ConsoleServer {
 
         this.api = {
             PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences,
-            Show: this._showApi()
+            Show: this._showApi(),
+            ArtNetNodes: this.engine.nodes
         };
 
         this._typesVersion = 0;
@@ -104,6 +105,7 @@ class ConsoleServer {
 
     _syncEngine() {
         this.engine.setSettings(this.store.getShowFile().settings.artnet);
+        this.engine.setSacnSettings(this.store.getShowFile().settings.sacn);
         this.engine.setEffects(Effects.list());
     }
 
@@ -207,12 +209,27 @@ class ConsoleServer {
             setArtnet: (changes) => {
                 const show = store.getShowFile();
                 show.settings.artnet = { ...ShowDefaults.ARTNET, ...show.settings.artnet, ...(changes || {}) };
+                show.settings.artnet.routes = OutputRouting.cleanRoutes(show.settings.artnet.routes, 'artnet');
+                show.settings.artnet.unrouted = show.settings.artnet.unrouted !== false;
                 this.engine.setSettings(show.settings.artnet);
                 return show.settings.artnet;
             },
+            setSacn: (changes) => {
+                const show = store.getShowFile();
+                const next = { ...ShowDefaults.SACN, ...show.settings.sacn, ...(changes || {}) };
+                next.mode = next.mode === 'unicast' ? 'unicast' : 'multicast';
+                next.universeStart = Math.max(1, Math.min(63999, Math.round(Number(next.universeStart) || 1)));
+                next.priority = Math.max(0, Math.min(200, Math.round(Number(next.priority) || 0)));
+                next.sourceName = String(next.sourceName || '').slice(0, 63) || ShowDefaults.SACN.sourceName;
+                next.routes = OutputRouting.cleanRoutes(next.routes, 'sacn');
+                next.unrouted = next.unrouted !== false;
+                show.settings.sacn = next;
+                this.engine.setSacnSettings(next);
+                return next;
+            },
             setSettings: (changes) => {
                 const show = store.getShowFile();
-                const { artnet, ...rest } = changes || {};
+                const { artnet, sacn, ...rest } = changes || {};
                 Object.assign(show.settings, rest);
                 return show.settings;
             },

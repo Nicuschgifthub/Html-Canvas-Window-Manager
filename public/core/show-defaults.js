@@ -9,7 +9,17 @@
 class ShowDefaults {
 
     static get ARTNET() {
-        return { enabled: false, ip: '255.255.255.255', port: 6454, universeStart: 0, rate: 30 };
+        // ip + universeStart = default for universes no route covers (only while unrouted) — see OutputRouting
+        return { enabled: false, ip: '255.255.255.255', port: 6454, universeStart: 0, rate: 30, unrouted: true, routes: [] };
+    }
+
+    /**
+     * sACN (E1.31). mode: 'multicast' (239.255.x.y per universe) | 'unicast' (to ip).
+     * universeStart = sACN universe of patch universe 1. priority 0..200 (receivers
+     * take the highest priority source per universe).
+     */
+    static get SACN() {
+        return { enabled: false, mode: 'multicast', ip: '', universeStart: 1, priority: 100, sourceName: 'VT DMX Console', unrouted: true, routes: [] };
     }
 
     static create(name = 'My First Show') {
@@ -21,7 +31,8 @@ class ShowDefaults {
             info: {},
             settings: {
                 valueType: 'value_percent', // GLOBAL_TYPES.DMX_VALUE_TYPE.PERCENT
-                artnet: ShowDefaults.ARTNET
+                artnet: ShowDefaults.ARTNET,
+                sacn: ShowDefaults.SACN
             },
             hcwSettings: {
                 everyPixelX: 100,
@@ -64,6 +75,7 @@ class ShowDefaults {
         const out = { ...base, ...show };
         out.settings = { ...base.settings, ...(show.settings || {}) };
         out.settings.artnet = { ...ShowDefaults.ARTNET, ...((show.settings || {}).artnet || {}) };
+        out.settings.sacn = { ...ShowDefaults.SACN, ...((show.settings || {}).sacn || {}) };
         out.hcwSettings = { ...base.hcwSettings, ...(show.hcwSettings || {}) };
         if (!out.pageNames || typeof out.pageNames !== 'object') out.pageNames = {};
         out.pages = { content: (show.pages && show.pages.content) || {} };

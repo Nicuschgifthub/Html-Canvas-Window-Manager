@@ -19,6 +19,7 @@ require('../public/programmer/effect-curve.js');
 require('../public/programmer/fixture-grid.js');
 require('../public/programmer/effects.js');
 require('../public/core/show-defaults.js');
+require('../public/core/output-routing.js');
 require('../public/core/remote-api.js');
 require('../public/core/pools-core.js');
 require('../public/core/sequences-core.js');
@@ -33,6 +34,7 @@ module.exports = {
     FixtureGrid: globalThis.FixtureGrid,
     Effects: globalThis.Effects,
     ShowDefaults: globalThis.ShowDefaults,
+    OutputRouting: globalThis.OutputRouting,
     REMOTE_API: globalThis.REMOTE_API,
     Pools: globalThis.Pools,
     Sequences: globalThis.Sequences,

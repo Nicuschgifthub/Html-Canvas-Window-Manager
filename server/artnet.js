@@ -14,8 +14,9 @@ class ArtNetSender {
         this.socket = null;
         this.boundPort = null;
         this.stats = { packets: 0, errors: 0, lastError: null };
-        this._sequence = 0;
+        this._sequence = new Map();      // `${ip}/${portAddress}` → sequence
         this._announced = new Set();
+        this.onPacket = null;            // (msg, rinfo) → ArtPollReply etc. (server/artnet-nodes.js)
         this._open(ARTNET_PORT);
     }
 
@@ -33,7 +34,7 @@ class ArtNetSender {
         sock.bind(port, () => {
             sock.setBroadcast(true); // 255.255.255.255 / x.x.x.255 targets
             sock.on('error', (err) => console.error('[Art-Net] UDP socket error:', err));
-            sock.on('message', () => { }); // ArtPoll etc. from nodes — not handled yet
+            sock.on('message', (msg, rinfo) => { if (this.onPacket) this.onPacket(msg, rinfo); });
             this.boundPort = sock.address().port;
             console.log(`[Art-Net] UDP socket bound to port ${this.boundPort}`);
             this.socket = sock;
@@ -57,21 +58,21 @@ class ArtNetSender {
         return packet;
     }
 
-    /** universe is 1-based (patch numbering), settings: { ip, port, universeStart } */
-    send(universe, data, settings) {
-        if (!this.socket) return;
-        const portAddress = (universe - 1) + (Number(settings.universeStart) || 0);
+    /** One ArtDmx packet: port-address 0..32767 to ip:port (see OutputRouting.artnetDestinations). */
+    sendTo(portAddress, data, ip, port = ARTNET_PORT, universe = null) {
+        if (!this.socket || !ip) return;
         if (portAddress < 0 || portAddress > 0x7fff) return;
 
-        this._sequence = (this._sequence % 255) + 1;
-        const packet = ArtNetSender.buildArtDmx(portAddress, data, this._sequence);
-        const ip = settings.ip;
-        const port = Number(settings.port) || ARTNET_PORT;
+        const key = `${ip}/${portAddress}`;
+        const sequence = ((this._sequence.get(key) || 0) % 255) + 1;     // 1..255 per stream (0 = off)
+        this._sequence.set(key, sequence);
+        const packet = ArtNetSender.buildArtDmx(portAddress, data, sequence);
+        port = Number(port) || ARTNET_PORT;
 
         const target = `${ip}:${port}/${portAddress}`;
         if (!this._announced.has(target)) {
             this._announced.add(target);
-            console.log(`[Art-Net] sending universe ${universe} to ${ip}:${port} (port-address ${portAddress})`);
+            console.log(`[Art-Net] sending${universe ? ` universe ${universe}` : ''} to ${ip}:${port} (port-address ${portAddress})`);
         }
 
         this.socket.send(packet, 0, packet.length, port, ip, (err) => {
