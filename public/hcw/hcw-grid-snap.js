@@ -43,12 +43,9 @@ class HCWGridSnap {
             if (window.hidden) return;
 
             if (gridX && gridY) {
-                const snapsForCords = this._findClosestSnapPoint(window.x, window.y);
-                window.x = snapsForCords[0];
-                window.y = snapsForCords[1];
+                window.x = Math.max(0, Math.round(window.x / gridX) * gridX);
+                window.y = Math.max(0, Math.round(window.y / gridY) * gridY);
 
-                // a minimum size that is not a grid multiple (e.g. 420) would push the
-                // window off the grid — round it up to the next grid step instead
                 const minSx = Math.ceil((window.minsizex || 0) / gridX) * gridX;
                 const minSy = Math.ceil((window.minsizey || 0) / gridY) * gridY;
 

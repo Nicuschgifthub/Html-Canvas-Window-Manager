@@ -33,7 +33,7 @@ class HCWWindow {
     }
 
     toJSON() {
-        const { temp, ...persistentData } = this;
+        const { temp, _dragStart, ...persistentData } = this;
         return JSON.parse(JSON.stringify(persistentData));
     }
 
@@ -171,107 +171,109 @@ class HCWWindow {
     }
 
     static resolveCollisions(activeWindow) {
-        if (!activeWindow || activeWindow.hidden) return;
+        if (!activeWindow || activeWindow.hidden) return true;
 
         if (typeof HCWGridSnap !== 'undefined' && typeof HCWGridSnap.updateWindows === 'function') {
             HCWGridSnap.updateWindows();
         }
 
-        const gridX = (typeof HCW !== 'undefined' && HCW.grid && HCW.grid.pointDistanceX) ? HCW.grid.pointDistanceX : 100;
-        const gridY = (typeof HCW !== 'undefined' && HCW.grid && HCW.grid.pointDistanceY) ? HCW.grid.pointDistanceY : 100;
+        const area = HCWWindow._area();
+        const start = activeWindow._dragStart || null;
+        activeWindow._dragStart = null;
 
-        const maxPasses = 50;
+        HCWWindow._keepOnScreen(activeWindow, area, start && start.kind === 'resize' ? start : null);
 
-        for (let pass = 0; pass < maxPasses; pass++) {
-            let anyOverlap = false;
+        const visible = HCW.windows.filter(w => !w.hidden);
+        let result = HCWWindow._placeAround(activeWindow, visible, area);
 
-            const visibleWindows = HCW.windows.filter(w => !w.hidden);
-            if (visibleWindows.length <= 1) break;
+        // undo only when the dragged / resized window itself covers a window that has no room
+        // (old overlaps between other windows are fixed where possible, but never block a drag)
+        if (start && result.failed.some(w => HCWWindow._overlaps(w, activeWindow))) {
+            // no room for the windows it covers — undo the drag / resize
+            activeWindow.x = start.x; activeWindow.y = start.y;
+            activeWindow.sx = start.sx; activeWindow.sy = start.sy;
+            HCWWindow._recalc(activeWindow);
+            result = HCWWindow._placeAround(activeWindow, visible, area);
+        }
 
-            for (let i = 0; i < visibleWindows.length; i++) {
-                const w1 = visibleWindows[i];
+        result.plan.forEach((pos, w) => {
+            w.x = pos.x;
+            w.y = pos.y;
+            HCWWindow._recalc(w);
+        });
+        return result.failed.length === 0;
+    }
 
-                for (let j = 0; j < visibleWindows.length; j++) {
-                    if (i === j) continue;
-                    const w2 = visibleWindows[j];
+    static _area() {
+        const gx = (typeof HCW !== 'undefined' && HCW.grid && HCW.grid.pointDistanceX) ? HCW.grid.pointDistanceX : 100;
+        const gy = (typeof HCW !== 'undefined' && HCW.grid && HCW.grid.pointDistanceY) ? HCW.grid.pointDistanceY : 100;
+        const cw = (typeof HCW !== 'undefined' && HCW.canvas && HCW.canvas.width) ? HCW.canvas.width : Infinity;
+        const ch = (typeof HCW !== 'undefined' && HCW.canvas && HCW.canvas.height) ? HCW.canvas.height : Infinity;
+        return { gx, gy, w: cw, h: ch };
+    }
 
-                    if (w2 === activeWindow) continue;
+    static _recalc(w) {
+        if (typeof w._calculateTouchZones === 'function') w._calculateTouchZones();
+        if (typeof w._calculateBoundingBox === 'function') w._calculateBoundingBox();
+        if (typeof w._calculateContextWindow === 'function') w._calculateContextWindow();
+    }
 
-                    if (w1.checkOverlap(w2)) {
-                        anyOverlap = true;
+    static _keepOnScreen(w, area, resizeStart = null) {
+        const { gx, gy } = area;
+        const minSx = Math.ceil((w.minsizex || 0) / gx) * gx;
+        const minSy = Math.ceil((w.minsizey || 0) / gy) * gy;
+        if (resizeStart) {
+            if (w.x + w.sx > area.w) w.sx = Math.max(minSx, gx, Math.floor((area.w - w.x) / gx) * gx);
+            if (w.y + w.sy > area.h) w.sy = Math.max(minSy, gy, Math.floor((area.h - w.y) / gy) * gy);
+        }
+        const maxX = Math.max(0, Math.floor((area.w - w.sx) / gx) * gx);
+        const maxY = Math.max(0, Math.floor((area.h - w.sy) / gy) * gy);
+        w.x = Math.min(Math.max(0, w.x), maxX);
+        w.y = Math.min(Math.max(0, w.y), maxY);
+        HCWWindow._recalc(w);
+    }
 
-                        w2.sx = Math.max(w2.sx, w2.minsizex || 0);
-                        w2.sy = Math.max(w2.sy, w2.minsizey || 0);
+    static _overlaps(a, b) {
+        return a.x < b.x + b.sx && a.x + a.sx > b.x && a.y < b.y + b.sy && a.y + a.sy > b.y;
+    }
 
-                        const c1 = w1.getCenter();
-                        const c2 = w2.getCenter();
+    static _placeAround(active, windows, area) {
+        const rect = (w, x = w.x, y = w.y) => ({ x, y, sx: w.sx, sy: w.sy });
+        const fixed = [rect(active)];
+        const plan = new Map();
+        const failed = [];
 
-                        const prefRight = c2.x >= c1.x;
-                        const prefDown = c2.y >= c1.y;
+        const others = windows.filter(w => w !== active);
+        const displaced = [];
+        others
+            .slice()
+            .sort((a, b) => Number(HCWWindow._overlaps(a, active)) - Number(HCWWindow._overlaps(b, active)))
+            .forEach(w => {
+                if (fixed.some(f => HCWWindow._overlaps(rect(w), f))) displaced.push(w);
+                else fixed.push(rect(w));
+            });
 
-                        const candidates = [];
-
-                        // 1. Right
-                        let rightX = Math.ceil((w1.x + w1.sx) / gridX) * gridX;
-                        let scoreRight = Math.abs(rightX - w2.x) - (prefRight ? 0.1 * gridX : 0);
-                        if (activeWindow && activeWindow !== w2 &&
-                            rightX < activeWindow.x + activeWindow.sx && rightX + w2.sx > activeWindow.x &&
-                            w2.y < activeWindow.y + activeWindow.sy && w2.y + w2.sy > activeWindow.y) {
-                            scoreRight += 10000;
-                        }
-                        candidates.push({ x: rightX, y: w2.y, score: scoreRight });
-
-                        // 2. Left
-                        let leftX = Math.floor((w1.x - w2.sx) / gridX) * gridX;
-                        if (leftX >= 0) {
-                            let scoreLeft = Math.abs(leftX - w2.x) - (!prefRight ? 0.1 * gridX : 0);
-                            if (activeWindow && activeWindow !== w2 &&
-                                leftX < activeWindow.x + activeWindow.sx && leftX + w2.sx > activeWindow.x &&
-                                w2.y < activeWindow.y + activeWindow.sy && w2.y + w2.sy > activeWindow.y) {
-                                scoreLeft += 10000;
-                            }
-                            candidates.push({ x: leftX, y: w2.y, score: scoreLeft });
-                        }
-
-                        // 3. Down
-                        let downY = Math.ceil((w1.y + w1.sy) / gridY) * gridY;
-                        let scoreDown = Math.abs(downY - w2.y) - (prefDown ? 0.1 * gridY : 0);
-                        if (activeWindow && activeWindow !== w2 &&
-                            w2.x < activeWindow.x + activeWindow.sx && w2.x + w2.sx > activeWindow.x &&
-                            downY < activeWindow.y + activeWindow.sy && downY + w2.sy > activeWindow.y) {
-                            scoreDown += 10000;
-                        }
-                        candidates.push({ x: w2.x, y: downY, score: scoreDown });
-
-                        // 4. Up
-                        let upY = Math.floor((w1.y - w2.sy) / gridY) * gridY;
-                        if (upY >= 0) {
-                            let scoreUp = Math.abs(upY - w2.y) - (!prefDown ? 0.1 * gridY : 0);
-                            if (activeWindow && activeWindow !== w2 &&
-                                w2.x < activeWindow.x + activeWindow.sx && w2.x + w2.sx > activeWindow.x &&
-                                upY < activeWindow.y + activeWindow.sy && upY + w2.sy > activeWindow.y) {
-                                scoreUp += 10000;
-                            }
-                            candidates.push({ x: w2.x, y: upY, score: scoreUp });
-                        }
-
-                        candidates.sort((a, b) => a.score - b.score);
-
-                        const best = candidates[0];
-                        if (best) {
-                            w2.x = best.x;
-                            w2.y = best.y;
-
-                            if (typeof w2._calculateTouchZones === 'function') w2._calculateTouchZones();
-                            if (typeof w2._calculateBoundingBox === 'function') w2._calculateBoundingBox();
-                            if (typeof w2._calculateContextWindow === 'function') w2._calculateContextWindow();
-                        }
-                    }
+        displaced.sort((a, b) => (b.sx * b.sy) - (a.sx * a.sy));
+        const { gx, gy } = area;
+        displaced.forEach(w => {
+            const maxX = Math.floor((area.w - w.sx) / gx) * gx;
+            const maxY = Math.floor((area.h - w.sy) / gy) * gy;
+            let best = null;
+            for (let x = 0; x <= maxX; x += gx) {
+                for (let y = 0; y <= maxY; y += gy) {
+                    const r = rect(w, x, y);
+                    if (fixed.some(f => HCWWindow._overlaps(r, f))) continue;
+                    // distance from where it was; moving sideways is a little cheaper than up / down
+                    const score = Math.hypot(x - w.x, (y - w.y) * 1.1);
+                    if (!best || score < best.score) best = { x, y, score };
                 }
             }
+            if (!best) { failed.push(w); return; }
+            plan.set(w, { x: best.x, y: best.y });
+            fixed.push(rect(w, best.x, best.y));
+        });
 
-            if (!anyOverlap) break;
-        }
+        return { plan, failed };
     }
 
     _calculateTouchZones() {

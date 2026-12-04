@@ -98,6 +98,7 @@ class HCWWindowActions {
         HCW.pointer.usermoveorresize = true;
 
         HCW.pointer.draggingWindow = window;
+        window._dragStart = { x: window.x, y: window.y, sx: window.sx, sy: window.sy, kind: 'move' };   // to undo a drop that does not fit
         HCW.pointer.lastMouseX = mouseX;
         HCW.pointer.lastMouseY = mouseY;
 
@@ -131,6 +132,7 @@ class HCWWindowActions {
             start(window, mouseX, mouseY) {
                 HCW.pointer.usermoveorresize = true;
                 HCW.pointer[windowKey] = window;
+                window._dragStart = { x: window.x, y: window.y, sx: window.sx, sy: window.sy, kind: 'resize' };
 
                 if (mouseKeys.includes('X')) HCW.pointer.lastMouseX = mouseX;
                 if (mouseKeys.includes('Y')) HCW.pointer.lastMouseY = mouseY;
