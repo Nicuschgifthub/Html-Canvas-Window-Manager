@@ -2,10 +2,10 @@
  * FGMShowLoader — controller of the show loader window (HCWShowField).
  *
  * The show files live on the console server (./shows). The running show is
- * saved automatically a moment after every change; "Save now" writes it right
- * away. Open / New / Upload switch every connected remote to that show, the
- * running show is saved first. Delete moves a file to ./shows/.trash (the open
- * show cannot be deleted).
+ * only written when Save is pressed (no autosave); changes since then show as
+ * "unsaved changes". Open / New / Upload switch every connected remote to that
+ * show — with unsaved changes they first ask: save, don't save or cancel.
+ * Delete moves a file to ./shows/.trash (the open show cannot be deleted).
  *
  *   FGMShowLoader.open()
  */
@@ -48,8 +48,9 @@ class FGMShowLoader {
             await this._load();
             if (alive) field.setData(this._collect());
         };
-        const unsubscribe = ConsoleLink.on((event) => {
+        const unsubscribe = ConsoleLink.on((event, msg) => {
             if (event === 'full' || event === 'connection') refresh();
+            else if (event === 'state' && msg && msg.file && alive) field.setData(this._collect());   // saved / unsaved
         });
         const timer = setInterval(refresh, this.REFRESH_MS);
         field.setData(this._collect());
@@ -90,7 +91,8 @@ class FGMShowLoader {
         const s = this._state;
         return {
             connected: !!ConsoleLink.connected,
-            info: s.info || ConsoleLink.file || { name: FGMShowHandler.getName() },
+            // ConsoleLink.file is pushed by the server on every change of saved / unsaved — the newest
+            info: { name: FGMShowHandler.getName(), ...(s.info || {}), ...(ConsoleLink.file || {}) },
             files: s.files || [],
             error: s.error
         };
@@ -127,6 +129,27 @@ class FGMShowLoader {
             input.addEventListener('cancel', () => resolve(null));
             input.click();
         });
+    }
+
+    /**
+     * Before the running show is replaced: confirm — and with unsaved changes,
+     * ask whether to save them first. Resolves true to go on.
+     */
+    static async _leaveCurrent(field, { title, text, yes }) {
+        const info = await ConsoleLink.Show.info().catch(() => ConsoleLink.file || {});
+        const cur = FGMShowHandler.getName();
+        if (!info || !info.dirty) return field.confirm({ title, text, yes });
+        const pick = await field.choose({
+            title,
+            text: `${text}\n"${cur}" has unsaved changes.`,
+            options: [
+                { label: `Save "${cur}", then ${yes.toLowerCase()}`, value: 'save', active: true },
+                { label: "Don't save — the changes are lost", value: 'discard' }
+            ]
+        });
+        if (!pick) return false;
+        if (pick === 'save') await ConsoleLink.Show.save();
+        return true;
     }
 
     // ── what the field reports ───────────────────────────────────────────
@@ -177,15 +200,14 @@ class FGMShowLoader {
                 return;
             }
             case 'new': {
-                const name = await this._name(field, 'Name of the new show (the current one stays saved)', 'New Show');
+                const name = await this._name(field, 'Name of the new show', 'New Show');
                 if (!name) return;
-                const sure = await field.confirm({
+                const go = await this._leaveCurrent(field, {
                     title: `New show "${name}"`,
-                    text: `"${FGMShowHandler.getName()}" is saved first. Every connected remote switches to the new, empty show.`,
+                    text: 'Every connected remote switches to the new, empty show.',
                     yes: 'Create'
                 });
-                if (!sure) return;
-                await Show.save();
+                if (!go) return;
                 const info = await Show.newShow(name);
                 field.flash(`✓ new show ${info.name}`, 3000);
                 return;
@@ -193,13 +215,12 @@ class FGMShowLoader {
             case 'open': {
                 if (!file) throw new Error('Show file not found');
                 if (file.current) return;
-                const sure = await field.confirm({
+                const go = await this._leaveCurrent(field, {
                     title: `Open "${file.name}"?`,
-                    text: `"${FGMShowHandler.getName()}" is saved first. Every connected remote switches to "${file.name}".`,
+                    text: `Every connected remote switches to "${file.name}".`,
                     yes: 'Open'
                 });
-                if (!sure) return;
-                await Show.save();
+                if (!go) return;
                 const info = await Show.open(file.fileName);
                 field.flash(`✓ opened ${info.name}`, 3000);
                 return;
@@ -223,13 +244,12 @@ class FGMShowLoader {
             case 'upload': {
                 const picked = await this._pickFile();
                 if (!picked) return;
-                const sure = await field.confirm({
+                const go = await this._leaveCurrent(field, {
                     title: `Upload ${picked.name}?`,
-                    text: `"${FGMShowHandler.getName()}" stays saved on the server. Every connected remote switches to the uploaded show.`,
-                    yes: 'Upload & open'
+                    text: 'Every connected remote switches to the uploaded show.',
+                    yes: 'Open'
                 });
-                if (!sure) return;
-                await Show.save();
+                if (!go) return;
                 const info = await FGMShowHandler.importShowFromFile(picked);
                 field.flash(`✓ loaded ${info?.name || picked.name}`, 3000);
                 return;

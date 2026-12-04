@@ -511,7 +511,8 @@ class HCWPanelField extends HCWBaseField {
         ctx.font = GS.FONTS.SMALL;
         const lines = dlg.text ? this._wrap(ctx, dlg.text, w - 40) : [];
         const optH = 44, opts = dlg.options || [];
-        const h = 70 + lines.length * 18 + opts.length * (optH + 6) + 60;
+        const textH = lines.length ? lines.length * 18 + 14 : 0;
+        const h = 70 + textH + opts.length * (optH + 6) + 60;
         const dx = x + (sx - w) / 2, dy = y + (sy - h) / 2;
         this.renderProps.zones.dialog = { x, y, w: sx, h: sy };
 
@@ -531,7 +532,7 @@ class HCWPanelField extends HCWBaseField {
         const bw = 130, bh = 36, byy = dy + h - bh - 16;
         const close = (v) => { this._dialog = null; dlg.resolve(v); this.updateFrame(); };
         if (opts.length) {
-            let oy = dy + 50 + lines.length * 18;
+            let oy = dy + 48 + textH;
             opts.forEach((o, k) => {
                 const t = this._target('dialog', dx + 20, oy, w - 40, optH, { key: `dlg-opt-${k}`, local: () => close(o.value) });
                 const pressed = this._pressed(t.id);

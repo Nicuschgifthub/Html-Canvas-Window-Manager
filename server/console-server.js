@@ -91,6 +91,8 @@ class ConsoleServer {
         setInterval(() => { if (this.engine.playback.hasRunning()) this._changed(); }, PLAYBACK_UPDATE_MS);
 
         this.store.on((event) => {
+            // saved / changed since the save → the remotes show it (sent as `file`)
+            if (event === 'dirty') { setImmediate(() => this._changed()); return; }
             if (event !== 'loaded') return;
             this._typesVersion++;
             this.engine.playback.releaseAll();
@@ -297,7 +299,7 @@ class ConsoleServer {
             show: sigs,
             memory,
             pages: JSON.stringify(show.pages.content),
-            file: JSON.stringify([this.store.fileName, show.name])
+            file: JSON.stringify([this.store.fileName, show.name, this.store.dirty, this.store.savedAt])
         };
     }
 

@@ -65,7 +65,8 @@ class HCWShowField extends HCWPanelField {
     _titleStatus(d) {
         if (!d.connected) return { text: '⚠ server not connected', color: GS.STATUS.OFFLINE };
         const info = d.info || {};
-        return { text: info.savedAt ? `saved ${HCWShowField.ago(info.savedAt)}` : '', color: GS.PALETTE.TEXT_SECONDARY };
+        if (info.dirty) return { text: 'unsaved changes', color: GS.FIELDS.PANEL.WARN };
+        return { text: info.savedAt ? `saved ${HCWShowField.ago(info.savedAt)}` : 'saved', color: GS.PALETTE.TEXT_SECONDARY };
     }
 
     // ── one page: buttons + the show files as a table ────────────────────
@@ -77,8 +78,14 @@ class HCWShowField extends HCWPanelField {
         const files = d.files || [];
         const off = !d.connected;
 
-        // current show
-        this._text(ctx, info.name || FGMShowHandler.getName(), x, y + 12, { font: GS.FONTS.HEADER, maxW: w });
+        // current show (+ unsaved marker)
+        const name = info.name || FGMShowHandler.getName();
+        this._text(ctx, name, x, y + 12, { font: GS.FONTS.HEADER, maxW: w - 160 });
+        if (info.dirty) {
+            ctx.font = GS.FONTS.HEADER;
+            const nw = Math.min(ctx.measureText(name).width, w - 160);
+            this._text(ctx, '● unsaved changes', x + nw + 14, y + 12, { font: GS.FONTS.SMALL_BOLD, color: C.WARN });
+        }
         let cy = y + 32;
 
         const buttons = [

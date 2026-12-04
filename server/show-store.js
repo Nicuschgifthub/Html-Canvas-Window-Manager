@@ -6,14 +6,14 @@
  * server sets FGMShowHandler to this store. Types and patch live in
  * PatchManager while the show runs and are written back on save.
  *
- * Files: ./shows/<name>.json. The current show is saved automatically a moment
- * after every change, and ./shows/.last remembers which one it is, so a server
- * restart comes back with the same show (programmer included).
+ * Files: ./shows/<name>.json. The show is only written when someone presses
+ * Save (or Save as / New / Upload, which create their file). Changes since the
+ * last save are marked as unsaved (`dirty`, shown on the remotes). ./shows/.last
+ * remembers which show is open, so a server restart comes back with that show
+ * as it was last saved.
  */
 const fs = require('fs');
 const path = require('path');
-
-const AUTOSAVE_MS = 1500;
 
 class ShowStore {
     constructor(dir) {
@@ -21,7 +21,7 @@ class ShowStore {
         this.show = ShowDefaults.create();
         this.fileName = null;          // e.g. "my_first_show.json"
         this.savedAt = null;
-        this._autosaveTimer = null;
+        this.dirty = false;            // changed since the last save
         this._listeners = [];
         fs.mkdirSync(dir, { recursive: true });
     }
@@ -62,6 +62,8 @@ class ShowStore {
     _apply(data, fileName) {
         this.show = ShowDefaults.normalise(data);
         this.fileName = fileName;
+        this.dirty = false;
+        this.savedAt = null;
         PatchManager.loadFromShow(this.show);
         Programmer.loadJSON(this.show.memory.programmer);
         Pools.resetRuntime();
@@ -106,8 +108,6 @@ class ShowStore {
     }
 
     save() {
-        clearTimeout(this._autosaveTimer);
-        this._autosaveTimer = null;
         if (!this.fileName) this.fileName = this._freeFileName(this.show.name);
         fs.mkdirSync(this.dir, { recursive: true });
         const file = this._path(this.fileName);
@@ -116,6 +116,7 @@ class ShowStore {
         fs.renameSync(tmp, file); // never leave a half written show behind
         this.savedAt = Date.now();
         this._writeLast();
+        this._setDirty(false);
         return this.info();
     }
 
@@ -128,13 +129,15 @@ class ShowStore {
         return this.save();
     }
 
-    /** Something changed — save a moment later (changes in a burst are written once). */
+    /** Something changed — it is not written until Save is pressed. */
     markDirty() {
-        if (this._autosaveTimer) return;
-        this._autosaveTimer = setTimeout(() => {
-            this._autosaveTimer = null;
-            try { this.save(); } catch (e) { console.error('[Show] autosave failed:', e.message); }
-        }, AUTOSAVE_MS);
+        this._setDirty(true);
+    }
+
+    _setDirty(dirty) {
+        if (this.dirty === dirty) return;
+        this.dirty = dirty;
+        this._emit('dirty', { dirty });
     }
 
     // ── files ────────────────────────────────────────────────────────────
@@ -168,7 +171,7 @@ class ShowStore {
     }
 
     info() {
-        return { name: this.show.name, fileName: this.fileName, savedAt: this.savedAt };
+        return { name: this.show.name, fileName: this.fileName, savedAt: this.savedAt, dirty: this.dirty };
     }
 
     _path(fileName) {
