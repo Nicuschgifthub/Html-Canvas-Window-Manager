@@ -12,21 +12,24 @@ class HCWKeyboardField extends HCWBaseField {
 
         this.value = "";
         this.cursorPos = 0;
-        this.shiftMode = 'off';
+        this.capsLock = false;
+        this.shiftOnce = false;
+        this.altGrOnce = false;
 
         this.headerHeight = 30;
         this.displayHeight = 40;
         this.gap = 4;
 
         this.keys = [
-            ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'ß'],
-            ['Q', 'W', 'E', 'R', 'T', 'Z', 'U', 'I', 'O', 'P', 'Ü'],
-            ['CAPS', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'Ö', 'Ä'],
-            ['SHIFT', 'Y', 'X', 'C', 'V', 'B', 'N', 'M', ',', '.', ':', '-'],
-            ['DELETE', '<=', 'SPACE', '<', '>', 'ENTER']
+            ['^', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'ß', '´', 'BACKSPACE'],
+            ['CLEAR', 'q', 'w', 'e', 'r', 't', 'z', 'u', 'i', 'o', 'p', 'ü', '+', 'ENTER'],
+            ['CAPS', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ö', 'ä', '#', 'ENTER'],
+            ['SHIFT', '<', 'y', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '-', 'SHIFT_R'],
+            [':', '@', 'SPACE', 'ALTGR', 'LEFT', 'RIGHT']
         ];
 
         this.physicalShiftDown = false;
+        this.physicalAltGrDown = false;
         this._capsKeyDown = false;
 
         this.renderProps = {
@@ -67,20 +70,67 @@ class HCWKeyboardField extends HCWBaseField {
         return this;
     }
 
+    static get SHIFT_MAP() {
+        return {
+            '^': '°', '1': '!', '2': '"', '3': '§', '4': '$', '5': '%', '6': '&', '7': '/', '8': '(', '9': ')', '0': '=',
+            'ß': '?', '´': '`', '+': '*', '#': "'", '<': '>', ',': ';', '.': ':', '-': '_'
+        };
+    }
+
+    static get ALTGR_MAP() {
+        return {
+            '2': '²', '3': '³', '7': '{', '8': '[', '9': ']', '0': '}', 'ß': '\\',
+            'q': '@', 'e': '€', '+': '~', '<': '|', 'm': 'µ'
+        };
+    }
+
+    static get SPECIAL_LABELS() {
+        return {
+            BACKSPACE: '⌫', CLEAR: 'CLEAR', ENTER: 'ENTER ↵', CAPS: '⇪ CAPS', SHIFT: '⇧', SHIFT_R: '⇧ SHIFT',
+            SPACE: '', ALTGR: 'AltGr', LEFT: '←', RIGHT: '→'
+        };
+    }
+
+    get shiftActive() {
+        return this.shiftOnce || this.physicalShiftDown;
+    }
+
+    get altGrActive() {
+        return this.altGrOnce || this.physicalAltGrDown;
+    }
+
     get isUpperCase() {
-        if (this.shiftMode === 'lock') return !this.physicalShiftDown;
-        return this.shiftMode === 'once' || this.physicalShiftDown;
+        return this.capsLock !== this.shiftActive;
+    }
+
+    _isLetter(ch) {
+        return !(ch in HCWKeyboardField.SHIFT_MAP) && ch.toUpperCase().length === 1 && ch.toUpperCase() !== ch.toLowerCase();
+    }
+
+    _charFor(key) {
+        if (this.altGrActive) return HCWKeyboardField.ALTGR_MAP[key] || null;
+        if (this._isLetter(key)) return this.isUpperCase ? key.toUpperCase() : key.toLowerCase();
+        return this.shiftActive ? (HCWKeyboardField.SHIFT_MAP[key] || key) : key;
     }
 
     _keyWeight(key) {
         return {
-            SPACE: 3, DELETE: 1.5, ENTER: 1.5, SHIFT: 1.5, CAPS: 1.5, '<': 0.7, '>': 0.7
-        }[key] || 1;
+            BACKSPACE: 2, CLEAR: 1.5, CAPS: 1.75, SHIFT: 1.25, SHIFT_R: 2.75,
+            SPACE: 7, ALTGR: 1.5, LEFT: 2, RIGHT: 2, ':': 1.25, '@': 1.25
+        }[key] || (key === 'ENTER' ? null : 1);
+    }
+
+    _enterWeight(rowIndex) {
+        return rowIndex === 1 ? 1.5 : 1.25;
+    }
+
+    _consumeModifiers() {
+        this.shiftOnce = false;
+        this.altGrOnce = false;
     }
 
     _syncCapsLock(capsLock) {
-        if (capsLock === true) this.shiftMode = 'lock';
-        else if (capsLock === false && this.shiftMode === 'lock') this.shiftMode = 'off';
+        if (capsLock === true || capsLock === false) this.capsLock = capsLock;
     }
 
     _insert(char) {
@@ -101,13 +151,13 @@ class HCWKeyboardField extends HCWBaseField {
 
         if (key === 'ENTER' || key === 'Enter') {
             actionTriggered = KBD_ACTIONS.ENTER_PRESSED;
-        } else if (key === '<=' || key === 'Backspace') {
+        } else if (key === 'BACKSPACE' || key === 'Backspace') {
             actionTriggered = KBD_ACTIONS.BACKSPACE_PRESSED;
             if (this.cursorPos > 0) {
                 this.value = this.value.slice(0, this.cursorPos - 1) + this.value.slice(this.cursorPos);
                 this.cursorPos--;
             }
-        } else if (key === 'DELETE') {
+        } else if (key === 'CLEAR') {
             actionTriggered = KBD_ACTIONS.DELETE_ALL_PRESSED;
             this.value = "";
             this.cursorPos = 0;
@@ -119,28 +169,38 @@ class HCWKeyboardField extends HCWBaseField {
             actionTriggered = KBD_ACTIONS.SPACE_PRESSED;
             this.value = this.value.slice(0, this.cursorPos) + " " + this.value.slice(this.cursorPos);
             this.cursorPos++;
-        } else if (key === 'SHIFT') {
-            this.shiftMode = this.shiftMode === 'off' ? 'once' : 'off';
+        } else if (key === 'SHIFT' || key === 'SHIFT_R') {
+            this.shiftOnce = !this.shiftOnce;
         } else if (key === 'CAPS') {
-            this.shiftMode = this.shiftMode === 'lock' ? 'off' : 'lock';
-        } else if (key === 'Shift' || key === 'CapsLock') {
+            this.capsLock = !this.capsLock;
+            this.shiftOnce = false;
+        } else if (key === 'ALTGR') {
+            this.altGrOnce = !this.altGrOnce;
+        } else if (key === 'Shift' || key === 'CapsLock' || key === 'AltGraph') {
             return;
-        } else if (key === 'ArrowLeft' || key === '<') {
+        } else if (key === 'ArrowLeft' || key === 'LEFT') {
             actionTriggered = KBD_ACTIONS.ARROW_LEFT_PRESSED;
             this.cursorPos = Math.max(0, this.cursorPos - 1);
-        } else if (key === 'ArrowRight' || key === '>') {
+        } else if (key === 'ArrowRight' || key === 'RIGHT') {
             actionTriggered = KBD_ACTIONS.ARROW_RIGHT_PRESSED;
             this.cursorPos = Math.min(this.value.length, this.cursorPos + 1);
-        } else if (key.length === 1) {
-            if (physical && (physical.ctrlKey || physical.metaKey)) return;
+        } else if ([...key].length === 1) {
+            if (physical && (physical.metaKey || (physical.ctrlKey && !physical.altKey))) return;
             let char = key;
             if (physical) {
-                if (this.shiftMode === 'once') char = char.toUpperCase();
+                if (this.altGrOnce) char = HCWKeyboardField.ALTGR_MAP[char.toLowerCase()] || char;
+                else if (this.shiftOnce && !physical.shiftKey) {
+                    char = this._isLetter(char)
+                        ? (char === char.toUpperCase() ? char.toLowerCase() : char.toUpperCase())
+                        : (HCWKeyboardField.SHIFT_MAP[char] || char);
+                }
+            } else if (key === ':' || key === '@') {
+                char = key;
             } else {
-                char = this.isUpperCase ? char.toUpperCase() : char.toLowerCase();
+                char = this._charFor(key);
             }
-            this._insert(char);
-            if (this.shiftMode === 'once') this.shiftMode = 'off';
+            if (char) this._insert(char);
+            this._consumeModifiers();
         }
 
         this.emitAction(actionTriggered, {
@@ -186,8 +246,9 @@ class HCWKeyboardField extends HCWBaseField {
             this.updateFrame();
         } else if (interaction.type === 'keydown') {
             this.physicalShiftDown = interaction.key === 'Shift' || !!interaction.shiftKey;
+            if (interaction.key === 'AltGraph') this.physicalAltGrDown = true;
             if (interaction.key === 'CapsLock') {
-                if (!this._capsKeyDown) this.shiftMode = this.shiftMode === 'lock' ? 'off' : 'lock';
+                if (!this._capsKeyDown) this.capsLock = !this.capsLock;
                 this._capsKeyDown = true;
             } else this._syncCapsLock(interaction.capsLock);
             this._handleInput(interaction.key, interaction);
@@ -196,6 +257,7 @@ class HCWKeyboardField extends HCWBaseField {
                 if (interaction.capsLock === false || !this._capsKeyDown) this._syncCapsLock(interaction.capsLock);
                 this._capsKeyDown = false;
             }
+            if (interaction.key === 'AltGraph') this.physicalAltGrDown = false;
             if (interaction.key === 'Shift') this.physicalShiftDown = false;
             else if (interaction.shiftKey !== undefined) this.physicalShiftDown = !!interaction.shiftKey;
         }
@@ -318,69 +380,124 @@ class HCWKeyboardField extends HCWBaseField {
         const rowH = (gridH - ((rows - 1) * this.gap)) / rows;
 
         this.renderProps.buttons = [];
+        const enterRects = [];
 
         this.keys.forEach((rowKeys, rowIndex) => {
             const rowY = gridY + (rowIndex * (rowH + this.gap));
-
-            const totalKeyWeight = rowKeys.reduce((sum, k) => sum + this._keyWeight(k), 0);
-
+            const weightOf = (k) => k === 'ENTER' ? this._enterWeight(rowIndex) : this._keyWeight(k);
+            const totalKeyWeight = rowKeys.reduce((sum, k) => sum + weightOf(k), 0);
             const unitW = (gridW - ((rowKeys.length - 1) * this.gap)) / totalKeyWeight;
             let currentX = gridX;
 
             rowKeys.forEach((keyRaw) => {
-                const colW = unitW * this._keyWeight(keyRaw);
-
-                let displayLabel = keyRaw;
-                if (!this.isUpperCase && keyRaw.length === 1) {
-                    displayLabel = keyRaw.toLowerCase();
-                }
-
-                let bg = this.renderProps.colors.keyDefault;
-                let borderColor = GS.FIELDS.KEYBOARD.BORDER_DEFAULT;
-
-                if (keyRaw === 'ENTER') {
-                    bg = this.renderProps.colors.specialKey;
-                    borderColor = GS.PALETTE.ACCENT_GREEN;
-                } else if (keyRaw === 'DELETE' || keyRaw === '<=') {
-                    bg = this.renderProps.colors.deleteKey;
-                    borderColor = GS.FIELDS.KEYBOARD.BORDER_DELETE;
-                } else if (keyRaw === 'SHIFT') {
-                    bg = (this.shiftMode === 'once' || this.physicalShiftDown) ? this.renderProps.colors.shiftKeyActive : this.renderProps.colors.shiftKey;
-                } else if (keyRaw === 'CAPS') {
-                    bg = this.shiftMode === 'lock' ? GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED : this.renderProps.colors.shiftKey;
-                    if (this.shiftMode === 'lock') borderColor = GS.PALETTE.ACCENT_GREEN;
-                }
-
-                if (this._pressedKey === keyRaw) {
-                    if (keyRaw === 'ENTER') bg = this.renderProps.colors.specialKeyActive;
-                    else if (keyRaw === 'DELETE' || keyRaw === '<=') bg = this.renderProps.colors.deleteKeyActive;
-                    else if (keyRaw === 'SHIFT' || keyRaw === 'CAPS') bg = GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED;
-                    else bg = this.renderProps.colors.keyActive;
-                }
-
-                ctx.fillStyle = bg;
-                ctx.fillRect(currentX, rowY, colW, rowH);
-
-                ctx.strokeStyle = borderColor;
-                ctx.lineWidth = 1;
-                ctx.strokeRect(currentX + 0.5, rowY + 0.5, colW - 1, rowH - 1);
-
-                ctx.fillStyle = (keyRaw === 'ENTER') ? GS.PALETTE.ACCENT_GREEN : this.renderProps.colors.keyText;
-                ctx.font = (displayLabel.length > 1) ? GS.FONTS.SMALL_BOLD : GS.FONTS.LABEL;
-                ctx.textAlign = "center";
-                ctx.fillText(displayLabel, currentX + (colW / 2), rowY + (rowH / 2) + 5);
-                ctx.textAlign = "start";
-
-                this.renderProps.buttons.push({
-                    key: keyRaw,
-                    x: currentX,
-                    y: rowY,
-                    w: colW,
-                    h: rowH
-                });
-
+                const colW = unitW * weightOf(keyRaw);
+                const rect = { key: keyRaw, x: currentX, y: rowY, w: colW, h: rowH };
+                this.renderProps.buttons.push(rect);
                 currentX += colW + this.gap;
+
+                if (keyRaw === 'ENTER') { enterRects.push(rect); return; }
+                this._drawKey(ctx, rect);
             });
         });
+
+        if (enterRects.length) this._drawEnter(ctx, enterRects);
+    }
+
+    _keyColors(key) {
+        const C = this.renderProps.colors;
+        const pressed = this._pressedKey === key || (key.startsWith('SHIFT') && this._pressedKey && this._pressedKey.startsWith('SHIFT'));
+        let bg = C.keyDefault;
+        let border = GS.FIELDS.KEYBOARD.BORDER_DEFAULT;
+
+        if (key === 'BACKSPACE' || key === 'CLEAR') {
+            bg = pressed ? C.deleteKeyActive : C.deleteKey;
+            border = GS.FIELDS.KEYBOARD.BORDER_DELETE;
+        } else if (key === 'SHIFT' || key === 'SHIFT_R') {
+            bg = pressed ? GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED : (this.shiftActive ? C.shiftKeyActive : C.shiftKey);
+        } else if (key === 'CAPS') {
+            bg = pressed ? GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED : (this.capsLock ? GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED : C.shiftKey);
+            if (this.capsLock) border = GS.PALETTE.ACCENT_GREEN;
+        } else if (key === 'ALTGR') {
+            bg = pressed ? GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED : (this.altGrActive ? C.shiftKeyActive : C.shiftKey);
+        } else if (key === 'LEFT' || key === 'RIGHT') {
+            bg = pressed ? C.keyActive : C.shiftKey;
+        } else if (pressed) {
+            bg = C.keyActive;
+        }
+        return { bg, border };
+    }
+
+    _drawKey(ctx, r) {
+        const key = r.key;
+        const { bg, border } = this._keyColors(key);
+        ctx.fillStyle = bg;
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+
+        const special = HCWKeyboardField.SPECIAL_LABELS[key];
+        const cx = r.x + r.w / 2, cy = r.y + r.h / 2 + 5;
+        ctx.textAlign = 'center';
+
+        if (special !== undefined || key === ':' || key === '@') {
+            const label = special !== undefined ? special : key;
+            ctx.fillStyle = this.renderProps.colors.keyText;
+            ctx.font = label.length > 1 ? GS.FONTS.SMALL_BOLD : GS.FONTS.LABEL;
+            ctx.fillText(label, cx, cy);
+            ctx.textAlign = 'start';
+            return;
+        }
+
+        const now = this._charFor(key);
+        ctx.fillStyle = now ? this.renderProps.colors.keyText : GS.PALETTE.TEXT_SECONDARY;
+        ctx.font = GS.FONTS.LABEL;
+        ctx.fillText(now || key, cx, cy);
+
+        ctx.font = GS.FONTS.TINY_BOLD;
+        const shifted = HCWKeyboardField.SHIFT_MAP[key];
+        if (shifted && !this.altGrActive) {
+            ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
+            ctx.textAlign = 'left';
+            ctx.fillText(this.shiftActive ? key : shifted, r.x + 5, r.y + 13);
+        }
+        const alt = HCWKeyboardField.ALTGR_MAP[key];
+        if (alt && !this.altGrActive) {
+            ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
+            ctx.textAlign = 'right';
+            ctx.fillText(alt, r.x + r.w - 5, r.y + r.h - 6);
+        }
+        ctx.textAlign = 'start';
+    }
+
+    _drawEnter(ctx, rects) {
+        const C = this.renderProps.colors;
+        const pressed = this._pressedKey === 'ENTER';
+        const [top, bottom] = rects;
+        const right = top.x + top.w;
+
+        ctx.beginPath();
+        if (bottom) {
+            ctx.moveTo(top.x, top.y);
+            ctx.lineTo(right, top.y);
+            ctx.lineTo(right, bottom.y + bottom.h);
+            ctx.lineTo(bottom.x, bottom.y + bottom.h);
+            ctx.lineTo(bottom.x, top.y + top.h);
+            ctx.lineTo(top.x, top.y + top.h);
+            ctx.closePath();
+        } else {
+            ctx.rect(top.x, top.y, top.w, top.h);
+        }
+        ctx.fillStyle = pressed ? C.specialKeyActive : C.specialKey;
+        ctx.fill();
+        ctx.strokeStyle = GS.PALETTE.ACCENT_GREEN;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
+        ctx.font = GS.FONTS.SMALL_BOLD;
+        ctx.textAlign = 'center';
+        ctx.fillText(HCWKeyboardField.SPECIAL_LABELS.ENTER, top.x + top.w / 2, top.y + top.h / 2 + 5);
+        ctx.textAlign = 'start';
     }
 }
