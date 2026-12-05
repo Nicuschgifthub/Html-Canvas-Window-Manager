@@ -12,7 +12,7 @@ class HCWKeyboardField extends HCWBaseField {
 
         this.value = "";
         this.cursorPos = 0;
-        this.isUpperCase = true;
+        this.shiftMode = 'off';
 
         this.headerHeight = 30;
         this.displayHeight = 40;
@@ -21,12 +21,13 @@ class HCWKeyboardField extends HCWBaseField {
         this.keys = [
             ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'ß'],
             ['Q', 'W', 'E', 'R', 'T', 'Z', 'U', 'I', 'O', 'P', 'Ü'],
-            ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'Ö', 'Ä'],
-            ['SHIFT', 'Y', 'X', 'C', 'V', 'B', 'N', 'M', ',', '.', '-'],
+            ['CAPS', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'Ö', 'Ä'],
+            ['SHIFT', 'Y', 'X', 'C', 'V', 'B', 'N', 'M', ',', '.', ':', '-'],
             ['DELETE', '<=', 'SPACE', '<', '>', 'ENTER']
         ];
 
         this.physicalShiftDown = false;
+        this._capsKeyDown = false;
 
         this.renderProps = {
             colors: {
@@ -66,6 +67,27 @@ class HCWKeyboardField extends HCWBaseField {
         return this;
     }
 
+    get isUpperCase() {
+        if (this.shiftMode === 'lock') return !this.physicalShiftDown;
+        return this.shiftMode === 'once' || this.physicalShiftDown;
+    }
+
+    _keyWeight(key) {
+        return {
+            SPACE: 3, DELETE: 1.5, ENTER: 1.5, SHIFT: 1.5, CAPS: 1.5, '<': 0.7, '>': 0.7
+        }[key] || 1;
+    }
+
+    _syncCapsLock(capsLock) {
+        if (capsLock === true) this.shiftMode = 'lock';
+        else if (capsLock === false && this.shiftMode === 'lock') this.shiftMode = 'off';
+    }
+
+    _insert(char) {
+        this.value = this.value.slice(0, this.cursorPos) + char + this.value.slice(this.cursorPos);
+        this.cursorPos += char.length;
+    }
+
     setValue(val) {
         this.value = String(val);
         this.cursorPos = this.value.length;
@@ -73,7 +95,7 @@ class HCWKeyboardField extends HCWBaseField {
         return this;
     }
 
-    _handleInput(key) {
+    _handleInput(key, physical = null) {
         const KBD_ACTIONS = GLOBAL_TYPES.ACTIONS.KEYBOARD_UPDATES;
         let actionTriggered = KBD_ACTIONS.KEY_PRESSED;
 
@@ -97,8 +119,12 @@ class HCWKeyboardField extends HCWBaseField {
             actionTriggered = KBD_ACTIONS.SPACE_PRESSED;
             this.value = this.value.slice(0, this.cursorPos) + " " + this.value.slice(this.cursorPos);
             this.cursorPos++;
-        } else if (key === 'SHIFT' || key === 'Shift') {
-            this.isUpperCase = !this.isUpperCase;
+        } else if (key === 'SHIFT') {
+            this.shiftMode = this.shiftMode === 'off' ? 'once' : 'off';
+        } else if (key === 'CAPS') {
+            this.shiftMode = this.shiftMode === 'lock' ? 'off' : 'lock';
+        } else if (key === 'Shift' || key === 'CapsLock') {
+            return;
         } else if (key === 'ArrowLeft' || key === '<') {
             actionTriggered = KBD_ACTIONS.ARROW_LEFT_PRESSED;
             this.cursorPos = Math.max(0, this.cursorPos - 1);
@@ -106,15 +132,15 @@ class HCWKeyboardField extends HCWBaseField {
             actionTriggered = KBD_ACTIONS.ARROW_RIGHT_PRESSED;
             this.cursorPos = Math.min(this.value.length, this.cursorPos + 1);
         } else if (key.length === 1) {
+            if (physical && (physical.ctrlKey || physical.metaKey)) return;
             let char = key;
-            const useCaps = this.isUpperCase || this.physicalShiftDown;
-            if (useCaps) {
-                char = char.toUpperCase();
+            if (physical) {
+                if (this.shiftMode === 'once') char = char.toUpperCase();
             } else {
-                char = char.toLowerCase();
+                char = this.isUpperCase ? char.toUpperCase() : char.toLowerCase();
             }
-            this.value = this.value.slice(0, this.cursorPos) + char + this.value.slice(this.cursorPos);
-            this.cursorPos++;
+            this._insert(char);
+            if (this.shiftMode === 'once') this.shiftMode = 'off';
         }
 
         this.emitAction(actionTriggered, {
@@ -159,10 +185,19 @@ class HCWKeyboardField extends HCWBaseField {
             this._pressedKey = null;
             this.updateFrame();
         } else if (interaction.type === 'keydown') {
-            if (interaction.key === 'Shift') this.physicalShiftDown = true;
-            this._handleInput(interaction.key);
+            this.physicalShiftDown = interaction.key === 'Shift' || !!interaction.shiftKey;
+            if (interaction.key === 'CapsLock') {
+                if (!this._capsKeyDown) this.shiftMode = this.shiftMode === 'lock' ? 'off' : 'lock';
+                this._capsKeyDown = true;
+            } else this._syncCapsLock(interaction.capsLock);
+            this._handleInput(interaction.key, interaction);
         } else if (interaction.type === 'keyup') {
+            if (interaction.key === 'CapsLock') {
+                if (interaction.capsLock === false || !this._capsKeyDown) this._syncCapsLock(interaction.capsLock);
+                this._capsKeyDown = false;
+            }
             if (interaction.key === 'Shift') this.physicalShiftDown = false;
+            else if (interaction.shiftKey !== undefined) this.physicalShiftDown = !!interaction.shiftKey;
         }
     }
 
@@ -287,35 +322,13 @@ class HCWKeyboardField extends HCWBaseField {
         this.keys.forEach((rowKeys, rowIndex) => {
             const rowY = gridY + (rowIndex * (rowH + this.gap));
 
-            let totalKeyWeight = 0;
-            if (rowIndex === 4) {
-                rowKeys.forEach(k => {
-                    if (k === 'SPACE') totalKeyWeight += 3;
-                    else if (k === 'DELETE' || k === 'ENTER') totalKeyWeight += 1.5;
-                    else if (k === '<' || k === '>') totalKeyWeight += 0.7;
-                    else totalKeyWeight += 1;
-                });
-            } else if (rowIndex === 3) {
-                rowKeys.forEach(k => {
-                    if (k === 'SHIFT') totalKeyWeight += 1.5;
-                    else totalKeyWeight += 1;
-                });
-            } else {
-                totalKeyWeight = rowKeys.length;
-            }
+            const totalKeyWeight = rowKeys.reduce((sum, k) => sum + this._keyWeight(k), 0);
 
             const unitW = (gridW - ((rowKeys.length - 1) * this.gap)) / totalKeyWeight;
             let currentX = gridX;
 
             rowKeys.forEach((keyRaw) => {
-                let colW = unitW;
-                if (rowIndex === 4) {
-                    if (keyRaw === 'SPACE') colW = unitW * 3;
-                    else if (keyRaw === 'DELETE' || keyRaw === 'ENTER') colW = unitW * 1.5;
-                    else if (keyRaw === '<' || keyRaw === '>') colW = unitW * 0.7;
-                } else if (rowIndex === 3) {
-                    if (keyRaw === 'SHIFT') colW = unitW * 1.5;
-                }
+                const colW = unitW * this._keyWeight(keyRaw);
 
                 let displayLabel = keyRaw;
                 if (!this.isUpperCase && keyRaw.length === 1) {
@@ -332,13 +345,16 @@ class HCWKeyboardField extends HCWBaseField {
                     bg = this.renderProps.colors.deleteKey;
                     borderColor = GS.FIELDS.KEYBOARD.BORDER_DELETE;
                 } else if (keyRaw === 'SHIFT') {
-                    bg = this.isUpperCase ? this.renderProps.colors.shiftKeyActive : this.renderProps.colors.shiftKey;
+                    bg = (this.shiftMode === 'once' || this.physicalShiftDown) ? this.renderProps.colors.shiftKeyActive : this.renderProps.colors.shiftKey;
+                } else if (keyRaw === 'CAPS') {
+                    bg = this.shiftMode === 'lock' ? GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED : this.renderProps.colors.shiftKey;
+                    if (this.shiftMode === 'lock') borderColor = GS.PALETTE.ACCENT_GREEN;
                 }
 
                 if (this._pressedKey === keyRaw) {
                     if (keyRaw === 'ENTER') bg = this.renderProps.colors.specialKeyActive;
                     else if (keyRaw === 'DELETE' || keyRaw === '<=') bg = this.renderProps.colors.deleteKeyActive;
-                    else if (keyRaw === 'SHIFT') bg = GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED;
+                    else if (keyRaw === 'SHIFT' || keyRaw === 'CAPS') bg = GS.FIELDS.KEYBOARD.SHIFT_KEY_LOCKED;
                     else bg = this.renderProps.colors.keyActive;
                 }
 

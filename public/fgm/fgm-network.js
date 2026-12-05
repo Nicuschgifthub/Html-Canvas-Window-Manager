@@ -194,13 +194,13 @@ class FGMNetwork {
                     ip: { label: 'Art-Net target IP (x.x.x.255 = broadcast)', verify: (v) => this._verifyIp(v), to: (v) => String(v).trim() },
                     port: { label: 'UDP port (standard 6454)', verify: FGMModal.verifyInt(1, 65535), to: Number },
                     universeStart: {
-                        label: 'Patch universe 1 = port-address (0 – 32767 or Net:Sub:Uni)',
-                        verify: (v) => HCWNetworkField.parsePortAddress(v) !== null ? { valid: true, infoText: '' } : { valid: false, infoText: '0 – 32767 or 0:0:1' },
+                        label: 'Art-Net universe of patch universe 1: type a universe (e.g. 44) or Net:Sub:Uni (e.g. 0:2:12)',
+                        verify: (v) => HCWNetworkField.verifyPortAddress(v),
                         to: (v) => HCWNetworkField.parsePortAddress(v)
                     }
                 }[data.key];
                 if (!ed) return;
-                const v = await this._input(field, { label: ed.label, initial: a[data.key], verify: ed.verify });
+                const v = await this._input(field, { label: ed.label, initial: data.key === 'universeStart' ? HCWNetworkField.netSubUni(a.universeStart) : a[data.key], verify: ed.verify });
                 if (v !== null) await DMXOutput.updateSettings({ [data.key]: ed.to(v) });
                 return;
             }
@@ -271,8 +271,8 @@ class FGMNetwork {
                     start: sacn
                         ? { label: `sACN universe of patch universe ${r.from}`, verify: FGMModal.verifyInt(1, 63999), to: Number, initial: r.start }
                         : {
-                            label: `Art-Net universe of patch universe ${r.from} (Net:Sub:Uni or port-address)`,
-                            verify: (v) => HCWNetworkField.parsePortAddress(v) !== null ? { valid: true, infoText: '' } : { valid: false, infoText: '0:0:1 or 0 – 32767' },
+                            label: `Art-Net universe of patch universe ${r.from}: type a universe (e.g. 44) or Net:Sub:Uni (e.g. 0:2:12)`,
+                            verify: (v) => HCWNetworkField.verifyPortAddress(v),
                             to: (v) => HCWNetworkField.parsePortAddress(v), initial: HCWNetworkField.netSubUni(r.start)
                         },
                     ip: { label: sacn ? 'Unicast target IP' : 'Target IP (x.x.x.255 = broadcast)', verify: (v) => this._verifyIp(v), to: (v) => String(v).trim(), initial: r.ip }
@@ -313,16 +313,18 @@ class FGMNetwork {
                 const fmt = (n) => (sacn ? String(n) : HCWNetworkField.netSubUni(n));
                 const kind = sacn ? 'number' : 'artnet';
                 const v = await this._input(field, {
-                    label: `${sacn ? 'sACN' : 'Art-Net'} universes for patch ${r.count > 1 ? `${r.from}-${r.from + r.count - 1}` : r.from} — the first one, or a range of ${r.count} (e.g. ${fmt(r.start)}${r.count > 1 ? '-' + fmt(r.start + r.count - 1) : ''})`,
+                    label: sacn
+                        ? `sACN universes for patch ${r.count > 1 ? `${r.from}-${r.from + r.count - 1}` : r.from} — the first one, or a range of ${r.count} (e.g. ${fmt(r.start)}${r.count > 1 ? '-' + fmt(r.start + r.count - 1) : ''})`
+                        : `Art-Net universe for patch ${r.count > 1 ? `${r.from}-${r.from + r.count - 1}` : r.from}: type a universe (e.g. 44) or Net:Sub:Uni (e.g. 0:2:12)${r.count > 1 ? `, the first one or a range of ${r.count}` : ''}`,
                     initial: r.count > 1 ? `${fmt(r.start)}-${fmt(r.start + r.count - 1)}` : fmt(r.start),
                     verify: (val) => {
                         const rg = HCWNetworkField.parseRange(val, kind);
-                        if (!rg) return { valid: false, infoText: sacn ? '5 or 5-9' : '5, 0:0:5 or 0:0:5-0:0:9' };
+                        if (!rg) return { valid: false, infoText: sacn ? '5 or 5-9' : 'universe (e.g. 44), Net:Sub:Uni (e.g. 0:2:12) or a range (44-47)' };
                         const n = rg.to - rg.from + 1;
                         if (n !== 1 && n !== r.count) return { valid: false, infoText: `${n} universes — the route has ${r.count}` };
                         const max = sacn ? 63999 : 32767;
                         if ((sacn && rg.from < 1) || rg.from + r.count - 1 > max) return { valid: false, infoText: `${sacn ? 1 : 0} – ${max}` };
-                        return { valid: true, infoText: '' };
+                        return { valid: true, infoText: sacn ? '' : HCWNetworkField.rangeInfo({ from: rg.from, to: rg.from + r.count - 1 }) };
                     }
                 });
                 if (v === null) return;
@@ -447,9 +449,9 @@ class FGMNetwork {
                 const a = DMXOutput.getSettings();
                 const current = HCWNetworkField.portAddress(port);
                 const v = await this._input(field, {
-                    label: `Universe of port ${data.k + 1}: Net:Sub:Uni or port-address — our patch universe n = ${HCWNetworkField.netSubUni(Number(a.universeStart) || 0)} + n - 1`,
+                    label: `Universe of port ${data.k + 1}: type a universe (e.g. 44) or Net:Sub:Uni (e.g. 0:2:12)`,
                     initial: HCWNetworkField.netSubUni(current),
-                    verify: (val) => HCWNetworkField.parsePortAddress(val) !== null ? { valid: true, infoText: '' } : { valid: false, infoText: '0:0:1 or 0 – 32767' }
+                    verify: (val) => HCWNetworkField.verifyPortAddress(val)
                 });
                 if (v === null) return;
                 const pa = HCWNetworkField.parsePortAddress(v);

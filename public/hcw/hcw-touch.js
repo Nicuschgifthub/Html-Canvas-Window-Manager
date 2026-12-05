@@ -490,7 +490,9 @@ class HCWTouch {
                 keyCode: e.keyCode,
                 shiftKey: e.shiftKey,
                 ctrlKey: e.ctrlKey,
-                altKey: e.altKey
+                altKey: e.altKey,
+                metaKey: e.metaKey,
+                capsLock: e.getModifierState ? e.getModifierState('CapsLock') : undefined
             });
             HCWRender.updateFrame();
 
@@ -508,7 +510,8 @@ class HCWTouch {
                 keyCode: e.keyCode,
                 shiftKey: e.shiftKey,
                 ctrlKey: e.ctrlKey,
-                altKey: e.altKey
+                altKey: e.altKey,
+                capsLock: e.getModifierState ? e.getModifierState('CapsLock') : undefined
             });
             HCWRender.updateFrame();
         }

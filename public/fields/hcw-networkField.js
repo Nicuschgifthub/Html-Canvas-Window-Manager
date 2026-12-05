@@ -30,6 +30,19 @@ class HCWNetworkField extends HCWPanelField {
         return (net << 8) | (sub << 4) | uni;
     }
 
+    static verifyPortAddress(v) {
+        const pa = HCWNetworkField.parsePortAddress(v);
+        if (pa === null) return { valid: false, infoText: 'universe 0 – 32767 (e.g. 44) or Net:Sub:Uni (e.g. 0:2:12)' };
+        return { valid: true, infoText: `= ${HCWNetworkField.netSubUni(pa)}  ·  universe ${pa}` };
+    }
+
+    static rangeInfo(rg) {
+        const N = HCWNetworkField.netSubUni;
+        return rg.from === rg.to
+            ? `= ${N(rg.from)}  ·  universe ${rg.from}`
+            : `= ${N(rg.from)} … ${N(rg.to)}  ·  universes ${rg.from} – ${rg.to}`;
+    }
+
     static parseRange(text, kind = 'number') {
         const one = (t) => kind === 'artnet' ? HCWNetworkField.parsePortAddress(t) : (/^\d+$/.test(t.trim()) ? Number(t.trim()) : null);
         const parts = String(text).trim().split(/\s*(?:-|–|\.\.|to)\s*/i).filter(Boolean);
@@ -234,7 +247,7 @@ class HCWNetworkField extends HCWPanelField {
             by += R + 8;
             by = this._chips(ctx, x + 16, by, w - 32, chips, 'artnet-set', c => ({ changes: { ip: c.value } })) + 10;
             const us = Number(a.universeStart) || 0;
-            this._valueRow(ctx, 'content', x + 16, by, w - 32, 'Patch universe 1 =', `${HCWNetworkField.netSubUni(us)}   (port-address ${us})`, {
+            this._valueRow(ctx, 'content', x + 16, by, w - 32, 'Patch universe 1 =', `${HCWNetworkField.netSubUni(us)}   (universe ${us})`, {
                 hint: `2 → ${HCWNetworkField.netSubUni(us + 1)},  3 → ${HCWNetworkField.netSubUni(us + 2)} …`,
                 intent: 'artnet-edit', data: { key: 'universeStart' }
             });
@@ -331,7 +344,7 @@ class HCWNetworkField extends HCWPanelField {
         this._valueRow(ctx, 'content', x + 16, by, w - 32, 'Number of universes', String(r.count), { intent: 'route-edit', data: { ...ref, key: 'count' }, hint: `patch ${r.from} – ${r.from + r.count - 1}` });
         by += R + 4;
         this._valueRow(ctx, 'content', x + 16, by, w - 32, `${name} universe of patch ${r.from}`,
-            proto === 'sacn' ? `sACN universe ${r.start}` : `${HCWNetworkField.netSubUni(r.start)}   (port-address ${r.start})`,
+            proto === 'sacn' ? `sACN universe ${r.start}` : `${HCWNetworkField.netSubUni(r.start)}   (universe ${r.start})`,
             { intent: 'route-edit', data: { ...ref, key: 'start' } });
         y += h + 12;
 
@@ -473,7 +486,7 @@ class HCWNetworkField extends HCWPanelField {
             this._cell(ctx, col.patch.x, ry + 4, col.patch.w, rowH - 8, r.count > 1 ? `${r.from} – ${last}` : `${r.from}`, HCWNetworkField.plural(r.count, 'universe'), { intent: 'route-range', data: ref, dim: !active });
             this._text(ctx, '→', col.out.x - arrowW / 2, ry + rowH / 2, { font: GS.FONTS.HEADER, color: active ? C.NAV_ACCENT : C.OFF, align: 'center' });
             this._cell(ctx, col.out.x, ry + 4, col.out.w, rowH - 8, r.count > 1 ? `${A(r.start)} … ${A(r.start + r.count - 1)}` : A(r.start),
-                proto === 'sacn' ? 'sACN universe' : `port-address ${r.start}${r.count > 1 ? '–' + (r.start + r.count - 1) : ''}`, { intent: 'route-target', data: ref, dim: !active });
+                proto === 'sacn' ? 'sACN universe' : `universe ${r.start}${r.count > 1 ? ' – ' + (r.start + r.count - 1) : ''}`, { intent: 'route-target', data: ref, dim: !active });
             const dst = destOf(r.mode, r.ip);
             this._cell(ctx, col.dest.x, ry + 4, col.dest.w, rowH - 8, dst.l1, dst.l2, { intent: 'route-dest', data: ref, dim: !active, color: dst.color });
             recCell(col.rec.x, ry, this._ruleReceivers(d, proto, r.id), !active);
@@ -491,7 +504,7 @@ class HCWNetworkField extends HCWPanelField {
         this._switch(ctx, 'content', tx + 6, ry + (rowH - 30) / 2, defOn, { intent: 'default-toggle', data: { proto } });
         this._cell(ctx, col.patch.x, ry + 4, col.patch.w, rowH - 8, routes.length ? 'all others' : 'all', 'default', { mono: false, dim: !active });
         this._text(ctx, '→', col.out.x - arrowW / 2, ry + rowH / 2, { font: GS.FONTS.HEADER, color: active ? C.NAV_ACCENT : C.OFF, align: 'center' });
-        this._cell(ctx, col.out.x, ry + 4, col.out.w, rowH - 8, `from ${A(start)}`, `patch 1 → ${A(start)}, 2 → ${A(start + 1)} …`,
+        this._cell(ctx, col.out.x, ry + 4, col.out.w, rowH - 8, `from ${A(start)}`, proto === 'sacn' ? `patch 1 → ${A(start)}, 2 → ${A(start + 1)} …` : `universe ${start}  ·  patch 1 → ${A(start)}, 2 → ${A(start + 1)} …`,
             { intent: `${proto}-edit`, data: { key: 'universeStart' }, dim: !active });
         const dst = destOf(settings.mode, settings.ip);
         this._cell(ctx, col.dest.x, ry + 4, col.dest.w, rowH - 8, dst.l1, dst.l2, { intent: 'route-dest', data: { proto, id: null }, dim: !active, color: dst.color });
@@ -723,7 +736,7 @@ class HCWNetworkField extends HCWPanelField {
         this._text(ctx, HCWNetworkField.netSubUni(pa), x + 30, by + 24, { font: GS.FONTS.MONO_DISPLAY });
         ctx.font = GS.FONTS.MONO_DISPLAY;
         const uw = ctx.measureText(HCWNetworkField.netSubUni(pa)).width;
-        this._text(ctx, `${sacn ? 'sACN universe' : 'port-address'} ${pa}`, x + 40 + uw, by + 24, { font: GS.FONTS.SMALL, color: C.HINT, maxW: w - uw - 90 });
+        this._text(ctx, `${sacn ? 'sACN universe' : 'universe'} ${pa}`, x + 40 + uw, by + 24, { font: GS.FONTS.SMALL, color: C.HINT, maxW: w - uw - 90 });
         const rc = r.state === 'good' ? C.GOOD : r.state === 'none' ? C.ERROR : C.HINT;
         this._text(ctx, (r.state === 'good' ? '● ' : '') + r.text, x + 30, by + 46, { font: GS.FONTS.SMALL_BOLD, color: rc, maxW: w - 80 });
         this._text(ctx, '✎', x + w - 30, by + 30, { font: GS.FONTS.HEADER, color: C.HINT, align: 'right' });

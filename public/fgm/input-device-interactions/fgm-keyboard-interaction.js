@@ -126,7 +126,7 @@ class FGMKeyboardInteraction {
                 this.keyboardField.setTextColor(valid ? GLOBAL_STYLES.INFO.GOOD : GLOBAL_STYLES.INFO.ERROR);
 
                 const baseLabel = settings.label;
-                const displayLabel = valid ? baseLabel : `${baseLabel} || ${infoText}`;
+                const displayLabel = infoText ? `${baseLabel} || ${infoText}` : baseLabel;
                 this.keyboardField.setLabel(displayLabel);
 
                 HCWRender.updateFrame();
@@ -134,7 +134,7 @@ class FGMKeyboardInteraction {
             }
 
             if (isKeyboardUpdate && GlobalActionType !== GLOBAL_TYPES.ACTIONS.KEYBOARD_UPDATES.ENTER_PRESSED) {
-                const isValid = settings.verify(resolvedAction.value);
+                const { valid: isValid } = settings.verify(resolvedAction.value);
                 this.keyboardField.setTextColor(isValid ? GLOBAL_STYLES.INFO.GOOD : GLOBAL_STYLES.INFO.ERROR);
                 continue;
             }
