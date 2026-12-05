@@ -68,10 +68,25 @@ class FGMPools {
             else if (request.action === 'pageLabel') await this._pageLabel(request);
             else if (request.action === 'make') await this._make(request);
             else if (request.action === 'storeCue') await FGMSequences.askStoreMode(request);
+            else if (request.action === 'storePreset') await this._askStoreMode(request);
+            else if (request.action === 'inside') await FGMPresetEditor.open(request);
             else if (request.action === 'openSequence') await FGMSequences.openModal({ slot: request.slot });
         } catch (e) {
             console.error('Pool dialog:', e);
         }
+    }
+
+    static async _askStoreMode({ pool, slot, name, short, isGroup }) {
+        const mode = await FGMModal.choose({
+            title: `${short || 'Slot'} ${slot} "${name}" is already used`,
+            options: [
+                { label: isGroup ? 'Merge — add the selected fixtures' : 'Merge — add / replace the programmed values', value: 'merge', color: GS.MENU_BUTTONS.CREATE },
+                { label: isGroup ? 'Overwrite — only the selection' : 'Overwrite — only the programmer', value: 'overwrite', color: GS.MENU_BUTTONS.DANGER },
+                { label: 'Cancel', value: null, color: GS.MENU_BUTTONS.NONE }
+            ]
+        });
+        FGMShowHandler.setPageCursor();
+        if (mode) await Pools.store(pool, slot, mode);
     }
 
     static async _label({ pool, slot, name, short }) {
@@ -170,6 +185,7 @@ class FGMPools {
                 : 'MOVE → tap the slot to move (background = cancel)';
         }
         if (Pools.armed.action === 'label') return 'LABEL → tap a pool slot or a page (background = cancel)';
+        if (Pools.armed.action === 'inside') return 'INSIDE → tap a preset to see and edit what it holds (background = cancel)';
         return `${Pools.armed.action.toUpperCase()} → tap a pool slot (background = cancel)`;
     }
 }

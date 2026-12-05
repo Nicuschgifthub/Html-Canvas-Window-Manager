@@ -15,7 +15,10 @@ const REMOTE_API = {
     Effects: ['create', 'update', 'setFixtures', 'remove', 'toggle', 'releaseAll', 'stopAll', 'applyToSelection'],
     FixtureGrid: ['move', 'moveGroup', 'arrange'],
     Mapping: ['set', 'moveLocation', 'remove'],
-    Pools: ['setLabel', 'arm', 'disarm', 'slotPressed'],
+    Pools: [
+        'setLabel', 'arm', 'disarm', 'slotPressed', 'store',
+        'setPresetValue', 'removePresetValue', 'presetToGlobal', 'presetToSelective', 'addPresetFixtures'
+    ],
     Sequences: ['create', 'remove', 'update', 'storeCue', 'updateCue', 'removeCue', 'removeLink', 'removeValues'],
     ArtNetNodes: ['list', 'poll', 'setNames', 'setPortAddress', 'command', 'locate', 'ipQuery', 'ipProgram'],
     Show: ['setLayout', 'setArtnet', 'setSacn', 'setSettings', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'remove', 'upload', 'export']

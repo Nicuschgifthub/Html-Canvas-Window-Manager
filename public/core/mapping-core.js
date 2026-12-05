@@ -33,6 +33,7 @@ class MappingCore {
             { key: 'delete', label: 'Delete', color: '#3d2a2a' },
             { key: 'label', label: 'Label', color: '#2a2a3d' },
             { key: 'move', label: 'Move', color: '#2a3d3a' },
+            { key: 'inside', label: 'Inside', color: '#1f3a55' },
             { key: 'selectAll', label: 'Select All' },
             { key: 'clearSelection', label: 'Clear Selection' },
             { key: 'clear', label: 'Clear Programmer' },
@@ -185,6 +186,7 @@ class MappingCore {
             case 'delete':
             case 'label':
             case 'move':
+            case 'inside':
                 Pools.arm(key);
                 break;
             default:

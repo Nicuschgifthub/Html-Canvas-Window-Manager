@@ -81,6 +81,16 @@ class PlaybackEngine {
         this._notify();
     }
 
+    presetsChanged() {
+        let changed = false;
+        this.players.forEach((p, slot) => {
+            if (p.releasing) return;
+            p.to = Sequences.trackedState(slot, p.index);
+            changed = true;
+        });
+        if (changed) this._notify();
+    }
+
     cueChanged(slot) {
         slot = Number(slot);
         const p = this.players.get(slot);

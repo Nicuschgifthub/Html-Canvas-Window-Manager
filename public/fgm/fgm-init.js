@@ -25,6 +25,7 @@ class FGMLoadFiles {
             '/fgm/fgm-fixture-sheet.js',
             '/fgm/fgm-effect-engine.js',
             '/fgm/fgm-sequences.js',
+            '/fgm/fgm-preset-editor.js',
             '/fgm/fgm-fixture-viewer.js',
             '/fgm/fgm-network.js',
             '/fgm/fgm-show-loader.js',

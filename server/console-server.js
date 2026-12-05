@@ -61,7 +61,10 @@ class ConsoleServer {
         Effects.on(() => { this.engine.setEffects(Effects.list()); this._changed(); });
         FixtureGrid.on(() => this._changed());
         Mapping.on(() => this._changed());
-        Pools.on(() => this._changed());
+        Pools.on((event) => {
+            if (event === 'presetEdited') { this.engine.playback.presetsChanged(); this.engine.invalidate(); }
+            this._changed();
+        });
         Sequences.on(() => { this.engine.invalidate(); this._changed(); });
         this.engine.playback.onChange = () => { this.engine.invalidate(); this._changed(); };
         setInterval(() => { if (this.engine.playback.hasRunning()) this._changed(); }, PLAYBACK_UPDATE_MS);

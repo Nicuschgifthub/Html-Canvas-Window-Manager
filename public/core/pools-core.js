@@ -130,6 +130,7 @@ class PoolsCore {
             else if (armed.action === 'store') this.store(poolType, slot);
             else if (armed.action === 'delete') this.remove(poolType, slot);
             else if (armed.action === 'label') this.label(poolType, slot);
+            else if (armed.action === 'inside') this.inside(poolType, slot);
             this._changed();
             return;
         }
@@ -172,41 +173,192 @@ class PoolsCore {
         });
     }
 
-    store(poolType, slot) {
+    store(poolType, slot, mode = 'ask') {
+        slot = Number(slot);
         const def = this.getType(poolType);
         if (!def) return false;
         if (def.isEffect) return this._fail('Effects are created with MAKE + tap');
-        if (def.isSequence) return Sequences.storeCue(slot, null, 'ask') !== false;
+        if (def.isSequence) return Sequences.storeCue(slot, null, mode) !== false;
         const pool = this._pools()[poolType];
         const existing = pool[String(slot)];
+        const merge = !!existing && mode === 'merge';
 
         if (def.isGroup) {
             if (!Programmer.selection.length) return this._fail('Store group: nothing selected');
-            pool[String(slot)] = {
-                name: existing?.name || this._groupName(Programmer.selection),
-                fids: [...Programmer.selection]
-            };
+            if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing);
+            const fids = merge
+                ? [...existing.fids, ...Programmer.selection.filter(f => !existing.fids.includes(f))]
+                : [...Programmer.selection];
+            pool[String(slot)] = { name: existing?.name || this._groupName(fids), fids };
             this.lastRecalled[poolType] = slot;
             return true;
         }
 
         const values = this.entriesFor(poolType);
         if (!values.length) return this._fail(`Store ${def.label}: no ${def.label.toLowerCase()} values in the programmer`);
+        if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing);
 
-        const types = {};
-        values.forEach(v => {
+        const fresh = values.map(v => ({ fid: v.fid, channelKey: v.channelKey, attribute: v.attribute, fnIndex: v.fnIndex, raw: v.raw }));
+        const types = merge ? { ...(existing.types || {}) } : {};
+        fresh.forEach(v => {
             const f = PatchManager.getFixture(v.fid);
-            const k = `${f.typeKey}|${f.modeName}`;
+            const k = PoolsCore.typeId(f);
             if (types[k] === undefined) types[k] = v.fid;
         });
 
-        pool[String(slot)] = {
-            name: existing?.name || this._autoName(def, values, slot),
-            values: values.map(v => ({ fid: v.fid, channelKey: v.channelKey, attribute: v.attribute, fnIndex: v.fnIndex, raw: v.raw })),
-            types
-        };
+        let stored = fresh;
+        if (merge) {
+            const map = new Map((existing.values || []).map(v => [`${v.fid}\t${v.channelKey}`, v]));
+            fresh.forEach(v => map.set(`${v.fid}\t${v.channelKey}`, v));
+            stored = [...map.values()];
+        }
+
+        const item = { name: existing?.name || this._autoName(def, values, slot), values: stored, types };
+        if (merge && existing.global) item.global = existing.global;
+        pool[String(slot)] = item;
         this.lastRecalled[poolType] = slot;
+        this._presetEdited(poolType, slot);
+        return merge ? 'merge' : 'overwrite';
+    }
+
+    _askStoreMode(def, poolType, slot, existing) {
+        this._ask({ action: 'storePreset', pool: poolType, slot, name: existing.name, short: def.short, isGroup: !!def.isGroup });
+        return 'ask';
+    }
+
+    inside(poolType, slot) {
+        slot = Number(slot);
+        const def = this.getType(poolType);
+        if (!def) return false;
+        if (def.isSequence) {
+            if (!Sequences.get(slot)) return this._fail(`Sequence ${slot} is empty`);
+            this._ask({ action: 'openSequence', slot });
+            return true;
+        }
+        if (def.isEffect) {
+            const lead = Effects.preset(slot);
+            if (!lead) return this._fail(`Effect ${slot} is empty`);
+            this._ask({ action: 'make', slot, effectId: lead.id });
+            return true;
+        }
+        const item = this.getSlot(poolType, slot);
+        if (!item) return this._fail(`${def.short} ${slot} is empty`);
+        if (def.isGroup) return this._fail(`${item.name}: groups hold fixtures only — tap it to select them`);
+        this._ask({ action: 'inside', pool: poolType, slot });
         return true;
+    }
+
+    static typeId(fixture) {
+        return fixture ? `${fixture.typeKey}|${fixture.modeName}` : null;
+    }
+
+    fixtureOfType(typeId) {
+        return PatchManager.getAllFixtures().find(f => PoolsCore.typeId(f) === typeId) || null;
+    }
+
+    _editable(poolType, slot) {
+        const def = this.getType(poolType);
+        const item = this.getPool(poolType)[String(Number(slot))];
+        if (!def || def.isGroup || def.isEffect || def.isSequence || !item || !item.values) throw new Error('Not an attribute preset');
+        return item;
+    }
+
+    _entryFor(fixture, channelKey, raw) {
+        const channel = fixture && fixture.getChannel(channelKey);
+        if (!channel) throw new Error(`Channel ${channelKey} does not exist`);
+        const max = GDTFParser.maxValue(channel.bytes);
+        const value = Math.max(0, Math.min(max, Math.round(Number(raw) || 0)));
+        const { fn } = fixture.decodeValue(channel, value);
+        const fnIndex = fn ? channel.functions.indexOf(fn) : 0;
+        return { channelKey, attribute: fn ? fn.attribute : channel.functions[0]?.attribute, fnIndex, raw: value };
+    }
+
+    setPresetValue(poolType, slot, target, channelKey, raw) {
+        const item = this._editable(poolType, slot);
+        if (target && target.type) {
+            const fixture = this.fixtureOfType(target.type);
+            const entry = this._entryFor(fixture, channelKey, raw);
+            item.global = item.global || {};
+            const list = item.global[target.type] = (item.global[target.type] || []).filter(v => v.channelKey !== channelKey);
+            list.push(entry);
+        } else {
+            const fid = Number(target && target.fid);
+            const entry = { fid, ...this._entryFor(PatchManager.getFixture(fid), channelKey, raw) };
+            item.values = item.values.filter(v => !(v.fid === fid && v.channelKey === channelKey));
+            item.values.push(entry);
+        }
+        this._presetEdited(poolType, slot);
+        return true;
+    }
+
+    removePresetValue(poolType, slot, target, channelKey = null) {
+        const item = this._editable(poolType, slot);
+        const hit = (v) => channelKey === null || v.channelKey === channelKey;
+        if (target && target.type) {
+            if (!item.global || !item.global[target.type]) return false;
+            item.global[target.type] = item.global[target.type].filter(v => !hit(v));
+            if (!item.global[target.type].length) delete item.global[target.type];
+            if (!Object.keys(item.global).length) delete item.global;
+        } else {
+            const fid = Number(target && target.fid);
+            item.values = item.values.filter(v => !(v.fid === fid && hit(v)));
+            if (item.types && !item.values.some(v => v.fid === fid)) {
+                Object.keys(item.types).forEach(k => { if (item.types[k] === fid) delete item.types[k]; });
+            }
+        }
+        this._presetEdited(poolType, slot);
+        return true;
+    }
+
+    presetToGlobal(poolType, slot, fid) {
+        const item = this._editable(poolType, slot);
+        fid = Number(fid);
+        const typeId = PoolsCore.typeId(PatchManager.getFixture(fid));
+        const own = item.values.filter(v => v.fid === fid);
+        if (!typeId || !own.length) throw new Error(`Fixture ${fid} has no values in this preset`);
+        item.global = item.global || {};
+        const keep = (item.global[typeId] || []).filter(g => !own.some(v => v.channelKey === g.channelKey));
+        item.global[typeId] = [...keep, ...own.map(({ fid: _f, ...v }) => v)];
+        item.values = item.values.filter(v => v.fid !== fid);
+        if (item.types) delete item.types[typeId];
+        this._presetEdited(poolType, slot);
+        return true;
+    }
+
+    presetToSelective(poolType, slot, typeId, fids = null) {
+        const item = this._editable(poolType, slot);
+        const global = item.global && item.global[typeId];
+        if (!global) throw new Error('No global values for this fixture type');
+        const targets = (fids && fids.length ? fids.map(Number) : PatchManager.getAllFixtures().map(f => f.fid))
+            .filter(fid => PoolsCore.typeId(PatchManager.getFixture(fid)) === typeId);
+        if (!targets.length) throw new Error('No patched fixture of this type to take the values');
+        targets.forEach(fid => global.forEach(g => {
+            if (!item.values.some(v => v.fid === fid && v.channelKey === g.channelKey)) item.values.push({ fid, ...g });
+        }));
+        if (!fids || !fids.length) {
+            delete item.global[typeId];
+            if (!Object.keys(item.global).length) delete item.global;
+        }
+        this._presetEdited(poolType, slot);
+        return targets.length;
+    }
+
+    addPresetFixtures(poolType, slot, fids) {
+        const item = this._editable(poolType, slot);
+        let added = 0;
+        (fids || []).map(Number).forEach(fid => {
+            if (item.values.some(v => v.fid === fid)) return;
+            const resolved = this.resolveValues(item, [fid]);
+            resolved.forEach(v => item.values.push({ fid, channelKey: v.channelKey, attribute: v.attribute, fnIndex: v.fnIndex, raw: v.raw }));
+            if (resolved.length) added++;
+        });
+        if (added) this._presetEdited(poolType, slot);
+        return added;
+    }
+
+    _presetEdited(poolType, slot) {
+        this._emit('presetEdited', { pool: poolType, slot: Number(slot) });
+        this._changed();
     }
 
     remove(poolType, slot) {
@@ -308,13 +460,18 @@ class PoolsCore {
 
         const out = [];
         fids.forEach(fid => {
-            let own = byFid.get(fid);
-            if (!own) {
-                const f = PatchManager.getFixture(fid);
-                const ref = f && item.types ? item.types[`${f.typeKey}|${f.modeName}`] : undefined;
-                own = ref !== undefined ? byFid.get(ref) : null;
+            const f = PatchManager.getFixture(fid);
+            const typeId = PoolsCore.typeId(f);
+            const own = byFid.get(fid) || [];
+            const global = (item.global && typeId && item.global[typeId]) || [];
+            let base = global;
+            if (!global.length && !own.length) {
+                const ref = item.types && typeId ? item.types[typeId] : undefined;
+                base = ref !== undefined ? (byFid.get(ref) || []) : [];
             }
-            if (own) own.forEach(v => out.push({ ...v, fid }));
+            const merged = new Map(base.map(v => [v.channelKey, v]));
+            own.forEach(v => merged.set(v.channelKey, v));
+            merged.forEach(v => out.push({ ...v, fid }));
         });
         return out;
     }

@@ -216,6 +216,9 @@ class GLOBAL_TYPES {
             get SEQUENCE_EDITOR() {
                 return 'CONTEXT_FIELD_SEQUENCE_EDITOR';
             },
+            get PRESET_EDITOR() {
+                return 'CONTEXT_FIELD_PRESET_EDITOR';
+            },
             get CUSTOM_WHEEL_ENCODER() {
                 return 'CONTEXT_FIELD_CUSTOM_WHEEL_ENCODER';
             },

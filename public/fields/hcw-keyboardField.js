@@ -401,6 +401,12 @@ class HCWKeyboardField extends HCWBaseField {
         });
 
         if (enterRects.length) this._drawEnter(ctx, enterRects);
+        if (enterRects.length === 2) {
+            const [top, bottom] = enterRects;
+            const gapTop = top.y + top.h;
+            bottom.h += bottom.y - gapTop;
+            bottom.y = gapTop;
+        }
     }
 
     _keyColors(key) {
