@@ -1,13 +1,8 @@
-/**
- * Dashboard — a live status screen in the terminal that runs the server.
- *
- * Redraws once a second: server / show / output, one row per connected remote
- * (traffic in and out, messages per second, connected for …), and the last log
- * lines. console.log / warn / error are captured into that log section so they
- * do not scroll the table away.
- *
- * Only when stdout is a terminal. Turn off with DASHBOARD=0 (plain log output).
+/*
+ * Dashboard: live status screen in the terminal (server, show, output,
+ * connected remotes, log).
  */
+
 const LOG_LINES = 10;
 
 class Dashboard {
@@ -16,7 +11,7 @@ class Dashboard {
         this.port = null;
         this.startedAt = Date.now();
         this.log = [];
-        this._prev = new Map();     // ws → last counters (for per second rates)
+        this._prev = new Map();
         this._prevArtnet = 0;
         this._prevFrames = 0;
         this._prevRenders = 0;
@@ -32,7 +27,7 @@ class Dashboard {
         this.cs = consoleServer;
         this.port = port;
         if (!this._original) this.captureConsole();
-        process.stdout.write('\x1b[?1049h\x1b[?25l'); // own screen, no cursor
+        process.stdout.write('\x1b[?1049h\x1b[?25l');
         const restore = () => {
             clearInterval(this._timer);
             process.stdout.write('\x1b[?25h\x1b[?1049l');
@@ -45,8 +40,6 @@ class Dashboard {
         this._timer = setInterval(() => this.render(), 1000);
         this.render();
     }
-
-    // ── log capture ──────────────────────────────────────────────────────
 
     captureConsole() {
         this._original = { log: console.log, warn: console.warn, error: console.error };
@@ -61,14 +54,11 @@ class Dashboard {
         console.error = push('error');
     }
 
-    // ── formatting ───────────────────────────────────────────────────────
-
     static clock(d) {
         const p = (n) => String(n).padStart(2, '0');
         return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     }
 
-    /** DD:MM:YYYY HH:MM (24 h) */
     static dateTime(ms) {
         if (!ms) return '—';
         const d = new Date(ms);
@@ -104,7 +94,6 @@ class Dashboard {
         return String(a || '?').replace(/^::ffff:/, '').replace(/^::1$/, 'localhost');
     }
 
-    /** Box table: columns [{ title, align }], rows [[cell]] — cut to `width`. */
     static table(columns, rows, width) {
         const w = columns.map((c, i) => Math.max(c.title.length, ...rows.map(r => String(r[i]).length)));
         const cell = (text, i) => {
@@ -122,7 +111,6 @@ class Dashboard {
         return out.map(l => Dashboard.cut(l, width));
     }
 
-    /** Cut a line to the terminal width (ANSI codes do not count). */
     static cut(line, width) {
         let visible = 0;
         let out = '';
@@ -140,8 +128,6 @@ class Dashboard {
         return out + '\x1b[0m';
     }
 
-    // ── screen ───────────────────────────────────────────────────────────
-
     render() {
         const cs = this.cs;
         const eng = cs.engine;
@@ -151,12 +137,10 @@ class Dashboard {
         const height = process.stdout.rows || 40;
         const lines = [];
 
-        // header
         const info = cs.store.info();
         lines.push(`\x1b[1;32m VT DMX Console\x1b[0m   http://localhost:${this.port}/   up ${Dashboard.duration(now - this.startedAt)}   ${Dashboard.clock(new Date())}`);
         lines.push('');
 
-        // server / output
         const art = eng.artnet.stats;
         const s = eng.settings;
         const artRate = (art.packets - this._prevArtnet) / dt;
@@ -183,7 +167,6 @@ class Dashboard {
         ));
         lines.push('');
 
-        // remotes
         const rows = [];
         const totals = { inMsgs: 0, outMsgs: 0, inBytes: 0, outBytes: 0 };
         const alive = new Set();
@@ -229,7 +212,6 @@ class Dashboard {
         }
         lines.push('');
 
-        // log
         const room = Math.max(3, Math.min(LOG_LINES, height - lines.length - 2));
         lines.push('\x1b[1m Log\x1b[0m');
         const color = { log: '', warn: '\x1b[33m', error: '\x1b[31m' };

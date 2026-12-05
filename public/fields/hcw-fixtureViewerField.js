@@ -1,25 +1,15 @@
-/**
- * HCWFixtureViewerField — a 2D picture of what each fixture does right now.
- *
- * One card per fixture (the selection, or all fixtures):
- *
- *   ┌ 101 SpotOne ───────────────── ● ┐
- *   │        ╭────────╮      ╭──╮      │   beam: colour × dimmer, gobo image (turning),
- *   │       │  ✱ gobo  │     │ ↗│ P/T │   zoom = size, focus / frost = soft edge,
- *   │        ╰────────╯      ╰──╯      │   prism = copies, strobe = flashing, closed = dark
- *   │ Dim 80% · Pan 45° · Tilt -30° …  │   value chips by feature group (yellow = programmer)
- *   └──────────────────────────────────┘
- *
- * The state comes from FGMFixtureViewer (live DMX from the console server).
- * Tap a card to select / deselect the fixture. `viewerOptions` is saved with the window.
+/*
+ * HCWFixtureViewerField: 2D picture of what each fixture does right now, one
+ * card per fixture (selection or all), fed by FGMFixtureViewer.
  */
+
 class HCWFixtureViewerField extends HCWBaseField {
     constructor(label = 'Fixture Viewer') {
         super(label);
         this.className = 'HCWFixtureViewerField';
         this._insertClassKeyword();
 
-        this.viewerOptions = { show: 'selection' };   // 'selection' (all when nothing is selected) | 'all'
+        this.viewerOptions = { show: 'selection' };
         this.scrollY = 0;
         this.titleHeight = 28;
         this.cardWidth = 230;
@@ -54,8 +44,6 @@ class HCWFixtureViewerField extends HCWBaseField {
     _report(intent, data = {}) {
         if (typeof FGMFixtureViewer !== 'undefined') FGMFixtureViewer.handle(this, intent, data);
     }
-
-    // ── interaction ──────────────────────────────────────────────────────
 
     _hit(list, x, y) {
         return list.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) || null;
@@ -93,8 +81,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         return Math.min(0, Math.max(Math.min(0, view - this.renderProps.contentHeight), v));
     }
 
-    // ── drawing ──────────────────────────────────────────────────────────
-
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 4) return '';
@@ -121,7 +107,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.fillStyle = S.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
-        // title bar
         const fixtures = ctl ? ctl.fixturesFor(this) : [];
         ctx.fillStyle = S.TITLE_BG;
         ctx.fillRect(x, y, sx, this.titleHeight);
@@ -142,7 +127,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         const live = typeof DMXOutput !== 'undefined' && DMXOutput.connected && DMXOutput.universes.size > 0;
         ctx.fillText(this._fit(ctx, `${this.getLabel()} · ${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}${live ? ' · live' : ''}`, sx - 124), x + 8, y + this.titleHeight / 2);
 
-        // cards
         const top = y + this.titleHeight;
         const viewH = sy - this.titleHeight;
         const cols = Math.max(1, Math.floor((sx - this.gap) / (this.cardWidth + this.gap)));
@@ -186,7 +170,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.lineWidth = s.selected ? 2 : 1;
         ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 
-        // header
         const hh = 22;
         ctx.fillStyle = S.CARD_HEADER;
         ctx.fillRect(x + 1, y + 1, w - 2, hh);
@@ -198,7 +181,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.font = GS.FONTS.SMALL;
         ctx.fillStyle = S.NAME;
         ctx.fillText(this._fit(ctx, s.fixture.name, w - fidW - 60), x + 14 + fidW, y + hh / 2 + 1);
-        // shutter badge
         const badge = s.shutter === 'strobe' ? `⚡ ${Math.round(s.strobeHz * 10) / 10} Hz` : s.shutter === 'closed' ? 'closed' : '';
         if (badge) {
             ctx.textAlign = 'right';
@@ -206,7 +188,6 @@ class HCWFixtureViewerField extends HCWBaseField {
             ctx.fillText(badge, x + w - 8, y + hh / 2 + 1);
         }
 
-        // beam + position dial
         const stageY = y + hh + 6;
         const stageH = Math.min(130, h - hh - 70);
         const dialR = Math.min(28, stageH * 0.25);
@@ -216,13 +197,11 @@ class HCWFixtureViewerField extends HCWBaseField {
         this._drawBeam(ctx, s, beamCx, beamCy, maxR, now);
         this._drawDial(ctx, s, x + w - dialR - 10, stageY + dialR + 4, dialR);
 
-        // value chips
         this._drawChips(ctx, s.chips, x + 6, stageY + stageH + 8, w - 12, y + h - 6);
     }
 
     _drawBeam(ctx, s, cx, cy, maxR, now) {
         const S = GS.FIELDS.FIXTURE_VIEWER;
-        // stage
         ctx.fillStyle = S.STAGE_BG;
         ctx.beginPath();
         ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
@@ -231,7 +210,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        // shutter: closed → dark, strobe → on / off at its rate
         let on = s.shutter !== 'closed';
         if (s.shutter === 'strobe') {
             this._animating = true;
@@ -259,7 +237,6 @@ class HCWFixtureViewerField extends HCWBaseField {
             ctx.beginPath();
             ctx.arc(px, py, radius, 0, Math.PI * 2);
             ctx.fill();
-            // gobos on top, clipped to the beam
             s.gobos.forEach(gobo => this._drawGobo(ctx, gobo, px, py, radius, now));
             ctx.restore();
         };
@@ -275,7 +252,6 @@ class HCWFixtureViewerField extends HCWBaseField {
             drawSpot(cx, cy, r);
         }
 
-        // gobo / prism names under the beam
         const names = [...s.gobos.map(g => g.name), s.prism ? s.prism.name : null].filter(Boolean);
         if (names.length) {
             ctx.font = GS.FONTS.TINY_BOLD;
@@ -300,11 +276,9 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.rotate(angle);
         const img = gobo.image ? FGMFixtureViewer.image(gobo.image) : null;
         if (img) {
-            // GDTF gobo images: light = open, dark = blocked → multiply darkens the beam
             ctx.globalCompositeOperation = 'multiply';
             ctx.drawImage(img, -r, -r, r * 2, r * 2);
         } else {
-            // no image: a generic pattern so a gobo is visibly in
             ctx.fillStyle = S.GOBO_DARK;
             for (let i = 0; i < 6; i++) {
                 ctx.rotate(Math.PI / 3);
@@ -319,7 +293,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.restore();
     }
 
-    /** Pan = direction of the needle, tilt = how far out it points. */
     _drawDial(ctx, s, cx, cy, r) {
         const S = GS.FIELDS.FIXTURE_VIEWER;
         ctx.fillStyle = S.DIAL_BG;
@@ -359,7 +332,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.fillText(`${Math.round(s.pan ?? 0)}° / ${Math.round(s.tilt ?? 0)}°`, cx, cy + r + 9);
     }
 
-    /** "Label value" chips, wrapped into rows until the card ends. */
     _drawChips(ctx, chips, x, y, w, bottom) {
         const S = GS.FIELDS.FIXTURE_VIEWER;
         const rowH = 18;

@@ -1,19 +1,8 @@
-/**
- * HCWFixtureSheetField — a scrollable grid with frozen leading columns.
- *
- * It only draws what it is given (FGMFixtureSheet fills it):
- *
- *   field.setSheet({
- *       subtitle: '2 selected',
- *       fixed: 2,                                   // frozen columns on the left
- *       columns: [{ label, width, group, groupColor }],
- *       rows: [{ id, selected, cells: [{ text, sub, color, bg }] }]   // sub = small second line
- *   });
- *
- * Tapping a row emits FIXTURE_SHEET_UPDATES.ROW_PRESS { rowId }.
- * Dragging scrolls in both directions, the wheel scrolls vertically.
- * `sheetOptions` is persisted with the window (which groups to show, value display).
+/*
+ * HCWFixtureSheetField: scrollable grid with frozen leading columns. Only draws
+ * the rows / columns it is given (filled by FGMFixtureSheet).
  */
+
 class HCWFixtureSheetField extends HCWBaseField {
     constructor(label = 'Fixture Sheet') {
         super(label);
@@ -76,8 +65,6 @@ class HCWFixtureSheetField extends HCWBaseField {
         return this;
     }
 
-    // ── geometry ─────────────────────────────────────────────────────────
-
     _bodyTop(y) {
         return y + this.titleHeight + this.groupStripHeight + this.headerHeight;
     }
@@ -100,8 +87,6 @@ class HCWFixtureSheetField extends HCWBaseField {
         this.scrollX = Math.min(0, Math.max(-maxX, this.scrollX));
         this.scrollY = Math.min(0, Math.max(-maxY, this.scrollY));
     }
-
-    // ── interaction ──────────────────────────────────────────────────────
 
     _interaction(interaction) {
         const { type, mouseX, mouseY } = interaction;
@@ -137,8 +122,6 @@ class HCWFixtureSheetField extends HCWBaseField {
         }
     }
 
-    // ── rendering ────────────────────────────────────────────────────────
-
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 4) return '';
@@ -165,7 +148,6 @@ class HCWFixtureSheetField extends HCWBaseField {
         ctx.fillStyle = c.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // title
         ctx.fillStyle = c.title;
         ctx.fillRect(x, y, sx, this.titleHeight);
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
@@ -187,7 +169,6 @@ class HCWFixtureSheetField extends HCWBaseField {
         const headY = y + this.titleHeight;
         const bodyTop = this._bodyTop(y);
 
-        // column x positions (scrolled part offset by scrollX)
         const colX = [];
         let acc = 0;
         sheet.columns.forEach((col, i) => {
@@ -206,7 +187,6 @@ class HCWFixtureSheetField extends HCWBaseField {
                 const cx = colX[i];
                 if (cx > x + sx || cx + col.width < clipX) continue;
 
-                // feature group strip + header
                 ctx.fillStyle = col.groupColor || c.header;
                 ctx.fillRect(cx, headY, col.width, this.groupStripHeight);
                 ctx.fillStyle = c.header;
@@ -228,7 +208,6 @@ class HCWFixtureSheetField extends HCWBaseField {
             ctx.restore();
         };
 
-        // row backgrounds (full width)
         ctx.save();
         ctx.beginPath();
         ctx.rect(x, bodyTop, sx, sy - (bodyTop - y));
@@ -273,11 +252,9 @@ class HCWFixtureSheetField extends HCWBaseField {
             ctx.restore();
         };
 
-        // scrolled columns first, frozen columns on top
         drawColumns(sheet.fixed, sheet.columns.length, x + fixedW, sx - fixedW, cellPainter);
         drawColumns(0, sheet.fixed, x, fixedW, cellPainter);
 
-        // selected bar + horizontal grid lines
         ctx.save();
         ctx.beginPath();
         ctx.rect(x, bodyTop, sx, sy - (bodyTop - y));
@@ -297,7 +274,6 @@ class HCWFixtureSheetField extends HCWBaseField {
         });
         ctx.restore();
 
-        // frozen edge
         if (fixedW > 0) {
             ctx.fillStyle = GS.FIELDS.FIXTURE_SHEET.FROZEN_EDGE;
             ctx.fillRect(x + fixedW - 1, headY, 2, sy - this.titleHeight);

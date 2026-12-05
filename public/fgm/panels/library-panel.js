@@ -1,13 +1,9 @@
-/**
- * Fixture type inspector — browse what the GDTF deconstructor made of a file:
- *
- *   types → modes → channels → channel functions + channel sets
- *
- * Tapping the background goes back one level. Useful to check whether a
- * fixture file is supported correctly before patching it.
+/*
+ * FGMLibraryPanel: fixture type inspector. Browse what the GDTF parser made of
+ * a file: types, modes, channels, channel functions and channel sets.
  */
-class FGMLibraryPanel {
 
+class FGMLibraryPanel {
     static async open() {
         while (true) {
             const types = PatchManager.getTypes();
@@ -53,7 +49,6 @@ class FGMLibraryPanel {
         }
     }
 
-    /** Modes of one type. Returns when the user goes back. */
     static async openType(typeKey) {
         const type = PatchManager.getType(typeKey);
         if (!type) return;
@@ -105,7 +100,6 @@ class FGMLibraryPanel {
     }
 
     static async openChannel(type, mode, ch) {
-        // one row per function, followed by its named sets
         const rows = [];
         ch.functions.forEach(fn => {
             const unit = type.attributes[fn.attribute]?.physicalUnit;

@@ -1,10 +1,14 @@
+/*
+ * FGMCommandEngine: parses a command line string (e.g. "Fader 1.101 At value
+ * 0.5") into keyword, location id, action and values and hands it to the
+ * matching key word executor.
+ */
+
 class FGMCommandEngine {
     static command(rawString) {
         const userActionKeyword = '<UserAction>';
         const userAction = rawString.includes(userActionKeyword);
-        // Remove flag and split into clean tokens
         const cleanString = rawString.replace(userActionKeyword, '').trim();
-        // Regex handles spaces but keeps quoted strings together: 'My Value'
         const tokens = cleanString.match(/(?:[^\s"']+|['"][^'"]*['"])+/g) || [];
 
         const params = {
@@ -18,31 +22,25 @@ class FGMCommandEngine {
             raw: tokens
         };
 
-        // 1. Identify Keyword and locationId (Usually tokens 0 and 1)
-        // We check if the first token matches your GLOBAL_TYPES.CONSOLE.KEYWORDS
         const possibleKw = tokens[0];
         if (this.isMainKeyword(possibleKw)) {
             params.keyword = possibleKw;
-            params.locationId = tokens[1]; // The '1.101' part
+            params.locationId = tokens[1];
         }
 
-        // 2. Loop through the rest to find Actions and Sub-data
         tokens.forEach((token, index) => {
             const lowerToken = token.toLowerCase();
             const nextToken = tokens[index + 1];
 
-            // Identify Actions (Verbs)
             if (['at', 'go+', 'enter', 'delete', 'edit', 'add', 'press', 'focus', 'load', 'update'].includes(lowerToken)) {
                 params.action = token;
             }
 
-            // Identify Sub-Keywords (Children)
             if (['preset', 'row', 'index', 'cell'].includes(lowerToken)) {
                 params.subKeyword = token;
                 params.subId = nextToken;
             }
 
-            // Identify Key-Value Pairs (r 255, g 0, inner 127)
             if (['r', 'g', 'b', 'w', 'c', 'a', 'u', 'inner', 'outer', 'value', 'byte', 'pan', 'tilt'].includes(lowerToken)) {
                 params.values[lowerToken] = nextToken;
             }

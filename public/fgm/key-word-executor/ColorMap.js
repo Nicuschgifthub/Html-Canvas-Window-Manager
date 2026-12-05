@@ -1,3 +1,8 @@
+/*
+ * KYEColorMap: executes "ColorMap" commands. Updates the colour map field and
+ * drives whatever the control is assigned to.
+ */
+
 class KYEColorMap {
     static command(params) {
         if (!params || !params.locationId) return;
@@ -5,7 +10,6 @@ class KYEColorMap {
         const field = params.originContext;
         if (!field) return;
 
-        // user moved the control → drive whatever it is assigned to
         if (params.userAction) {
             FGMMapping.applyFromField(field);
             return;

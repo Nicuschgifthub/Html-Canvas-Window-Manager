@@ -1,18 +1,8 @@
-/**
- * ConnectionOverlay — shows on every remote when the console server is gone.
- *
- * While the WebSocket to the server is down nothing the user does here
- * reaches the console (commands are dropped, calls fail), so the whole
- * screen is dimmed and blocked with a box that says so: since when, and when
- * the next reconnect attempt runs ("Retry now" tries at once). When the
- * server is back the overlay goes away and a short "Reconnected" note shows;
- * the server then sends the full state again (ConsoleLink).
- *
- * On page load the box only appears when the first connect takes longer
- * than a moment ("Connecting to the console server …").
- *
- * Plain DOM on top of the canvas, so it shows even when nothing redraws.
+/*
+ * ConnectionOverlay: blocks the page with an overlay while the WebSocket to the
+ * console server is down and shows the reconnect state.
  */
+
 class ConnectionOverlay {
     static get FIRST_CONNECT_GRACE_MS() { return 1500; }
     static get RECONNECTED_NOTE_MS() { return 2500; }
@@ -31,10 +21,8 @@ class ConnectionOverlay {
             if (data.connected) this._connected();
             else this._show();
         });
-        // first load: only bother the user when connecting is slow
         setTimeout(() => { if (!ConsoleLink.connected) this._show(); }, this.FIRST_CONNECT_GRACE_MS);
 
-        // keys must not reach the console while it is blocked
         const block = (e) => { if (this._visible()) { e.stopImmediatePropagation(); e.preventDefault(); } };
         window.addEventListener('keydown', block, true);
         window.addEventListener('keyup', block, true);
@@ -86,8 +74,6 @@ class ConnectionOverlay {
                     </div>
                 </div>
             </div>`;
-        // the overlay swallows every touch / click that would reach the canvas
-        // (mouseup / touchend still pass: they only end a press that began before)
         ['pointerdown', 'mousedown', 'mousemove', 'touchstart', 'touchmove', 'wheel', 'contextmenu'].forEach(t =>
             el.addEventListener(t, (e) => { if (!e.target.closest('button')) e.preventDefault(); e.stopPropagation(); }, { passive: false }));
         el.querySelector('[data-k="now"]').addEventListener('click', () => { ConsoleLink.retryNow(); this._update(); });

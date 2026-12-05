@@ -1,3 +1,7 @@
+/*
+ * HCWNumberField: on-screen numeric keypad field with display box and cursor.
+ */
+
 class HCWNumberField extends HCWBaseField {
     constructor(label = 'Numpad') {
         super(label);
@@ -116,7 +120,6 @@ class HCWNumberField extends HCWBaseField {
                 this._pressedKey = hit.key;
                 this.updateFrame();
             }
-
         } else if (interaction.type === 'mouseup') {
             if (this._potentialClick && this._pressedKey) {
                 this._handleInput(this._pressedKey);
@@ -165,11 +168,9 @@ class HCWNumberField extends HCWBaseField {
 
         const { x, y, sx, sy } = contextwindow;
 
-        // 1. Background
         ctx.fillStyle = this.renderProps.colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // 2. Header Bar
         ctx.fillStyle = GS.FIELDS.NUMBER_KEYPAD.HEADER_BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
 
@@ -182,7 +183,6 @@ class HCWNumberField extends HCWBaseField {
         ctx.fillText(this.getLabel(), x + (sx / 2), y + 18);
         ctx.textAlign = "start";
 
-        // 3. Display Area Box
         const displayY = y + this.headerHeight + 4;
         const daX = x + 6;
         const daW = sx - 12;
@@ -208,7 +208,6 @@ class HCWNumberField extends HCWBaseField {
         const prefixWidth = ctx.measureText(this.value.slice(0, this.cursorPos)).width;
         const cursorX = (textX - fullTextWidth) + prefixWidth;
 
-        // Draw Cursor
         ctx.beginPath();
         ctx.moveTo(cursorX, textY - 18);
         ctx.lineTo(cursorX, textY + 4);
@@ -218,7 +217,6 @@ class HCWNumberField extends HCWBaseField {
 
         ctx.textAlign = "start";
 
-        // 4. Key Grid
         const gridY = displayY + this.displayHeight + 8;
         const gridH = sy - (gridY - y) - 6;
         const gridW = sx - 12;

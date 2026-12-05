@@ -1,16 +1,10 @@
-/**
- * FGMPools — the webpage side of the pools (Groups, presets, Effects).
- *
- * The pools and the armed Store / Make / Delete / Label / Move action live on the
- * console server (PoolsCore, global `Pools` — the workflow is described
- * there). This class:
- *   - sends taps on pool slots as command lines ("Pool pool_type_color 5")
- *   - reads the server's copy for the tiles (names, colours, active state)
- *   - flashes the armed key and shows the server's short messages
- *   - opens the dialogs the server asks for (LABEL → name, MAKE → effect template)
+/*
+ * FGMPools: webpage side of the pools (Groups, presets, Effects). Draws pool
+ * tiles from the server state, shows messages and the armed action and sends
+ * pool taps to the server.
  */
-class FGMPools {
 
+class FGMPools {
     static get TYPES() {
         return PoolsCore.TYPES;
     }
@@ -31,28 +25,22 @@ class FGMPools {
         });
     }
 
-    // ── state from the server ────────────────────────────────────────────
-
     static get armed() {
         return Pools.armed;
     }
 
     static _onRuntime() {
-        // the armed key flashes while the server waits for a slot
         if (Pools.armed && !this._flashTimer) {
             this._flashTimer = setInterval(() => { if (typeof HCWRender !== 'undefined') HCWRender.updateFrame(); }, 150);
         } else if (!Pools.armed && this._flashTimer) {
             clearInterval(this._flashTimer);
             this._flashTimer = null;
         }
-        // take the message tag off when it runs out
         clearTimeout(this._messageTimer);
         if (Pools.message) {
             this._messageTimer = setTimeout(() => FGMMapping.refreshAll(false), Math.max(0, Pools.message.until - Date.now()) + 50);
         }
     }
-
-    // ── input ────────────────────────────────────────────────────────────
 
     static arm(action) {
         ConsoleLink.command(`Key ${action}`);
@@ -66,7 +54,6 @@ class FGMPools {
         ConsoleLink.command(`Pool ${pool} ${Number(slot)}`);
     }
 
-    /** Show a message right here (things the server never sees, e.g. a dialog was cancelled). */
     static _fail(message) {
         Pools.message = { text: message, until: Date.now() + 4000 };
         console.warn(`Pools: ${message}`);
@@ -74,8 +61,6 @@ class FGMPools {
         this._onRuntime();
         return false;
     }
-
-    // ── dialogs the server asks for ──────────────────────────────────────
 
     static async _onServerRequest(request) {
         try {
@@ -109,7 +94,6 @@ class FGMPools {
         if (value !== null) await ConsoleLink.Show.setPageName(page, String(value).trim());
     }
 
-    /** MAKE → effect slot: empty → pick a template, then edit it in the Effect Engine. */
     static async _make({ slot, effectId }) {
         let id = effectId;
         if (!id) {
@@ -120,8 +104,6 @@ class FGMPools {
         await FGMEffectEngine.openModal({ effectId: id });
     }
 
-    // ── reading (server's copy) ──────────────────────────────────────────
-
     static getPool(poolType) { return Pools.getPool(poolType); }
     static isEffectPool(poolType) { return Pools.isEffectPool(poolType); }
     static getSlot(poolType, slot) { return Pools.getSlot(poolType, slot); }
@@ -129,18 +111,15 @@ class FGMPools {
     static isActive(poolType, slot) { return Pools.isActive(poolType, slot); }
     static currentMessage() { return Pools.currentMessage(); }
 
-    /** Tile text: sequences show the running cue ("Song A · 3/12") or their cue count. */
     static slotLabel(poolType, item, slot) {
         if (!item) return '';
         if (item.sequence) {
-            // running: the cue and its phase are in the tile's bar (FGMSequences.tileProgress)
             if (Sequences.isRunning(slot)) return item.name;
             return `${item.name} (${item.sequence.cues.length})`;
         }
         return item.name;
     }
 
-    /** Tile colour: Color presets show the stored colour, others the pool colour. */
     static tileColor(poolType, item) {
         const def = this.getType(poolType);
         if (!item) return GS.MAPPING.POOL_EMPTY;
@@ -168,7 +147,6 @@ class FGMPools {
             const max = Math.max(norm(r), norm(g), norm(b)) || 1;
             return '#' + [r, g, b].map(e => Math.round(norm(e) / max * 255).toString(16).padStart(2, '0')).join('');
         }
-        // colour wheel → slot colour
         for (const e of item.values) {
             const f = PatchManager.getFixture(e.fid);
             const ch = f?.getChannel(e.channelKey);
@@ -182,7 +160,6 @@ class FGMPools {
         return null;
     }
 
-    /** Tag text while Store / Delete / Label waits for a slot. */
     static armedText() {
         if (!Pools.armed) return null;
         if (Pools.armed.action === 'make') return 'MAKE → tap an Effects or Sequences slot (background = cancel)';

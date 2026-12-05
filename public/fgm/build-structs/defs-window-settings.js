@@ -1,3 +1,9 @@
+/*
+ * Older version of the "window-settings" definition builder (the settings rows
+ * of a window). Not loaded by fgm-init.js; the active version is
+ * settings/defs-window-settings.js.
+ */
+
 _DEFS_STORE.add('window-settings', (input) => {
     const { targetContext } = input;
     const currentType = targetContext ? targetContext.getType() : '';
@@ -6,7 +12,7 @@ _DEFS_STORE.add('window-settings', (input) => {
         {
             label: "Label",
             getValue: () => targetContext.getLabel(),
-            getKeyboardValue: () => targetContext.getLabel(), // Overridden for strings
+            getKeyboardValue: () => targetContext.getLabel(),
             setterFunction: (value) => targetContext.setUserLabel(value.trim()),
             isReadOnly: false,
             setterValueVerify: (newValue) => {
@@ -19,7 +25,7 @@ _DEFS_STORE.add('window-settings', (input) => {
         {
             label: "Location ID",
             getValue: () => targetContext.getLocationId(),
-            getKeyboardValue: () => targetContext.getLocationId(), // Overridden for strings
+            getKeyboardValue: () => targetContext.getLocationId(),
             setterFunction: (value) => targetContext.setLocationId(value),
             isReadOnly: targetContext.getLocationId().startsWith("0"),
             setterValueVerify: (newValue) => {
@@ -31,7 +37,6 @@ _DEFS_STORE.add('window-settings', (input) => {
                 return { valid: true, infoText: "" };
             }
         },
-        // Faders
         {
             label: "Fader Value",
             _isNumeric: true,
@@ -39,7 +44,6 @@ _DEFS_STORE.add('window-settings', (input) => {
             getValue: () => targetContext.getDMX(),
             setterFunction: (v) => targetContext.setDMX(v)
         },
-        // Encoders (Standard & Custom)
         {
             label: "Outer Value (V1)",
             _isNumeric: true,
@@ -54,7 +58,6 @@ _DEFS_STORE.add('window-settings', (input) => {
             getValue: () => targetContext.getV2_DMX(),
             setterFunction: (v) => targetContext.setDMX(targetContext.getV1_DMX(), v)
         },
-        // Color Maps
         { label: "Hue", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getH_DMX(), setterFunction: (v) => { targetContext.setH_DMX(v); targetContext._trigger(); } },
         { label: "Saturation", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getS_DMX(), setterFunction: (v) => { targetContext.setS_DMX(v); targetContext._trigger(); } },
         { label: "Brightness (V)", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getV_DMX(), setterFunction: (v) => { targetContext.setV_DMX(v); targetContext._trigger(); } },

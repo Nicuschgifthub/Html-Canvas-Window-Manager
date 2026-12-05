@@ -1,3 +1,8 @@
+/*
+ * HCWSettingsField: generic settings menu field (folders, toggles, radios,
+ * value / text rows, info rows, buttons) defined by a schema.
+ */
+
 class HCWSettingsField extends HCWBaseField {
     constructor(label = 'Settings') {
         super(label);
@@ -16,7 +21,6 @@ class HCWSettingsField extends HCWBaseField {
         this._hoverTarget = null;
         this._pressedTarget = null;
 
-        // Default Settings Schema with Folders & Controls
         this.schema = {
             title: "System Properties",
             items: [
@@ -134,7 +138,6 @@ class HCWSettingsField extends HCWBaseField {
         return this;
     }
 
-    /** Find a schema item (any depth) by id. */
     findItem(id) {
         const find = (items) => {
             if (!Array.isArray(items)) return null;
@@ -150,7 +153,6 @@ class HCWSettingsField extends HCWBaseField {
         return find(this.schema && this.schema.items);
     }
 
-    /** Merge props into an item, e.g. updateItem('ip', { value: '2.0.0.1', color: '#f00' }). */
     updateItem(id, props) {
         const item = this.findItem(id);
         if (item) {
@@ -160,7 +162,6 @@ class HCWSettingsField extends HCWBaseField {
         return this;
     }
 
-    /** Shorten text with "…" so it fits into maxWidth. */
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 0) return '';
@@ -185,7 +186,6 @@ class HCWSettingsField extends HCWBaseField {
                 }
             });
             if (this._pressedTarget) this.updateFrame();
-
         } else if (interaction.type === 'mousemove') {
             if (this._isDraggingScroll) {
                 const dy = interaction.mouseY - this._dragStartY;
@@ -204,7 +204,6 @@ class HCWSettingsField extends HCWBaseField {
                     this._hoverTarget = t;
                 }
             });
-
         } else if (interaction.type === 'mouseup') {
             if (this._isDraggingScroll && !this._hasDragged && this._pressedTarget) {
                 const t = this._pressedTarget;
@@ -219,7 +218,6 @@ class HCWSettingsField extends HCWBaseField {
                     t.item.value = !t.item.value;
                     this.emitAction(A.CHANGE, { id: t.item.id, value: t.item.value, item: t.item });
                 } else if (t.targetType === 'button' || t.targetType === 'textInput') {
-                    // the owner decides what a press does (open a keyboard, a sub menu …)
                     this.emitAction(A.PRESS, { id: t.item.id, item: t.item });
                 }
             }
@@ -228,7 +226,6 @@ class HCWSettingsField extends HCWBaseField {
             this._hasDragged = false;
             this._pressedTarget = null;
             this.updateFrame();
-
         } else if (interaction.type === 'scroll') {
             const scrollDelta = interaction.deltaY * 0.4;
             this.scrollOffset = Math.max(0, Math.min(this._maxScrollOffset, this.scrollOffset + scrollDelta));
@@ -245,11 +242,9 @@ class HCWSettingsField extends HCWBaseField {
 
         this.renderProps.hitTargets = [];
 
-        // 1. Field Background
         ctx.fillStyle = colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // 2. Header Bar
         ctx.fillStyle = GS.HEADER.BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
         ctx.fillStyle = GS.HEADER.ACCENT_LINE;
@@ -260,7 +255,6 @@ class HCWSettingsField extends HCWBaseField {
         ctx.textAlign = 'left';
         ctx.fillText(this._fit(ctx, this.getLabel(), sx - 20), x + 10, y + 18);
 
-        // 3. Viewport Boundaries & Canvas Clipping
         const vpX = x + 4;
         const vpY = y + this.headerHeight + 2;
         const vpW = sx - 8;
@@ -271,7 +265,6 @@ class HCWSettingsField extends HCWBaseField {
         ctx.rect(vpX, vpY, vpW, vpH);
         ctx.clip();
 
-        // 4. Render Dynamic Settings Controls & Folders Tree (offset by scrollOffset)
         let unrolledY = y + this.headerHeight + 8;
         const itemsAreaW = vpW - 12;
         const startX = vpX + 4;
@@ -287,13 +280,11 @@ class HCWSettingsField extends HCWBaseField {
                 const itemW = itemsAreaW - indent;
 
                 if (item.type === 'folder') {
-                    // --- Folder Collapsible Header Bar ---
                     const folderH = 30;
                     const isCollapsed = !!item.collapsed;
                     const isPressed = this._pressedTarget && this._pressedTarget.item === item;
                     const drawY = unrolledY - this.scrollOffset;
 
-                    // Only render if within or near visible viewport
                     if (drawY + folderH >= vpY && drawY <= vpY + vpH) {
                         const bg = isPressed ? colors.folderHeaderActive : colors.folderBg;
                         ctx.fillStyle = bg;
@@ -303,23 +294,19 @@ class HCWSettingsField extends HCWBaseField {
                         ctx.lineWidth = 1;
                         ctx.strokeRect(itemX + 0.5, drawY + 0.5, itemW - 1, folderH - 1);
 
-                        // Left Green Accent Line for Folder
                         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
                         ctx.fillRect(itemX, drawY, 4, folderH);
 
-                        // Chevron Arrow (v or >)
                         const chevron = isCollapsed ? '▶' : '▼';
                         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
                         ctx.font = GS.FONTS.SMALL_BOLD;
                         ctx.textAlign = 'left';
                         ctx.fillText(chevron, itemX + 12, drawY + 19);
 
-                        // Folder Title
                         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
                         ctx.font = GS.FONTS.LABEL;
                         ctx.fillText(item.title || item.label || 'Folder', itemX + 28, drawY + 20);
 
-                        // Item Count Badge at Right Side
                         if (item.items && item.items.length > 0) {
                             ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
                             ctx.font = GS.FONTS.SMALL;
@@ -336,7 +323,6 @@ class HCWSettingsField extends HCWBaseField {
 
                     unrolledY += folderH + 4;
 
-                    // --- Render Children inside Recessed Container if Expanded ---
                     if (!isCollapsed && item.items && item.items.length > 0) {
                         const childStartY = unrolledY - this.scrollOffset;
 
@@ -344,7 +330,6 @@ class HCWSettingsField extends HCWBaseField {
 
                         const childEndY = unrolledY - this.scrollOffset;
 
-                        // Vertical Left Connector Tree Line
                         if (childEndY >= vpY && childStartY <= vpY + vpH) {
                             ctx.strokeStyle = GS.PALETTE.ACCENT_GREEN + '44';
                             ctx.lineWidth = 1.5;
@@ -356,9 +341,7 @@ class HCWSettingsField extends HCWBaseField {
 
                         unrolledY += 4;
                     }
-
                 } else if (item.type === 'radio') {
-                    // --- Radio Button Group ---
                     const labelH = 18;
                     const options = item.options || [];
                     const optH = 24;
@@ -405,9 +388,7 @@ class HCWSettingsField extends HCWBaseField {
                     }
 
                     unrolledY += totalRadioH;
-
                 } else if (item.type === 'button') {
-                    // --- Action Button ---
                     const btnH = 26;
                     const drawY = unrolledY - this.scrollOffset;
 
@@ -445,9 +426,7 @@ class HCWSettingsField extends HCWBaseField {
                     }
 
                     unrolledY += btnH + 6;
-
                 } else if (item.type === 'toggle') {
-                    // --- Toggle Switch ---
                     const rowH = 24;
                     const drawY = unrolledY - this.scrollOffset;
                     const isChecked = !!item.value;
@@ -482,9 +461,7 @@ class HCWSettingsField extends HCWBaseField {
                     }
 
                     unrolledY += rowH + 6;
-
                 } else if (item.type === 'info') {
-                    // --- Read-only label / value line ---
                     const rowH = 22;
                     const drawY = unrolledY - this.scrollOffset;
 
@@ -503,9 +480,7 @@ class HCWSettingsField extends HCWBaseField {
                     }
 
                     unrolledY += rowH + 2;
-
                 } else if (item.type === 'text' || item.type === 'value') {
-                    // --- Text Input / Display Box ---
                     const rowH = 26;
                     const drawY = unrolledY - this.scrollOffset;
 
@@ -545,14 +520,12 @@ class HCWSettingsField extends HCWBaseField {
             renderItems(this.schema.items, 0);
         }
 
-        // Calculate total content height & max scroll bounds
         this.totalContentHeight = unrolledY - (y + this.headerHeight + 8);
         this._maxScrollOffset = Math.max(0, this.totalContentHeight - vpH);
         this.scrollOffset = Math.max(0, Math.min(this._maxScrollOffset, this.scrollOffset));
 
         ctx.restore();
 
-        // 5. Sleek MA3 Vertical Scrollbar Indicator
         if (this._maxScrollOffset > 0) {
             const trackX = x + sx - 5;
             const trackY = vpY;

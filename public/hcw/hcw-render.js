@@ -1,3 +1,8 @@
+/*
+ * HCWRender / HCWCanvasDraw: draws the canvas (background, grid, windows, their
+ * context fields, tags and the background drag box) and triggers frame updates.
+ */
+
 class HCWCanvasDraw {
     static drawRect(x, y, sx, sy, color = (typeof GS !== 'undefined' && GS.PALETTE) ? GS.PALETTE.TEXT_PRIMARY : '#ffffff') {
         if (!HCW.ctx) return;
@@ -34,10 +39,10 @@ class HCWRender {
     }
 
     static _drawTouchZones(window) {
-        HCWCanvasDraw.drawRect(window.x, window.y, window.sx, window.touchzone, window.touchzonecolor) // top
-        HCWCanvasDraw.drawRect(window.x, (window.y + window.sy), window.sx, -window.touchzone, window.touchzonecolor) // bottom
-        HCWCanvasDraw.drawRect((window.x + window.sx), window.y, -window.touchzone, window.sy, window.touchzonecolor) // right
-        HCWCanvasDraw.drawRect(window.x, window.y, window.touchzone, window.sy, window.touchzonecolor) // left
+        HCWCanvasDraw.drawRect(window.x, window.y, window.sx, window.touchzone, window.touchzonecolor)
+        HCWCanvasDraw.drawRect(window.x, (window.y + window.sy), window.sx, -window.touchzone, window.touchzonecolor)
+        HCWCanvasDraw.drawRect((window.x + window.sx), window.y, -window.touchzone, window.sy, window.touchzonecolor)
+        HCWCanvasDraw.drawRect(window.x, window.y, window.touchzone, window.sy, window.touchzonecolor)
     }
 
     static drawGrid() {
@@ -75,7 +80,6 @@ class HCWRender {
     }
 
     static drawWindow(window) {
-        // this.debugDraw(window);
         if (window.hidden) return;
 
         this._drawBaseBox(window);
@@ -84,7 +88,6 @@ class HCWRender {
         this._drawTag(window);
     }
 
-    /** Field tag (e.g. "Dimmer · Sel") printed on the bottom frame of the window. */
     static _drawTag(window) {
         const field = window.getContextField();
         const tag = field && typeof field.getTag === 'function' ? field.getTag() : null;

@@ -1,3 +1,8 @@
+/*
+ * HCWXYPadField: XY touch pad field, typically for pan / tilt (0-540° /
+ * 0-270°).
+ */
+
 class HCWXYPadField extends HCWBaseField {
     constructor(label = 'Pan / Tilt Pad') {
         super(label);
@@ -6,8 +11,8 @@ class HCWXYPadField extends HCWBaseField {
 
         this.type = 'xyPad';
 
-        this.pan = 0.5;   // 0.0 - 1.0 (0° - 540°)
-        this.tilt = 0.5;  // 0.0 - 1.0 (0° - 270°)
+        this.pan = 0.5;
+        this.tilt = 0.5;
 
         this.fineMode = false;
         this.headerHeight = 35;
@@ -101,7 +106,6 @@ class HCWXYPadField extends HCWBaseField {
                 this._pressedPreset = hitBtn.preset;
                 this.setPanTilt(hitBtn.preset.pan, hitBtn.preset.tilt);
             }
-
         } else if (interaction.type === 'mousemove') {
             if (this._isDragging) {
                 const { mouseX, mouseY } = interaction;
@@ -140,11 +144,9 @@ class HCWXYPadField extends HCWBaseField {
 
         const colors = this.renderProps.colors;
 
-        // Background Fill
         ctx.fillStyle = colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // Header Title & Readout
         ctx.fillStyle = colors.text;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = 'left';
@@ -155,7 +157,6 @@ class HCWXYPadField extends HCWBaseField {
         ctx.fillStyle = colors.target;
         ctx.fillText(`P:${this.getPanAngle()}° (${this.getPanDMX()}) T:${this.getTiltAngle()}° (${this.getTiltDMX()})`, x + sx - 10, y + 22);
 
-        // Calculate Pad Area
         const padX = x + 10;
         const padY = y + this.headerHeight;
         const padW = sx - 20;
@@ -163,11 +164,9 @@ class HCWXYPadField extends HCWBaseField {
 
         this.renderProps.padArea = { x: padX, y: padY, w: padW, h: padH };
 
-        // Draw Touch Pad Box
         ctx.fillStyle = colors.padBg;
         ctx.fillRect(padX, padY, padW, padH);
 
-        // Draw Grid Lines (Cross Lines)
         ctx.strokeStyle = colors.grid;
         ctx.lineWidth = 1;
 
@@ -191,11 +190,9 @@ class HCWXYPadField extends HCWBaseField {
         ctx.lineTo(padX + padW, padY + padH * 0.75);
         ctx.stroke();
 
-        // Calculate Target Position
         const targetX = padX + this.pan * padW;
         const targetY = padY + this.tilt * padH;
 
-        // Draw Target Crosshairs
         ctx.strokeStyle = colors.crosshair;
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 4]);
@@ -207,15 +204,13 @@ class HCWXYPadField extends HCWBaseField {
         ctx.lineTo(padX + padW, targetY);
         ctx.stroke();
 
-        ctx.setLineDash([]); // Reset line dash
+        ctx.setLineDash([]);
 
-        // Draw Target Radial Glow Circle
         ctx.beginPath();
         ctx.arc(targetX, targetY, 18, 0, Math.PI * 2);
         ctx.fillStyle = colors.targetGlow;
         ctx.fill();
 
-        // Draw Target Center Cursor Circle
         ctx.beginPath();
         ctx.arc(targetX, targetY, 8, 0, Math.PI * 2);
         ctx.fillStyle = colors.target;
@@ -226,7 +221,6 @@ class HCWXYPadField extends HCWBaseField {
         ctx.fillStyle = GS.FIELDS.XY_PAD.READOUT_BG;
         ctx.fill();
 
-        // Render Preset Buttons Row at Bottom
         const btnY = padY + padH + 10;
         const btnH = this.presetBarHeight - 5;
         const gap = 4;

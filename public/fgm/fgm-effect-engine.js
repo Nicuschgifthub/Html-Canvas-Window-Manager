@@ -1,15 +1,9 @@
-/**
- * FGMEffectEngine — logic behind every HCWEffectEngineField (the Effect Engine
- * window). The field draws and reports touches; this class changes the
- * programmer selection, the fixture grid and the effects, and opens dialogs.
- *
- *   Add Window → Effect Engine    a window on a page (saved with the show)
- *   Menu → Effects                the same view, full screen (openModal)
- *
- * Effects are evaluated on the console server; nothing here computes output.
- * The window animates (live values in the grid, dots on the curve) only while
- * it is visible and an effect is running.
+/*
+ * FGMEffectEngine: logic behind the Effect Engine window
+ * (HCWEffectEngineField). Turns touches into effect edits on the server, feeds
+ * the field with effect state, live values and the effects pool tiles.
  */
+
 class FGMEffectEngine {
     static _queued = false;
     static _timer = null;
@@ -22,7 +16,6 @@ class FGMEffectEngine {
         Programmer.on(queue);
         PatchManager.on(queue);
         Effects.on(queue);
-        // Effects pool tiles: rebuild only when what they show changed (not on every curve drag)
         let poolSig = null;
         Effects.on(() => {
             const sig = JSON.stringify(Effects.list().map(e => [e.preset, e.name, e.running, e.fids.length]));
@@ -32,7 +25,6 @@ class FGMEffectEngine {
         });
         FixtureGrid.on(queue);
         ConsoleLink.on(queue);
-        // live values: 20 fps, only while an engine window is visible and something runs
         this._timer = setInterval(() => {
             if (this.visibleFields().some(f => Effects.list().some(e => e.running))) HCWRender.updateFrame();
         }, 50);
@@ -43,7 +35,6 @@ class FGMEffectEngine {
         this._queued = true;
         Promise.resolve().then(() => {
             this._queued = false;
-            // the HCW scripts (HCWRender) load after start() — state can arrive before them
             if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.updateFrame();
         });
     }
@@ -59,15 +50,12 @@ class FGMEffectEngine {
         return this.fields().filter(({ w }) => !w.getHiddenStatus()).map(({ f }) => f);
     }
 
-    /** Elapsed cycles of a running effect, extrapolated from the last server status. */
     static cyclesOf(effect) {
         const st = DMXOutput.status;
         if (!effect || !effect.running || !st || !st.effectCycles || st.effectCycles[effect.id] === undefined) return null;
         const dt = performance.now() - (DMXOutput._statusAt || performance.now());
         return st.effectCycles[effect.id] + dt * effect.bpm * (effect.rate || 1) / 60000;
     }
-
-    // ── labels ───────────────────────────────────────────────────────────
 
     static _num(v) {
         return String(Math.round(Number(v) * 100) / 100);
@@ -103,8 +91,6 @@ class FGMEffectEngine {
         return Number(String(v).trim().replace(',', '.'));
     }
 
-    // ── settings buttons of the selected effect (two rows) ───────────────
-
     static settingsButtons(e) {
         const off = !e;
         return [
@@ -125,8 +111,6 @@ class FGMEffectEngine {
         ];
     }
 
-    // ── curve editor sync ────────────────────────────────────────────────
-
     static curvesFor(group) {
         return group.map((e, i) => {
             const idx = Effects.list().indexOf(e);
@@ -141,10 +125,6 @@ class FGMEffectEngine {
         });
     }
 
-    /**
-     * Keep the embedded curve editor on the selected effect (and its group as tabs).
-     * Called while rendering — must not call anything that redraws (updateFrame is synchronous).
-     */
     static syncCurve(field, selected) {
         const editor = field.curveEditor;
         if (editor.dragging) return;
@@ -170,8 +150,6 @@ class FGMEffectEngine {
             { key: 'transition', label: `Curve: ${transition}${sel ? '' : ' (all)'}`, disabled: !pts }
         ];
     }
-
-    // ── touches from a field ─────────────────────────────────────────────
 
     static async handle(field, intent, data) {
         try {
@@ -210,7 +188,6 @@ class FGMEffectEngine {
         return e;
     }
 
-    /** Run a sub dialog (choose / keyboard) and bring the engine back afterwards. */
     static async _sub(field, fn) {
         field._sub = true;
         try {
@@ -318,7 +295,6 @@ class FGMEffectEngine {
         }
     }
 
-    /** "+ New effect" in the engine: next free effect preset, on the current selection. */
     static async _newEffect(field) {
         const fids = [...Programmer.selection];
         const slot = Effects.nextFreePreset();
@@ -331,11 +307,6 @@ class FGMEffectEngine {
             : `✓ Effect ${slot} "${created.name}" made — select fixtures and tap it in the Effects pool`);
     }
 
-    /**
-     * Create the effect preset of a pool slot from a template (MAKE + empty slot).
-     * fids: fixtures to start it on right away (none = just the preset).
-     * Returns the (lead) effect or null when cancelled.
-     */
     static async makePreset(slot, fids = []) {
         const scope = fids.length ? fids : PatchManager.getAllFixtures().map(f => f.fid);
         const templates = EffectsStore.TEMPLATES.filter(t => {
@@ -356,10 +327,8 @@ class FGMEffectEngine {
         } else {
             drafts = EffectsStore.TEMPLATES.find(t => t.key === key).build();
         }
-        // a group (Pan + Tilt) is one preset — it gets the template's name
         const label = EffectsStore.TEMPLATES.find(t => t.key === key)?.label;
         if (drafts.length > 1 && label) drafts = drafts.map(d => ({ ...d, name: label }));
-        // created on the server — the local copy already has it when this resolves
         const created = await Effects.create(drafts, fids, { direction: 'right', preset: slot, running: fids.length > 0 });
         return created && created[0] ? Effects.get(created[0].id) || created[0] : null;
     }
@@ -389,15 +358,12 @@ class FGMEffectEngine {
         });
     }
 
-    // ── curve editor ─────────────────────────────────────────────────────
-
     static async _curve(field, data) {
         const editor = field.curveEditor;
         const e = this._selected(field);
         if (!e) return;
 
         if (data.type === GLOBAL_TYPES.ACTIONS.CURVE_EDITOR_UPDATES.CHANGE) {
-            // dragging sends at most every 40 ms, the final position always
             field._pendingPoints = data.points;
             const send = () => {
                 field._sendTimer = null;
@@ -442,14 +408,13 @@ class FGMEffectEngine {
                 if (!pts || pts.length <= 1) return;
                 const idx = editor.selected !== null ? editor.selected : pts.length - 1;
                 const next = pts.filter((_, i) => i !== idx).map(p => ({ ...p }));
-                if (idx === 0) next[0].pos = 0; // the cycle always starts with a point
+                if (idx === 0) next[0].pos = 0;
                 editor.selected = null;
                 editor._setPoints(next, true);
                 return;
             }
             case 'add': {
                 if (!pts) return;
-                // into the middle of the longest gap, on the curve — the shape does not change
                 let best = 0, bestLen = -1;
                 pts.forEach((p, i) => {
                     const nextPos = i + 1 < pts.length ? pts[i + 1].pos : 1 + pts[0].pos;
@@ -483,9 +448,6 @@ class FGMEffectEngine {
         }
     }
 
-    // ── full screen (Menu → Effects) ─────────────────────────────────────
-
-    /** effectId: open with this effect selected (MAKE + slot). */
     static async openModal({ effectId = null } = {}) {
         const open = HCWDB.getWindowById(this.MODAL.ID);
         if (open) {

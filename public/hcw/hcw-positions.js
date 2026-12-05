@@ -1,3 +1,8 @@
+/*
+ * HCWPositions: computes window positions from the grid, e.g. the centred area
+ * where popup windows are placed.
+ */
+
 class HCWPositions {
     static getMiddleUserFocusPosition(gridOffset = 0) {
         const points = HCW.grid.snappoints;

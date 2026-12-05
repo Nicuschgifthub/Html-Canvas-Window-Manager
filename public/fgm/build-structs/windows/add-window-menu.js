@@ -1,3 +1,8 @@
+/*
+ * Registers the "window-add-menu" builder: the preset buttons offered when the
+ * user adds a new window (one per available window/field type).
+ */
+
 _DEFS_STORE.add('window-add-menu', () => {
     const windowTypes = [
         { label: "Fader", key: "fader" },

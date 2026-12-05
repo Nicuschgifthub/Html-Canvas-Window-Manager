@@ -1,14 +1,9 @@
-/**
- * GDTFXml — tiny dependency-free XML reader for GDTF description.xml files.
- *
- * Produces a plain tree: { tag, attr: {}, children: [] }.
- * Works in the browser and in Node (no DOMParser needed), so the GDTF
- * deconstructor can be tested from the command line (see tools/gdtf-inspect.js).
- *
- * Text nodes are ignored — GDTF stores everything in attributes.
+/*
+ * GDTFXml: tiny dependency-free XML reader for GDTF description.xml files,
+ * producing a plain { tag, attr, children } tree.
  */
-class GDTFXml {
 
+class GDTFXml {
     static parse(text) {
         if (typeof text !== 'string') throw new Error('GDTFXml: input must be a string');
         if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
@@ -22,35 +17,29 @@ class GDTFXml {
             const lt = text.indexOf('<', i);
             if (lt === -1) break;
 
-            // comment
             if (text.startsWith('<!--', lt)) {
                 const end = text.indexOf('-->', lt + 4);
                 i = end === -1 ? len : end + 3;
                 continue;
             }
-            // CDATA (text — ignored)
             if (text.startsWith('<![CDATA[', lt)) {
                 const end = text.indexOf(']]>', lt + 9);
                 i = end === -1 ? len : end + 3;
                 continue;
             }
-            // processing instruction / xml declaration
             if (text.startsWith('<?', lt)) {
                 const end = text.indexOf('?>', lt + 2);
                 i = end === -1 ? len : end + 2;
                 continue;
             }
-            // DOCTYPE and friends
             if (text.startsWith('<!', lt)) {
                 const end = text.indexOf('>', lt + 2);
                 i = end === -1 ? len : end + 1;
                 continue;
             }
-            // closing tag
             if (text[lt + 1] === '/') {
                 const end = text.indexOf('>', lt + 2);
                 const tag = text.slice(lt + 2, end).trim();
-                // pop until matching tag (tolerant of sloppy files)
                 for (let s = stack.length - 1; s > 0; s--) {
                     if (stack[s].tag === tag) { stack.length = s; break; }
                 }
@@ -58,7 +47,6 @@ class GDTFXml {
                 continue;
             }
 
-            // opening tag — find the end, respecting quoted attribute values
             let j = lt + 1;
             let quote = null;
             while (j < len) {
@@ -109,7 +97,6 @@ class GDTFXml {
         });
     }
 
-    // ── tree helpers ──────────────────────────────────────────────────────
     static child(node, tag) {
         if (!node) return null;
         return node.children.find(c => c.tag === tag) || null;
@@ -120,7 +107,6 @@ class GDTFXml {
         return tag ? node.children.filter(c => c.tag === tag) : node.children;
     }
 
-    /** Depth-first search for the first descendant with the given tag. */
     static find(node, tag) {
         if (!node) return null;
         for (const c of node.children) {
@@ -131,7 +117,6 @@ class GDTFXml {
         return null;
     }
 
-    /** Follow a path of tags, e.g. path(root, 'GDTF', 'FixtureType'). */
     static path(node, ...tags) {
         let cur = node;
         for (const t of tags) {

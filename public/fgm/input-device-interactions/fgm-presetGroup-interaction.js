@@ -1,3 +1,8 @@
+/*
+ * FGMPresetGroupInteraction: opens a persistent preset button menu (with sub
+ * menus) as a window and resolves with the chosen entry.
+ */
+
 class FGMPresetGroupInteraction {
     static field = null;
     static window = null;

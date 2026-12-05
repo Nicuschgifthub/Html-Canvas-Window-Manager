@@ -1,3 +1,8 @@
+/*
+ * KYEEncoder: executes "Encoder" commands. Updates the encoder field and drives
+ * whatever the control is assigned to.
+ */
+
 class KYEEncoder {
     static command(params) {
         if (!params || !params.locationId) return;
@@ -5,7 +10,6 @@ class KYEEncoder {
         const field = params.originContext;
         if (!field) return;
 
-        // user moved the control → drive whatever it is assigned to
         if (params.userAction) {
             FGMMapping.applyFromField(field);
             return;

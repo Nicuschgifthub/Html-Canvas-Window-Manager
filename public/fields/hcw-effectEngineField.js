@@ -1,35 +1,20 @@
-/**
- * HCWEffectEngineField — the Effect Engine window.
- *
- *   ┌ Effect Engine ─────────────────────────────── 4 selected · server ● ┐
- *   │ [Select][Move] [All] [None] [Arrange] │ Effects                 [+ New] │
- *   │ ┌───┐┌───┐┌───┐┌───┐                  │ ▶ Circle Pan   Pan   8   →      │
- *   │ │101││102││103││104│   fixture grid    │ ■ Dimmer Wave  Dim   4   ◎      │
- *   │ └───┘└───┘└───┘└───┘                  │ [Attribute][Range][BPM][Spread]… │
- *   │                                       │ ┌ curve editor (HCWCurveEditor) ┐│
- *
- * Grid: Select mode — tap toggles a fixture, drag draws a box (adds).
- *       Move mode   — drag a fixture (or the whole selection) to another cell,
- *                     drag empty space to scroll.
- * Tiles show the selected effect's phase slot and its live value.
- *
- * This field only draws and reports what was touched; FGMEffectEngine does the
- * work (programmer, effects, dialogs). It reads PatchManager / Programmer /
- * FixtureGrid / Effects directly when drawing.
+/*
+ * HCWEffectEngineField: the Effect Engine window. Draws fixture selection grid,
+ * effect list, parameters and an embedded curve editor and reports touches to
+ * FGMEffectEngine.
  */
+
 class HCWEffectEngineField extends HCWBaseField {
     constructor(label = 'Effect Engine') {
         super(label);
         this.className = 'HCWEffectEngineField';
         this._insertClassKeyword();
 
-        // persisted with the window
         this.selectedEffectId = null;
         this.gridMode = 'select';
         this.gridScrollX = 0;
         this.gridScrollY = 0;
 
-        // runtime
         this.modal = false;
         this.message = '';
         this._messageUntil = 0;
@@ -68,7 +53,6 @@ class HCWEffectEngineField extends HCWBaseField {
         if (message) setTimeout(() => this.updateFrame(), ms + 20);
     }
 
-    /** The embedded curve editor (created on demand, routed to FGMEffectEngine). */
     get curveEditor() {
         if (!this._curve) {
             this._curve = new HCWCurveEditorField('Phaser');
@@ -80,8 +64,6 @@ class HCWEffectEngineField extends HCWBaseField {
     _report(intent, data = {}) {
         if (typeof FGMEffectEngine !== 'undefined') FGMEffectEngine.handle(this, intent, data);
     }
-
-    // ── interaction ──────────────────────────────────────────────────────
 
     _zoneAt(x, y) {
         const z = this.renderProps.zones;
@@ -117,7 +99,6 @@ class HCWEffectEngineField extends HCWBaseField {
             return;
         }
 
-        // mouseup carries no coordinates
         if (interaction.mouseX !== undefined) { this._lastX = interaction.mouseX; this._lastY = interaction.mouseY; }
         const x = interaction.mouseX ?? this._lastX;
         const y = interaction.mouseY ?? this._lastY;
@@ -207,8 +188,6 @@ class HCWEffectEngineField extends HCWBaseField {
         }
     }
 
-    // ── rendering helpers ────────────────────────────────────────────────
-
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 4) return '';
@@ -232,7 +211,6 @@ class HCWEffectEngineField extends HCWBaseField {
         this.renderProps.buttons.push(b);
     }
 
-    /** Lay out a row of buttons over `w`, each { key, label, weight? }. */
     _buttonRow(ctx, x, y, w, h, list) {
         const gap = 4;
         const total = list.reduce((n, b) => n + (b.weight || 1), 0);
@@ -244,8 +222,6 @@ class HCWEffectEngineField extends HCWBaseField {
             bx += bw + gap;
         });
     }
-
-    // ── render ───────────────────────────────────────────────────────────
 
     render(w) {
         const ctx = HCW.ctx;
@@ -306,8 +282,6 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.fillText(this._fit(ctx, text, sx * 0.55), x + sx - right, y + this.titleHeight / 2);
     }
 
-    // ── fixture grid ─────────────────────────────────────────────────────
-
     _renderGridPanel(ctx, x, y, w, h, effects, selected) {
         const pad = 6;
         this._buttonRow(ctx, x + pad, y + pad, w - pad * 2, this.barHeight - pad, [
@@ -352,7 +326,6 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.rect(gx, gy, gw, gh);
         ctx.clip();
 
-        // cells
         ctx.strokeStyle = GS.FIELDS.EFFECT_ENGINE.BAR_LINE;
         ctx.lineWidth = 1;
         const vCols = Math.ceil((gw - this.gridScrollX) / cell) + 1;
@@ -361,13 +334,12 @@ class HCWEffectEngineField extends HCWBaseField {
             ctx.strokeRect(ox + cx * cell + 0.5, oy + cy * cell + 0.5, cell - 1, cell - 1);
         }
 
-        // selected effect: membership, slot and live value
         const fxIndex = selected ? Effects.list().indexOf(selected) : -1;
         const fxColor = fxIndex >= 0 ? HCWEffectEngineField.effectColor(fxIndex) : null;
         const cycles = selected && typeof FGMEffectEngine !== 'undefined' ? FGMEffectEngine.cyclesOf(selected) : null;
         const sel = new Set(typeof Programmer !== 'undefined' ? Programmer.selection : []);
         const selOrder = typeof Programmer !== 'undefined' ? Programmer.selection : [];
-        const running = new Map(); // fid → colour of the first running effect on it
+        const running = new Map();
         effects.forEach((e, i) => { if (e.running) e.fids.forEach(fid => { if (!running.has(fid)) running.set(fid, HCWEffectEngineField.effectColor(i)); }); });
 
         const d = this._drag;
@@ -389,7 +361,6 @@ class HCWEffectEngineField extends HCWBaseField {
             ctx.fillStyle = isSel ? GS.FIELDS.EFFECT_ENGINE.TILE_SELECTED_BG : GS.FIELDS.EFFECT_ENGINE.TILE_BG;
             ctx.fillRect(tx, ty, ts, ts);
 
-            // live value of the selected effect as a fill from the bottom
             if (fxIdx !== -1 && cycles !== null && selected.wave !== 'random') {
                 const v = EffectCurve.valueAt(selected, fxIdx, cycles);
                 ctx.fillStyle = fxColor;
@@ -412,7 +383,6 @@ class HCWEffectEngineField extends HCWBaseField {
                 ctx.fillText(this._fit(ctx, f.name, ts - 6), tx + ts / 2, ty + ts / 2 + 10);
             }
 
-            // corner marks: selection order (top-left), phase slot (top-right), running dot (bottom-left)
             ctx.font = GS.FONTS.SMALL;
             if (isSel) {
                 ctx.textAlign = 'left';
@@ -433,7 +403,6 @@ class HCWEffectEngineField extends HCWBaseField {
             ctx.globalAlpha = 1;
         });
 
-        // drop target
         if (dragging) {
             const c = this._cellAt(d.toX, d.toY);
             if (c && c.cx >= 0 && c.cy >= 0) {
@@ -443,7 +412,6 @@ class HCWEffectEngineField extends HCWBaseField {
                 ctx.setLineDash([]);
             }
         }
-        // selection box
         if (d && d.zone === 'grid' && d.moved && this.gridMode === 'select') {
             ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.SELECTION_BOX;
             ctx.strokeStyle = GS.PALETTE.ACCENT_GREEN;
@@ -462,11 +430,8 @@ class HCWEffectEngineField extends HCWBaseField {
         x + pad, y + h - 11);
     }
 
-    // ── effects ──────────────────────────────────────────────────────────
-
     _renderEffectPanel(ctx, x, y, w, h, effects, selected, ctl) {
         const pad = 6;
-        // header
         ctx.font = GS.FONTS.LABEL;
         ctx.textAlign = 'left';
         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
@@ -476,7 +441,6 @@ class HCWEffectEngineField extends HCWBaseField {
         const stopW = Math.min(90, w * 0.18);
         this._button(ctx, { key: 'stop-all', label: 'Stop all', x: x + w - pad * 2 - addW - stopW, y: y + pad, w: stopW, h: this.barHeight - pad, disabled: !effects.some(e => e.running) });
 
-        // list
         const listY = y + this.barHeight + pad;
         const listH = Math.max(this.rowHeight * 2, Math.min(effects.length || 2, Math.floor((h * 0.32) / this.rowHeight)) * this.rowHeight);
         this.renderProps.zones.list = { x: x + pad, y: listY, w: w - pad * 2, h: listH };
@@ -508,7 +472,6 @@ class HCWEffectEngineField extends HCWBaseField {
             ctx.fillStyle = color;
             ctx.fillRect(rx, ry, 4, this.rowHeight);
 
-            // run toggle
             const tw = 46;
             ctx.fillStyle = e.running ? GS.FIELDS.EFFECT_ENGINE.RUN_ON_BG : GS.FIELDS.EFFECT_ENGINE.RUN_OFF_BG;
             ctx.fillRect(rx + 8, ry + 4, tw, this.rowHeight - 8);
@@ -542,7 +505,6 @@ class HCWEffectEngineField extends HCWBaseField {
         });
         ctx.restore();
 
-        // settings of the selected effect
         let sy = listY + listH + pad;
         const settings = ctl ? ctl.settingsButtons(selected) : [];
         settings.forEach(row => {
@@ -550,7 +512,6 @@ class HCWEffectEngineField extends HCWBaseField {
             sy += this.barHeight;
         });
 
-        // curve editor
         const cy = sy + 2;
         const ch = y + h - cy - pad;
         if (!selected || ch < 120) {

@@ -1,9 +1,9 @@
+/*
+ * HCWSearchField: search input with a scrollable result list. HCWSearchResult
+ * is a single result entry.
+ */
+
 class HCWSearchResult {
-    /**
-     * @param {string} name - Primary display text
-     * @param {string} type - Category or secondary text
-     * @param {Object} rawData - The full data object
-     */
     constructor(name = '', type = 'General', rawData = {}) {
         this.className = 'HCWSearchResult';
         this._name = name;
@@ -105,7 +105,6 @@ class HCWSearchField extends HCWBaseField {
             this._clickStartY = mouseY;
             this._dragLastY = mouseY;
             this._potentialClick = true;
-
         } else if (type === 'mousemove') {
             if (this._dragLastY !== null) {
                 const dy = mouseY - this._dragLastY;
@@ -114,7 +113,6 @@ class HCWSearchField extends HCWBaseField {
                 }
                 this._dragLastY = mouseY;
             }
-
         } else if (type === 'mouseup') {
             if (this._potentialClick) {
                 const clickX = this._clickStartX;
@@ -149,7 +147,6 @@ class HCWSearchField extends HCWBaseField {
 
             this._dragLastY = null;
             this._potentialClick = false;
-
         } else if (type === 'scroll') {
             this.updateFrame();
         }

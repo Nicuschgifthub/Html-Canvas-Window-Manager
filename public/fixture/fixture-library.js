@@ -1,16 +1,10 @@
-/**
- * FixtureLibrary — getting .gdtf files into the show.
- *
- * The .gdtf is unpacked and parsed here in the browser (JSZip, and a canvas to
- * shrink the wheel / gobo images); the parsed fixture type is then sent to
- * the console server (PatchManager.addType is forwarded, see REMOTE_API).
- *
- *   FixtureLibrary.listServerFiles()       → files in the server's ./gdtf folder
- *   FixtureLibrary.importServerFile(name)  → parse + add to PatchManager, returns typeKey
- *   FixtureLibrary.importFile(file)        → same for a dropped / picked File
+/*
+ * FixtureLibrary: loads .gdtf files (from the server's ./gdtf folder or
+ * uploads), parses them in the browser and adds them to the patch manager as
+ * fixture types.
  */
-class FixtureLibrary {
 
+class FixtureLibrary {
     static async listServerFiles() {
         try {
             const res = await fetch('/api/gdtf');
@@ -39,13 +33,11 @@ class FixtureLibrary {
         return key;
     }
 
-    /** "Robe_Lighting@Robin_Pointe@2024…gdtf" → "Robe Lighting · Robin Pointe" */
     static prettyFileName(fileName) {
         const parts = fileName.replace(/\.gdtf$/i, '').split('@').map(p => p.replace(/_/g, ' ').trim());
         return parts.length >= 2 ? `${parts[0]} · ${parts[1]}` : parts[0];
     }
 
-    /** Is a server file already loaded as a type? (by source file name) */
     static loadedKeyForFile(fileName) {
         const hit = PatchManager.getTypes().find(({ type }) => type.source && type.source.fileName === fileName);
         return hit ? hit.key : null;

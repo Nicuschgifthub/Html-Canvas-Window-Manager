@@ -1,27 +1,10 @@
-/**
- * MappingCore (global `Mapping`) — what each control on the surface does, and
- * the console side of every control command. Runs on the console server; the
- * webpages have a copy of the assignments (FGMMapping is the UI part: tags,
- * generated preset buttons, feedback onto faders).
- *
- * Assignments are stored per location id in the show file
- * (memory.mapping.controls["1.003"] = { type, ... }):
- *
- *   attribute       Fader / Encoder → one attribute (e.g. Dimmer, Pan, Zoom)
- *                   on the selection, or on fixed fixtures when `fids` is set
- *   position        Pan/Tilt pad → Pan + Tilt of the selection
- *   color           Color picker → RGB(W/A/UV) mixing, CMY or nearest wheel slot
- *   wheel           Gobo / Color wheel → a wheel attribute (Gobo1, Color1 …)
- *   fixtures        Preset group → one button per patched fixture (selects it)
- *   programmerKeys  Preset group → Store / Make / Delete / Label / Move / … / Select all / Clear / Highlight / Next …
- *   pool            Preset group → a pool (Groups, Dimmer, Position, Color, Gobo,
- *                   Beam, Focus, All, Effects)
- *   channelSets     Preset group → the named channel sets of an attribute
- *
- * The last value of every control (assigned or not) is kept in
- * memory.controlValues["1.003"] = { k: keyword, v: { value | pan,tilt | r,g,b,w,a,u } }
- * so every remote shows the same fader positions, also after a reload.
+/*
+ * MappingCore (global `Mapping`): stores what every control on the surface
+ * (fader, encoder, XY pad, colour map, preset group) is assigned to and
+ * executes control commands on the console server. Shared by server and
+ * webpage.
  */
+
 class MappingCore {
     constructor() {
         this._listeners = [];
@@ -59,8 +42,6 @@ class MappingCore {
         ];
     }
 
-    // ── store ────────────────────────────────────────────────────────────
-
     _memory() {
         const show = FGMShowHandler.getShowFile();
         show.memory = show.memory || {};
@@ -93,7 +74,6 @@ class MappingCore {
         this._emit('mapping', { locationId });
     }
 
-    /** Move an assignment (and the control's last value) when a control's location id changes. */
     moveLocation(oldId, newId) {
         if (!oldId || !newId || oldId === newId) return;
         [this._controls(), this.controlValues()].forEach(store => {
@@ -111,17 +91,6 @@ class MappingCore {
         this._emit('mapping', { locationId });
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Control commands (server)
-    // ─────────────────────────────────────────────────────────────────────
-
-    /**
-     * A control moved: keyword (Fader, Encoder, CustomEncoder, XYPad, ColorMap),
-     * its location id and its values. Stores the value, then drives the assignment.
-     *   Fader / Encoder / CustomEncoder  { value: 0..1 }
-     *   XYPad                            { pan: 0..1, tilt: 0..1 }
-     *   ColorMap                         { r, g, b, w, a, u: 0..255 }
-     */
     applyControl(keyword, locationId, values) {
         if (!locationId) return false;
         this.controlValues()[String(locationId)] = { k: keyword, v: values };
@@ -152,10 +121,6 @@ class MappingCore {
         }
     }
 
-    /**
-     * Colour from the picker (0-255 r,g,b,w,a,u) onto every selected fixture
-     * using whatever it has: additive mixing, CMY, or the closest colour wheel slot.
-     */
     _applyColor(c) {
         const norm = (v) => Math.max(0, Math.min(255, Number(v) || 0)) / 255;
 
@@ -191,7 +156,6 @@ class MappingCore {
                     fn.sets.forEach(set => {
                         const slot = set.wheelSlotIndex ? wheel?.slots[set.wheelSlotIndex - 1] : null;
                         if (!set.name || !slot || !slot.hex) return;
-                        // only "pure" slot positions (physicalFrom 0 means not between two slots)
                         if (set.physicalFrom && set.physicalFrom !== 0) return;
                         const [r, g, b] = hexToRgb(slot.hex);
                         const d = (r - c.r) ** 2 + (g - c.g) ** 2 + (b - c.b) ** 2;
@@ -203,14 +167,11 @@ class MappingCore {
         return best;
     }
 
-    /** A programmer key (from a Programmer Keys preset group). */
     programmerKey(key) {
         switch (key) {
             case 'selectAll': Programmer.selectAll(); break;
             case 'clearSelection': Programmer.clearSelection(); break;
             case 'clear': {
-                // MA style: the first press clears values and releases applied effects,
-                // a press with nothing left clears the selection
                 const released = Effects.releaseAll();
                 if (released && !Programmer.hasValues()) break;
                 Programmer.clear();
@@ -232,7 +193,6 @@ class MappingCore {
         return true;
     }
 
-    /** A named channel set (gobo, colour slot …) on the selection only. */
     channelSet(attribute, setName) {
         if (!Programmer.selection.length) {
             Pools.fail(`${setName}: select fixtures first`);
@@ -241,9 +201,6 @@ class MappingCore {
         return Programmer.setChannelSet(attribute, setName) > 0;
     }
 
-    // ── events ───────────────────────────────────────────────────────────
-
-    /** Webpage copy: the server sent new assignments ('mapping') or control values ('values'). */
     notify(kind = 'mapping') {
         this._emit(kind, { reason: 'server' });
     }

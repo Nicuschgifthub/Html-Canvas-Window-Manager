@@ -1,3 +1,9 @@
+/*
+ * HCWTouch and helpers: mouse / touch input of the canvas. Hit testing, moving
+ * and resizing windows, background clicks and drag boxes, forwarding input to
+ * context fields.
+ */
+
 class HCWInteraction {
     static _windowsFilteredByMouseCoords(mouseX, mouseY) {
         return HCW.windows.filter(window =>
@@ -76,8 +82,7 @@ class HCWInteraction {
             const field = window.contextfield;
             const rp = field.renderProps;
 
-            if (!rp || rp.startX === null) return; // Not rendered yet
-            // When renderprops dont exist the element will not have interaction called at all
+            if (!rp || rp.startX === null) return;
             if (mouseX >= rp.startX && mouseX <= rp.endX &&
                 mouseY >= rp.startY && mouseY <= rp.endY) {
                 return { window, field };
@@ -88,7 +93,6 @@ class HCWInteraction {
 }
 
 class HCWWindowActions {
-
     static getMovingWindow() { return HCW.pointer.draggingWindow; }
     static getRightResizeWindow() { return HCW.pointer.rightResizeWindow; }
     static getMultiResizeWindow() { return HCW.pointer.multiResizeWindow; }
@@ -98,7 +102,7 @@ class HCWWindowActions {
         HCW.pointer.usermoveorresize = true;
 
         HCW.pointer.draggingWindow = window;
-        window._dragStart = { x: window.x, y: window.y, sx: window.sx, sy: window.sy, kind: 'move' };   // to undo a drop that does not fit
+        window._dragStart = { x: window.x, y: window.y, sx: window.sx, sy: window.sy, kind: 'move' };
         HCW.pointer.lastMouseX = mouseX;
         HCW.pointer.lastMouseY = mouseY;
 
@@ -213,7 +217,6 @@ class HCWWindowActions {
 class HCWBackgroundActions {
     static backgroundPressed() {
         return HCW.pointer.backgroundPress;
-
     }
     static backgroundClickStart(mouseX, mouseY) {
         HCW.pointer.backgroundPress = true;
@@ -231,9 +234,6 @@ class HCWBackgroundActions {
 
                 let finalWidth = Math.abs(HCW.pointer.backgroundDragSizeX);
                 let finalHeight = Math.abs(HCW.pointer.backgroundDragSizeY);
-
-                // Add ckeck if box intercepts with other real elements;
-                // Box needs to be = or > then the next element selection; Otherwise dont spawn??
 
                 FGMEvents.backgroundBoxDrag({
                     x: finalX,
@@ -393,11 +393,9 @@ class HCWTouch {
     }
 
     static _handleMouseUp(e) {
-        // listened on the whole window — only take the default away from the canvas
         if (e.target === HCW.canvas) e.preventDefault();
         HCWTouch._lastPinchDist = null;
 
-        // Check for Dragging Window End
         if (HCWWindowActions.getMovingWindow()) {
             const win = HCWWindowActions.getMovingWindow();
             HCWWindowActions.moveEnd();
@@ -406,7 +404,6 @@ class HCWTouch {
             }
         }
 
-        // Check for Resize Ends (Right)
         if (HCWWindowActions.getRightResizeWindow()) {
             const win = HCWWindowActions.getRightResizeWindow();
             HCWWindowActions.rightResize.end();
@@ -415,7 +412,6 @@ class HCWTouch {
             }
         }
 
-        // Check for Resize Ends (Multi)
         if (HCWWindowActions.getMultiResizeWindow()) {
             const win = HCWWindowActions.getMultiResizeWindow();
             HCWWindowActions.multiResize.end();
@@ -424,7 +420,6 @@ class HCWTouch {
             }
         }
 
-        // Check for Resize Ends (Down)
         if (HCWWindowActions.getDownResizeWindow()) {
             const win = HCWWindowActions.getDownResizeWindow();
             HCWWindowActions.downResize.end();
@@ -433,14 +428,13 @@ class HCWTouch {
             }
         }
 
-        // Check for Window Clicked
         if (HCW.pointer._windowPressCandidate) {
             const { mouseX, mouseY } = HCWTouch._eventMouseToCords(e);
             const dist = Math.sqrt(Math.pow(mouseX - HCW.pointer._windowPressStartX, 2) + Math.pow(mouseY - HCW.pointer._windowPressStartY, 2));
 
             if (dist < 5) {
                 const contextHit = HCWInteraction.getContextHitByCords(mouseX, mouseY);
-                if (!contextHit.field) { // && HCW.pointer._windowPressCandidate.onPressCallback
+                if (!contextHit.field) {
                     FGMEvents.onAction(GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED, { window: HCW.pointer._windowPressCandidate });
                 }
             }
@@ -453,16 +447,11 @@ class HCWTouch {
             HCW.pointer.contextwindow = null;
         }
 
-        // Reset Background Click no false
         if (HCWBackgroundActions.backgroundPressed()) HCWBackgroundActions.backgroundClickEnd();
 
         HCWRender.updateFrame();
     }
 
-    /**
-     * End whatever the pointer is doing without a click (focus lost, touch cancelled).
-     * Otherwise a control would stay "being dragged" and ignore every value from the server.
-     */
     static _cancelPointer() {
         if (HCWWindowActions.getMovingWindow()) HCWWindowActions.moveEnd();
         if (HCWWindowActions.getRightResizeWindow()) HCWWindowActions.rightResize.end();
@@ -543,7 +532,6 @@ class HCWTouch {
         const file = files[0];
         const name = file.name.toLowerCase();
 
-        // ── GDTF fixture file ──────────────────────────────────────────────
         if (name.endsWith('.gdtf')) {
             if (typeof FixtureLibrary !== 'undefined') {
                 FixtureLibrary.importFile(file).catch(err => console.error('GDTF import failed:', err));
@@ -553,7 +541,6 @@ class HCWTouch {
             return;
         }
 
-        // ── Show file (.json) ──────────────────────────────────────────────
         if (typeof FGMShowHandler !== 'undefined' && typeof FGMShowHandler.importShowFromFile === 'function') {
             FGMShowHandler.importShowFromFile(file).then(show => {
                 console.log(`%c Show File Loaded Successfully: ${file.name}`, 'background: #00ff95; color: #000; font-size: 14px; font-weight: bold; padding: 4px 8px; border-radius: 4px;');

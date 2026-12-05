@@ -1,15 +1,9 @@
-/**
- * FGMSequences — the webpage side of the sequences.
- *
- * Sequences are stored and played back on the console server (SequencesCore +
- * server/playback-engine.js). This page is only the keyboard: it sends
- * playback as command lines ("Seq 1 Go"), edits through REMOTE_API calls
- * (Sequences.updateCue …) and draws the server's copy.
- *
- *   Add Window → Sequence        a cue list window on a page (saved with the show)
- *   MAKE + tap a Sequences slot  the same, full screen (openModal)
- *   tap No / Content of a cue    cue view: linked presets, hard values, tracked values
+/*
+ * FGMSequences: webpage side of the sequences. Draws the sequences pool,
+ * running bars and the sequence editor and sends cue list edits and playback
+ * commands to the server.
  */
+
 class FGMSequences {
     static _queued = false;
 
@@ -18,11 +12,10 @@ class FGMSequences {
     static init() {
         const queue = () => this.queueRedraw();
         Sequences.on(queue);
-        Pools.on(queue);              // preset names in the content column
+        Pools.on(queue);
         PatchManager.on(queue);
         ConsoleLink.on(queue);
 
-        // Sequences pool tiles: rebuild only when what they show changed (not on every fade step)
         let poolSig = null;
         Sequences.on(() => {
             const sig = JSON.stringify([
@@ -33,17 +26,13 @@ class FGMSequences {
             poolSig = sig;
             Promise.resolve().then(() => FGMMapping.refreshSequencePools());
         });
-        // running bars on the pool tiles follow every playback update (no rebuild)
         Sequences.on((event) => { if (event === 'runtime') this.updatePoolProgress(); });
     }
-
-    // ── running bars ─────────────────────────────────────────────────────
 
     static get PHASE_LABELS() {
         return { time: 'time', fade: 'fade', delay: 'delay', on: 'on', paused: 'paused', release: 'off' };
     }
 
-    /** Running bar of a sequence: { value, color, text, phase } or null when it is off. */
     static phaseInfo(run) {
         if (!run) return null;
         const phase = run.phase || (run.releasing ? 'release' : run.waiting ? 'time' : run.fading ? 'fade' : 'on');
@@ -56,12 +45,6 @@ class FGMSequences {
         return { value: phase === 'on' ? 1 : run.progress || 0, color: GS.FIELDS.SEQUENCE_EDITOR.PHASE[phase] || GS.PALETTE.ACCENT_GREEN, text, phase };
     }
 
-    /**
-     * Bar inside a timing cell of the running cue, or null. The cells run left
-     * to right like the cue does: Time → Fade → Delay. The running cell fills,
-     * cells before it stay full, cells after it are empty. Off fills the Fade
-     * cell (the off fade). A paused cue shows its running cell in the paused colour.
-     */
     static cellProgress(cue, col, run, isCurrent) {
         if (!run || !isCurrent || !['time', 'fade', 'delay'].includes(col)) return null;
         const P = GS.FIELDS.SEQUENCE_EDITOR.PHASE;
@@ -75,13 +58,12 @@ class FGMSequences {
         const at = order.indexOf(base);
         const me = order.indexOf(col);
         if (col === 'time' && !(Number(cue.time) > 0)) return null;
-        if (col === 'delay' && base !== 'delay') return null;   // only shown while the next cue waits for it
+        if (col === 'delay' && base !== 'delay') return null;
         if (me < at) return done;
         if (me === at) return running(col);
         return null;
     }
 
-    /** Pool tile bar for a sequence slot (null = no bar): "3/12 fade 40 %". */
     static tileProgress(slot) {
         const run = Sequences.playbackOf(slot);
         const info = this.phaseInfo(run);
@@ -95,7 +77,6 @@ class FGMSequences {
         return { ...info, text };
     }
 
-    /** Update the bars on every Sequences pool tile and redraw — called on every playback update. */
     static updatePoolProgress() {
         if (typeof HCWDB === 'undefined') return;
         let any = false;
@@ -117,7 +98,6 @@ class FGMSequences {
         this._queued = true;
         Promise.resolve().then(() => {
             this._queued = false;
-            // the HCW scripts (HCWRender) load after start() — state can arrive before them
             if (typeof HCWRender !== 'undefined' && this.fields().some(({ w }) => !w.getHiddenStatus())) HCWRender.updateFrame();
         });
     }
@@ -132,8 +112,6 @@ class FGMSequences {
     static command(line) {
         ConsoleLink.command(line);
     }
-
-    // ── labels (used by HCWSequenceEditorField) ──────────────────────────
 
     static _sec(v) {
         const n = Number(v) || 0;
@@ -186,7 +164,6 @@ class FGMSequences {
             case 'time': return { text: this._sec(cue.time) };
             case 'fade': return { text: this._sec(cue.fade) };
             case 'delay': {
-                // the Delay only does something when the next cue follows
                 const seq = Sequences.get(slot);
                 const i = seq ? seq.cues.indexOf(cue) : -1;
                 const wraps = Sequences.settingsOf(slot).wrap && seq && seq.cues.length > 1;
@@ -198,7 +175,6 @@ class FGMSequences {
         }
     }
 
-    /** "Deep Red, Dim 9 · +2 fixtures" */
     static contentLabel(cue) {
         const presets = this.linkGroups(cue).map(g => g.name);
         const fixtures = new Set((cue.values || []).map(v => v.fid));
@@ -208,7 +184,6 @@ class FGMSequences {
         return parts.join(' · ') || '—';
     }
 
-    /** Links of a cue grouped by preset: [{ pool, slot, name, fids, live }] */
     static linkGroups(cue) {
         const groups = new Map();
         (cue.links || []).forEach(l => {
@@ -228,7 +203,6 @@ class FGMSequences {
         return [...groups.values()];
     }
 
-    /** "Dimmer 100 %", "Gobo1 Gobo 3" for one stored value. */
     static valueText(fid, channelKey, attribute, raw) {
         const f = PatchManager.getFixture(fid);
         const ch = f && f.getChannel(channelKey);
@@ -250,14 +224,11 @@ class FGMSequences {
         return sorted.length > 6 ? `${sorted.slice(0, 6).join(', ')} +${sorted.length - 6}` : sorted.join(', ');
     }
 
-    // ── touches from the field ───────────────────────────────────────────
-
     static handle(field, intent, data) {
         if (intent === 'button') this._button(field, data.key).catch(e => console.error('Sequence button:', e));
         else if (intent === 'cell') this._cell(field, data.no, data.col).catch(e => console.error('Sequence cell:', e));
     }
 
-    /** Run a sub dialog and bring the editor back afterwards. */
     static async _sub(field, fn) {
         field._sub = true;
         try {
@@ -292,7 +263,6 @@ class FGMSequences {
         }
     }
 
-    /** Choose a sequence (or make a new one). Resolves with its slot or null. */
     static async pickSequence(current = null) {
         const list = Sequences.list();
         const nextFree = Sequences.highestSlot() + 1;
@@ -320,7 +290,6 @@ class FGMSequences {
         await this._sub(field, () => this.editCueField(slot, cue, col));
     }
 
-    /** Edit one field of a cue (keyboard / chooser). */
     static async editCueField(slot, cue, col) {
         const num = (label, initial) => FGMModal.input({ label, initial: String(initial ?? 0), verify: FGMEffectEngine.verifyNumber(0, 3600) });
         let changes = null;
@@ -368,9 +337,6 @@ class FGMSequences {
         return changes;
     }
 
-    // ── dialogs the server asks for ──────────────────────────────────────
-
-    /** STORE onto an existing cue → Merge / Overwrite. */
     static async askStoreMode({ slot, no, cueName, seqName }) {
         const mode = await FGMModal.choose({
             title: `Cue ${no} "${cueName}" of ${seqName} already exists`,
@@ -388,8 +354,6 @@ class FGMSequences {
         const win = HCWDB.getWindowById(this.MODAL.ID);
         return win ? win.getContextField() : null;
     }
-
-    // ── full screen editor ───────────────────────────────────────────────
 
     static async openModal({ slot = null } = {}) {
         const open = HCWDB.getWindowById(this.MODAL.ID);
@@ -426,8 +390,6 @@ class FGMSequences {
         }
         FGMModal.close(win);
     }
-
-    // ── sequence settings ────────────────────────────────────────────────
 
     static async openSettings(slot) {
         const schemaFor = () => {
@@ -477,7 +439,6 @@ class FGMSequences {
         }
     }
 
-    /** Replace a settings menu's schema, keeping which folders are open. */
     static _keepFolders(field, schema) {
         const collapsed = {};
         const walk = (items, fn) => (items || []).forEach(i => { if (i.type === 'folder') { fn(i); walk(i.items, fn); } });
@@ -487,8 +448,6 @@ class FGMSequences {
         field.updateFrame();
     }
 
-    // ── cue view ─────────────────────────────────────────────────────────
-
     static cueViewSchema(slot, no) {
         const seq = Sequences.get(slot);
         const index = Sequences.cueIndex(slot, no);
@@ -497,15 +456,13 @@ class FGMSequences {
         const run = Sequences.playbackOf(slot);
         const groups = this.linkGroups(cue);
 
-        // hard values per fixture
         const byFid = new Map();
         (cue.values || []).forEach(v => {
             if (!byFid.has(v.fid)) byFid.set(v.fid, []);
             byFid.get(v.fid).push(v);
         });
 
-        // tracked into this cue: channels whose value comes from an earlier cue
-        const tracked = new Map(); // fid → Map(cueNo → [attribute])
+        const tracked = new Map();
         Sequences.trackedState(slot, index).forEach(v => {
             if (v.cueNo === cue.no) return;
             if (!tracked.has(v.fid)) tracked.set(v.fid, new Map());
@@ -586,7 +543,6 @@ class FGMSequences {
         if (!schema) return;
         const { window, field } = FGMModal.openSettings({ title: `Cue ${cueNo} — Sequence ${slot}`, schema });
 
-        // live: other remotes / the playback change what the view shows
         const refresh = () => {
             const s = this.cueViewSchema(slot, cueNo);
             if (s) this._keepFolders(field, s);

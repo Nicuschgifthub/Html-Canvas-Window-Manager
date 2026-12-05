@@ -1,3 +1,9 @@
+/*
+ * HCWSetup / HCWDB / HCWPointerOverride: creates the canvas window manager,
+ * stores all windows (add, remove, find by id or location, z-order) and
+ * generates new ids.
+ */
+
 let HCW = {
     HCWClassInstance: null,
     canvas: null,
@@ -5,7 +11,6 @@ let HCW = {
     windows: [],
     connectors: [],
     pointer: {
-        // Window
         activewindow: null,
         draggingWindow: null,
         rightResizeWindow: null,
@@ -13,25 +18,20 @@ let HCW = {
         downResizeWindow: null,
         usermoveorresize: false,
 
-        // Info
         userForceWindowSmallerLimit: false,
 
-        // Contextwindow
         contextwindow: null,
         contextdrag: false,
         focusedField: null,
 
-        // Global
         dragging: false,
         lastMouseX: null,
         lastMouseY: null,
 
-        // Window Parts vars
         _windowPressCandidate: null,
         _windowPressStartX: null,
         _windowPressStartY: null,
 
-        // BackgroundClick
         backgroundPress: false,
         backgroundStartX: null,
         backgroundStartY: null,
@@ -70,7 +70,6 @@ class HCWSetup {
                 delete HCW.temp.foreceupdateFrame;
                 HCWRender.updateFrame();
             }
-
         }).catch(error => {
             console.error("Error loading scripts:", error);
         });
@@ -205,7 +204,6 @@ class HCWDB {
         const key = locationId.toString();
         if (this._locationMap.has(key)) return this._locationMap.get(key);
 
-        // Fallback sync if map missed an inline update
         this._syncIndexes();
         return this._locationMap.get(key) || null;
     }
@@ -214,7 +212,6 @@ class HCWDB {
         if (windowId == null) return null;
         if (this._windowsMap.has(windowId)) return this._windowsMap.get(windowId);
 
-        // Fallback sync if map missed an inline update
         this._syncIndexes();
         return this._windowsMap.get(windowId) || null;
     }
@@ -308,7 +305,6 @@ class HCWDB {
 }
 
 class HCWPointerOverride {
-    /* Used to set Focus on contextFields, to get keyboard/... interactions as long as focus is provided */
     static setFocusFieldToContextWindow(contextWindow) {
         HCW.pointer.focusedField = contextWindow;
     }

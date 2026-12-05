@@ -1,16 +1,10 @@
-/**
- * FGMShowLoader — controller of the show loader window (HCWShowField).
- *
- * The show files live on the console server (./shows). The running show is
- * only written when Save is pressed (no autosave); changes since then show as
- * "unsaved changes". Open / New / Upload switch every connected remote to that
- * show — with unsaved changes they first ask: save, don't save or cancel.
- * Delete moves a file to ./shows/.trash (the open show cannot be deleted).
- *
- *   FGMShowLoader.open()
+/*
+ * FGMShowLoader: controller of the show loader window (HCWShowField). Lists the
+ * show files on the server and handles save, save as, open, new, rename,
+ * download and upload.
  */
-class FGMShowLoader {
 
+class FGMShowLoader {
     static get MODAL() { return { ID: 1016, LOCATION_ID: '0.016' }; }
     static get CLOSE_EVENT() { return 'ACTION_SHOW_LOADER_CLOSE'; }
     static get REFRESH_MS() { return 3000; }
@@ -42,7 +36,6 @@ class FGMShowLoader {
         HCWDB.addWindows([win]);
         win.setHidden(false);
 
-        // live: the save time / file list every few seconds, and whenever the server sends a show
         let alive = true;
         const refresh = async () => {
             await this._load();
@@ -50,7 +43,7 @@ class FGMShowLoader {
         };
         const unsubscribe = ConsoleLink.on((event, msg) => {
             if (event === 'full' || event === 'connection') refresh();
-            else if (event === 'state' && msg && msg.file && alive) field.setData(this._collect());   // saved / unsaved
+            else if (event === 'state' && msg && msg.file && alive) field.setData(this._collect());
         });
         const timer = setInterval(refresh, this.REFRESH_MS);
         field.setData(this._collect());
@@ -63,8 +56,8 @@ class FGMShowLoader {
                     this.CLOSE_EVENT
                 );
                 if (GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED) {
-                    if (field._sub) continue;                  // keyboard open
-                    if (field.cancelDialog()) continue;        // tap outside a dialog = Cancel
+                    if (field._sub) continue;
+                    if (field.cancelDialog()) continue;
                 }
                 break;
             }
@@ -91,14 +84,11 @@ class FGMShowLoader {
         const s = this._state;
         return {
             connected: !!ConsoleLink.connected,
-            // ConsoleLink.file is pushed by the server on every change of saved / unsaved — the newest
             info: { name: FGMShowHandler.getName(), ...(s.info || {}), ...(ConsoleLink.file || {}) },
             files: s.files || [],
             error: s.error
         };
     }
-
-    // ── sub dialogs (keyboard) ───────────────────────────────────────────
 
     static async _sub(field, fn) {
         field._sub = true;
@@ -119,7 +109,6 @@ class FGMShowLoader {
         })).then(v => v === null || v === undefined ? null : String(v).trim());
     }
 
-    /** File picker for a show .json from this computer → File or null. */
     static _pickFile() {
         return new Promise((resolve) => {
             const input = document.createElement('input');
@@ -131,10 +120,6 @@ class FGMShowLoader {
         });
     }
 
-    /**
-     * Before the running show is replaced: confirm — and with unsaved changes,
-     * ask whether to save them first. Resolves true to go on.
-     */
     static async _leaveCurrent(field, { title, text, yes }) {
         const info = await ConsoleLink.Show.info().catch(() => ConsoleLink.file || {});
         const cur = FGMShowHandler.getName();
@@ -152,8 +137,6 @@ class FGMShowLoader {
         return true;
     }
 
-    // ── what the field reports ───────────────────────────────────────────
-
     static async handle(field, intent, data = {}) {
         try {
             await this._handle(field, intent, data);
@@ -163,7 +146,6 @@ class FGMShowLoader {
         }
         await this._load();
         field.setData(this._collect());
-        // a show switch re-applies the layout: keep the loader in front
         const open = this._field();
         if (open && intent !== 'close') FGMModal.showOnly(open.win);
     }

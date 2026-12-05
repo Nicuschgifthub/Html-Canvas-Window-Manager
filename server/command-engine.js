@@ -1,37 +1,14 @@
-/**
- * CommandEngine — runs the command lines the remotes send for control surface
- * input. A line is what a user did, the server decides what it means
- * (assignments in Mapping, pools in Pools, the programmer).
- *
- *   Fader 1.003 At value 0.75                  0..1   (also Encoder / CustomEncoder)
- *   XYPad 1.006 At pan 0.5 tilt 0.25           0..1
- *   ColorMap 1.007 At r 255 g 0 b 0 w 0 a 0 u 0  0..255
- *   Select toggle 101 | add 101 102 | remove 101 | replace 101 102
- *   Select all | none | next | prev
- *   Key store | make | delete | label | move | selectAll | clearSelection | clear | highlight | next | prev
- *   Pool pool_type_color 5                     tap on a pool slot (recall, or the armed STORE / …)
- *   ChannelSet Gobo1 'Gobo 3'                  named channel set on the selection
- *   Page 3                                     tap on a page button — only does something while
- *                                              LABEL is armed (asks that remote for the page name);
- *                                              switching pages is local to each remote
- *   Disarm                                     cancel an armed STORE / MAKE / DELETE / LABEL / MOVE
- *   Highlight [on | off | toggle]
- *   Clear                                      same as Key clear
- *   Seq 1 Go | Back | Pause | Off | Release    sequence playback (Seq = Sequence)
- *   Seq 1 Goto 3.5
- *   Store Seq 1 [Cue 3] [merge | overwrite]    programmer → cue (no cue = append, existing cue
- *                                              without merge / overwrite → the remote asks)
- *
- * Keywords are case-insensitive. Quoted tokens ('…' or "…") keep spaces.
+/*
+ * CommandEngine: runs the command lines remotes send (Select, Seq Go / Back,
+ * Store, control values …) on the console state.
  */
-class CommandEngine {
 
+class CommandEngine {
     static tokenize(line) {
         const tokens = String(line || '').match(/'[^']*'|"[^"]*"|[^\s]+/g) || [];
         return tokens.map(t => (/^(['"]).*\1$/.test(t) ? t.slice(1, -1) : t));
     }
 
-    /** "At value 0.5" / "At pan 0.1 tilt 0.2" → { value: 0.5 } / { pan: 0.1, tilt: 0.2 } */
     static pairs(tokens) {
         const out = {};
         for (let i = 0; i + 1 < tokens.length; i += 2) {
@@ -51,7 +28,6 @@ class CommandEngine {
         };
     }
 
-    /** Run one line. Returns { ok: true } or { ok: false, error }. */
     static run(line) {
         const tokens = CommandEngine.tokenize(line);
         if (!tokens.length) return { ok: false, error: 'empty command' };
@@ -119,7 +95,6 @@ class CommandEngine {
         }
     }
 
-    /** Seq <slot> Go | Back | Pause | Off | Release | Goto <cue> */
     static _sequence(rest) {
         const slot = Number(rest[0]);
         const action = (rest[1] || 'go').toLowerCase();
@@ -141,7 +116,6 @@ class CommandEngine {
         }
     }
 
-    /** Store Seq <slot> [Cue <no>] [merge | overwrite] */
     static _store(rest) {
         const words = rest.map(t => t.toLowerCase());
         if (words[0] !== 'seq' && words[0] !== 'sequence') return { ok: false, error: 'Store Seq <slot> [Cue <no>] [merge | overwrite]' };
@@ -173,7 +147,6 @@ class CommandEngine {
                 Programmer.select(fids, mode);
                 return { ok: true };
             default: {
-                // "Select 101 102" = replace
                 const direct = rest.map(Number).filter(Number.isFinite);
                 if (direct.length) { Programmer.select(direct, 'replace'); return { ok: true }; }
                 return { ok: false, error: 'Select toggle|add|remove|replace <fid …> | all | none | next | prev' };

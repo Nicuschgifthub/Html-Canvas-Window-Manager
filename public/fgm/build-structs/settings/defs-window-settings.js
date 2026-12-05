@@ -1,3 +1,9 @@
+/*
+ * Registers the "window-settings" builder: the settings menu shown when a
+ * window is edited (label, location, colours, function/assignment and field
+ * specific options for faders, encoders, colour maps, fixture sheet, …).
+ */
+
 _DEFS_STORE.add('window-settings', (input) => {
     const { targetContext } = input;
     const currentType = targetContext ? targetContext.getType() : '';
@@ -6,7 +12,7 @@ _DEFS_STORE.add('window-settings', (input) => {
         {
             label: "Label",
             getValue: () => targetContext.getLabel(),
-            getKeyboardValue: () => targetContext.getLabel(), // Overridden for strings
+            getKeyboardValue: () => targetContext.getLabel(),
             setterFunction: (value) => targetContext.setUserLabel(value.trim()),
             isReadOnly: false,
             setterValueVerify: (newValue) => {
@@ -19,7 +25,7 @@ _DEFS_STORE.add('window-settings', (input) => {
         {
             label: "Location ID",
             getValue: () => targetContext.getLocationId(),
-            getKeyboardValue: () => targetContext.getLocationId(), // Overridden for strings
+            getKeyboardValue: () => targetContext.getLocationId(),
             setterFunction: (value) => {
                 FGMMapping.moveLocation(targetContext.getLocationId(), value);
                 targetContext.setLocationId(value);
@@ -35,14 +41,12 @@ _DEFS_STORE.add('window-settings', (input) => {
                 return { valid: true, infoText: "" };
             }
         },
-        // What the control does (fixture attribute, fixture select, …)
         {
             label: "Function",
             _onlyIf: () => FGMMapping.isAssignable(targetContext),
             getValue: () => FGMMapping.describe(FGMMapping.get(targetContext.getLocationId())),
             onPress: () => FGMAssignPanel.chooseFor(targetContext)
         },
-        // Fixture sheet
         {
             label: "Columns",
             _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.FIXTURE_SHEET,
@@ -55,7 +59,6 @@ _DEFS_STORE.add('window-settings', (input) => {
             getValue: () => (FGMFixtureSheet.DISPLAY_MODES.find(m => m.value === (targetContext.getSheetOptions().display || 'auto')) || {}).label,
             onPress: () => FGMFixtureSheet.chooseDisplay(targetContext)
         },
-        // Faders
         {
             label: "Fader Value",
             _isNumeric: true,
@@ -63,7 +66,6 @@ _DEFS_STORE.add('window-settings', (input) => {
             getValue: () => targetContext.getDMX(),
             setterFunction: (v) => targetContext.setDMX(v)
         },
-        // Encoders (Standard & Custom)
         {
             label: "Outer Value (V1)",
             _isNumeric: true,
@@ -78,7 +80,6 @@ _DEFS_STORE.add('window-settings', (input) => {
             getValue: () => targetContext.getV2_DMX(),
             setterFunction: (v) => targetContext.setDMX(targetContext.getV1_DMX(), v)
         },
-        // Color Maps
         { label: "Hue", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getH_DMX(), setterFunction: (v) => { targetContext.setH_DMX(v); targetContext._trigger(); } },
         { label: "Saturation", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getS_DMX(), setterFunction: (v) => { targetContext.setS_DMX(v); targetContext._trigger(); } },
         { label: "Brightness (V)", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getV_DMX(), setterFunction: (v) => { targetContext.setV_DMX(v); targetContext._trigger(); } },
@@ -88,7 +89,6 @@ _DEFS_STORE.add('window-settings', (input) => {
         { label: "White LED", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getColors().white, setterFunction: (v) => { targetContext.setColor({ white: v }); targetContext._trigger(); } },
         { label: "Amber LED", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getColors().amber, setterFunction: (v) => { targetContext.setColor({ amber: v }); targetContext._trigger(); } },
         { label: "UV LED", _isNumeric: true, _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT, getValue: () => targetContext.getColors().uv, setterFunction: (v) => { targetContext.setColor({ uv: v }); targetContext._trigger(); } },
-        // Pan / Tilt Pad (XY Pad)
         {
             label: "Pan Value (DMX)",
             _isNumeric: true,
@@ -109,7 +109,6 @@ _DEFS_STORE.add('window-settings', (input) => {
                 targetContext.setPanTilt(targetContext.pan, normTilt);
             }
         },
-        // 3D Stage Viewer
         {
             label: "Camera Yaw (°)",
             _isNumeric: true,

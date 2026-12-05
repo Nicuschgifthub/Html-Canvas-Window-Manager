@@ -1,5 +1,9 @@
-class FGMWindowManager {
+/*
+ * FGMWindowManager: builds the default window setup (page menu, config menu)
+ * and creates new windows when the user drags a box on the background.
+ */
 
+class FGMWindowManager {
     static buildDefaultSetup(onlyReturnWindows = false) {
         const windows = [this._getPageMenu(), this._getSettingsMenu()];
 
@@ -104,7 +108,6 @@ class FGMWindowManager {
                 return new HCWColorMapField(`ColorMap ${locationId}`).setLocationId(locationId);
             },
             presetGroup() {
-                // starts unassigned: its buttons offer what it can become (Fixture Select, pools …)
                 const field = new HCWPresetField(`Presets ${locationId}`).setLocationId(locationId);
                 FGMMapping._buildSetupPresets(field);
                 return field;

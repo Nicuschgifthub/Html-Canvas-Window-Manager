@@ -1,3 +1,9 @@
+/*
+ * FGMWindowSettings: opens the settings menu of a window (when its edge is
+ * clicked), runs the edit loop and applies changes such as label, location,
+ * size, colours and assignment.
+ */
+
 class FGMWindowSettings {
     static async openAndAwaitWindowSettings(targetWindow) {
         const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition(1);
@@ -120,7 +126,6 @@ class FGMWindowSettings {
         const { rowIndex, colIndex } = resolvedAction;
         const definition = rowDefinitions[rowIndex];
 
-        // rows with their own flow (e.g. "Function" → assignment chooser)
         if (colIndex === 1 && definition && typeof definition.onPress === 'function') {
             settingsWindow.setHidden(true);
             try {

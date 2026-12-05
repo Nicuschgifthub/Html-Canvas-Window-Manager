@@ -1,18 +1,13 @@
-/**
- * Output panel — the DMX monitor of one universe (every patched address with
- * its fixture, attribute and value, as the server outputs it).
- *
- * The output settings themselves (Art-Net, sACN, universes, nodes) live in the
- * Output & Network window: FGMNetwork / HCWNetworkField.
+/*
+ * FGMOutputPanel: DMX monitor of one universe (every patched address with
+ * fixture, attribute and value) and the entry to the Output & Network window.
  */
-class FGMOutputPanel {
 
-    /** Opens the Output & Network window (kept for older callers). */
+class FGMOutputPanel {
     static open() {
         return FGMNetwork.open('artnet');
     }
 
-    /** Every patched address of a universe with its fixture, attribute and value. */
     static async monitor(universe) {
         while (true) {
             const data = DMXOutput.getUniverse(universe);

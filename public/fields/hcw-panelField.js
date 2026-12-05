@@ -1,20 +1,9 @@
-/**
- * HCWPanelField — base of the full-screen "panel" fields (Output & Network,
- * Show loader): title bar, a nav column on the left, scrolling cards on the
- * right, in-field confirm / choose dialogs. Same look as the Effect Engine
- * (flat square buttons, green accent bar, #111 panels with a header bar).
- *
- *   ┌ title ───────────────────────────────────────── status ─ ✕ ┐
- *   │ SECTION       │  card                                       │
- *   │  item      ●  │   label ............ [ value box       ✎ ]   │
- *   │  item         │   label ............ [ seg | seg | seg ]    │
- *   └───────────────┴─────────────────────────────────────────────┘
- *
- * The field only draws and reports what was tapped (_report(intent, data),
- * overridden by the subclass to call its controller). Subclasses implement
- * _navItems(n, d), _renderPage(ctx, x, y, w, d) and _titleStatus(d).
- * Styles: GS.FIELDS.PANEL.
+/*
+ * HCWPanelField: base class of the full-screen panel fields (Output & Network,
+ * Show loader): title bar, nav column, scrolling pages, in-field dialogs and
+ * pickers.
  */
+
 class HCWPanelField extends HCWBaseField {
     constructor(label = 'Panel') {
         super(label);
@@ -23,7 +12,7 @@ class HCWPanelField extends HCWBaseField {
 
         this.modal = false;
         this.page = null;
-        this.nodeId = null;             // id of what the page shows (node, route, file …)
+        this.nodeId = null;
         this.data = null;
 
         this.titleHeight = 28;
@@ -35,7 +24,7 @@ class HCWPanelField extends HCWBaseField {
         this.message = '';
         this._messageUntil = 0;
 
-        this.showNav = true;            // false: one page, no nav column
+        this.showNav = true;
 
         this.renderProps = { targets: [], zones: {} };
     }
@@ -47,8 +36,6 @@ class HCWPanelField extends HCWBaseField {
     static plural(n, word) {
         return `${n} ${word}${n === 1 ? '' : 's'}`;
     }
-
-    // ── state from the controller ────────────────────────────────────────
 
     setData(data) {
         this.data = data;
@@ -75,7 +62,6 @@ class HCWPanelField extends HCWBaseField {
         if (message) setTimeout(() => this.updateFrame(), ms + 20);
     }
 
-    /** In-field confirm dialog. Resolves true (yes) or false (no / cancelled). */
     confirm({ title, text = '', yes = 'OK', no = 'Cancel', danger = false }) {
         if (this._dialog) this._dialog.resolve(false);
         return new Promise(resolve => {
@@ -84,7 +70,6 @@ class HCWPanelField extends HCWBaseField {
         });
     }
 
-    /** In-field picker: options [{ label, sub?, value }]. Resolves the value, or null when cancelled. */
     choose({ title, text = '', options = [] }) {
         if (this._dialog) this.cancelDialog();
         return new Promise(resolve => {
@@ -102,10 +87,7 @@ class HCWPanelField extends HCWBaseField {
         return true;
     }
 
-    /** What was tapped → the controller. */
     _report(intent, data = {}) { }
-
-    // ── interaction ──────────────────────────────────────────────────────
 
     _zoneAt(x, y) {
         const z = this.renderProps.zones;
@@ -164,8 +146,6 @@ class HCWPanelField extends HCWBaseField {
         return !!(d && !d.moved && d.target && d.target.id === id);
     }
 
-    // ── drawing primitives ───────────────────────────────────────────────
-
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 0) return '';
@@ -174,7 +154,6 @@ class HCWPanelField extends HCWBaseField {
         return text + '…';
     }
 
-    /** Rectangle path — square like every other HCW field (r kept for call compatibility). */
     _rr(ctx, x, y, w, h, r = 0) {
         ctx.beginPath();
         ctx.rect(x, y, w, h);
@@ -190,14 +169,12 @@ class HCWPanelField extends HCWBaseField {
     _target(zone, x, y, w, h, opts = {}) {
         const id = opts.id || `${opts.intent || 'local'}|${JSON.stringify(opts.data || {})}|${opts.key || ''}`;
         const t = { zone, x, y, w, h, id, ...opts };
-        // only what is visible inside its zone can be hit
         const z = this.renderProps.zones[zone];
         if (z && (y + h < z.y || y > z.y + z.h)) return t;
         this.renderProps.targets.push(t);
         return t;
     }
 
-    /** Flat button, the same as the Effect Engine: active = green bar at the bottom. */
     _button(ctx, zone, x, y, w, h, label, opts = {}) {
         const B = GS.UI.BUTTON;
         const t = this._target(zone, x, y, w, h, opts);
@@ -219,7 +196,6 @@ class HCWPanelField extends HCWBaseField {
         return t;
     }
 
-    /** options: [{ label, value }] as a row of flat buttons (gap 4) — tap reports intent with { ...data, value } */
     _segmented(ctx, zone, x, y, w, h, options, current, intent, data = {}) {
         const gap = 4;
         const bw = (w - gap * (options.length - 1)) / options.length;
@@ -230,7 +206,6 @@ class HCWPanelField extends HCWBaseField {
         });
     }
 
-    /** On / off as one flat button (ON = active green), same size everywhere. */
     _switch(ctx, zone, x, y, on, opts) {
         const w = 58, h = 30;
         this._button(ctx, zone, x, y, w, h, on ? 'ON' : 'OFF', { ...opts, active: on });
@@ -244,7 +219,6 @@ class HCWPanelField extends HCWBaseField {
         ctx.fill();
     }
 
-    /** Small square tag (like the window tags), coloured by state. */
     _pill(ctx, x, y, text, color, align = 'left') {
         ctx.font = GS.FONTS.TINY_BOLD;
         const w = ctx.measureText(text).width + 12, h = 16;
@@ -255,7 +229,6 @@ class HCWPanelField extends HCWBaseField {
         return w;
     }
 
-    /** Panel (flat, like the Effect Engine panels) + title; returns the body top. */
     _card(ctx, x, y, w, h, title) {
         const C = GS.FIELDS.PANEL;
         ctx.fillStyle = C.CARD_BG;
@@ -271,7 +244,6 @@ class HCWPanelField extends HCWBaseField {
 
     static get ROW_H() { return 46; }
 
-    /** label on the left, tappable value box on the right (hint is ignored: keep it plain) */
     _valueRow(ctx, zone, x, y, w, label, value, { hint = null, hintColor = null, intent = null, data = {}, mono = true, disabled = false } = {}) {
         const C = GS.FIELDS.PANEL;
         const labelW = Math.min(220, w * 0.42);
@@ -293,7 +265,6 @@ class HCWPanelField extends HCWBaseField {
         if (t) this._text(ctx, '✎', boxX + boxW - 14, by + boxH / 2, { font: GS.FONTS.LABEL, color: C.HINT, align: 'right' });
     }
 
-    /** label on the left, segmented control on the right */
     _segRow(ctx, zone, x, y, w, label, options, current, intent, data = {}, hint = null) {
         const C = GS.FIELDS.PANEL;
         const labelW = Math.min(220, w * 0.42);
@@ -320,8 +291,6 @@ class HCWPanelField extends HCWBaseField {
         });
         return lines;
     }
-
-    // ── render ───────────────────────────────────────────────────────────
 
     render(w) {
         const ctx = HCW.ctx;
@@ -381,20 +350,10 @@ class HCWPanelField extends HCWBaseField {
         if (text) this._text(ctx, text, right, y + h / 2, { font: GS.FONTS.SMALL, color: color || GS.PALETTE.TEXT_SECONDARY, align: 'right', maxW: sx * 0.55 });
     }
 
-    /** Right side of the title bar: { text, color } (a flash() message wins). */
     _titleStatus(d) {
         return d.connected === false ? { text: '⚠ server not connected', color: GS.STATUS.OFFLINE } : { text: '' };
     }
 
-    // ── navigation ───────────────────────────────────────────────────────
-
-    /**
-     * The nav column. Subclasses fill it in _navItems(n, d) with
-     *   n.section(title, { label, intent }?)   small heading (+ button on the right)
-     *   n.item(page, id, line1, line2, status?, height?)   tap = setPage(page, id)
-     *          status: { text, color } (tag on the right) or { color } (dot)
-     *   n.gap(px)
-     */
     _renderNav(ctx, x, y, w, h, d) {
         const C = GS.FIELDS.PANEL;
         this.renderProps.zones.nav = { x, y, w, h };
@@ -417,7 +376,7 @@ class HCWPanelField extends HCWBaseField {
                 cy += 30;
             },
             item: (page, id, line1, line2, status = null, itemH = 40) => {
-                itemH = 40;             // one line, like the page buttons
+                itemH = 40;
                 const active = this._navActive(page, id);
                 const t = this._target('nav', x + pad, cy, w - pad * 2, itemH, {
                     key: `${page}|${id || ''}`, local: () => this.setPage(page, id)
@@ -449,10 +408,6 @@ class HCWPanelField extends HCWBaseField {
         return this.page === page && (id == null || this.nodeId === id);
     }
 
-    // ── content ──────────────────────────────────────────────────────────
-
-    // ── content pages ────────────────────────────────────────────────────
-
     _renderContent(ctx, x, y, w, h, d) {
         const zone = { x, y, w, h };
         this.renderProps.zones.content = zone;
@@ -476,7 +431,6 @@ class HCWPanelField extends HCWBaseField {
         this._maxScroll.content = Math.max(0, cy - top + pad - h);
         this.scroll.content = Math.min(this.scroll.content, this._maxScroll.content);
 
-        // scrollbar
         if (this._maxScroll.content > 0) {
             const trackH = h - 8;
             const thumbH = Math.max(30, trackH * h / (h + this._maxScroll.content));
@@ -488,18 +442,14 @@ class HCWPanelField extends HCWBaseField {
         ctx.restore();
     }
 
-    /** Draws the current page from (x, y), content width w; returns the bottom y. */
     _renderPage(ctx, x, y, w, d) {
         return y;
     }
 
-    /** Page heading — just the title (the sub text is not shown: keep it plain). */
     _pageTitle(ctx, x, y, w, title, sub) {
         this._text(ctx, title, x, y + 10, { font: GS.FONTS.HEADER, maxW: w });
         return y + 30;
     }
-
-    // ── dialog ───────────────────────────────────────────────────────────
 
     _renderDialog(ctx, x, y, sx, sy) {
         const C = GS.FIELDS.PANEL;

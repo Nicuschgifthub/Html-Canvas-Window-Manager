@@ -1,20 +1,12 @@
-/**
- * DMXOutput — the webpage's view of the console server's output.
- *
- * The server (server/console-engine.js) renders patch + programmer + effects +
- * highlight + Pan/Tilt invert into DMX and sends Art-Net. This class only:
- *   - reads the Art-Net settings (show file settings.artnet) and sends changes to the server
- *   - mirrors the rendered universes the server sends back (~10 Hz) for the monitor
- *   - mirrors the server status (packets, errors, effects running …)
- *
- * Settings: { enabled, ip, port, universeStart, rate }   (rate = output rate of every protocol)
- * sACN settings (show file settings.sacn): { enabled, mode, ip, universeStart, priority, sourceName }
- * Universe 1 of the patch is sent as Art-Net port-address `universeStart` (default 0).
+/*
+ * DMXOutput: the webpage's mirror of the console server's DMX output and output
+ * settings (values per universe, status).
  */
+
 class DMXOutputEngine {
     constructor() {
-        this.universes = new Map();     // universe (1-based) → Uint8Array(512), as the server outputs it
-        this.status = null;             // last status message from the server
+        this.universes = new Map();
+        this.status = null;
         this.stats = { packets: 0, errors: 0, lastError: null };
         this.sacnStats = { packets: 0, errors: 0, lastError: null };
         this._listeners = [];
@@ -32,7 +24,6 @@ class DMXOutputEngine {
         return show.settings.artnet;
     }
 
-    /** Changes go to the server (it owns the show) — every remote gets the new settings back. */
     async updateSettings(changes) {
         await ConsoleLink.Show.setArtnet(changes);
         this._emit('settings', this.getSettings());
@@ -59,20 +50,16 @@ class DMXOutputEngine {
         return ConsoleLink.connected;
     }
 
-    // ── mirrored output ──────────────────────────────────────────────────
-
     getUniverse(u) {
         return this.universes.get(u) || new Uint8Array(512);
     }
 
-    /** Current output of one channel of a fixture: { raw, bytes[] } */
     readChannel(fixture, channel) {
         const uni = this.getUniverse(fixture.getBreakStart(channel.dmxBreak).universe);
         const bytes = fixture.getChannelAddresses(channel).map(a => uni[a.address - 1] || 0);
         return { raw: bytes.reduce((acc, b) => acc * 256 + b, 0), bytes };
     }
 
-    /** Binary frame: ['D'] then per universe [u16 LE universe][512 bytes]. */
     _onFrame(buffer) {
         const view = new DataView(buffer);
         const next = new Map();
@@ -92,8 +79,6 @@ class DMXOutputEngine {
         this.sacnStats = { packets: s.packets || 0, errors: s.errors || 0, lastError: s.lastError || null };
         this._emit('status', status);
     }
-
-    // ── events ───────────────────────────────────────────────────────────
 
     on(callback) {
         this._listeners.push(callback);

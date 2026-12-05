@@ -1,17 +1,20 @@
+/*
+ * HCW3DViewerField: canvas field that draws a simple 3D stage view (floor,
+ * truss, moving heads, cubes) with an orbit camera.
+ */
+
 class HCW3DViewerField extends HCWBaseField {
     constructor(label = '3D Stage View') {
         super(label);
         this.className = 'HCW3DViewerField';
         this._insertClassKeyword();
 
-        // 3D Camera State
         this.yaw = -0.5;
         this.pitch = 0.4;
         this.zoom = 1.0;
         this.autoRotate = false;
         this.activePreset = 'Stage';
 
-        // Interactive Orbit State
         this._isDragging = false;
         this._lastMouseX = 0;
         this._lastMouseY = 0;
@@ -39,7 +42,6 @@ class HCW3DViewerField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.VIEWER_3D;
     }
 
-    // Perspective projection with Y-then-X orbit rotation
     _project3D(x, y, z, cx, cy, fov = 450) {
         const cosY = Math.cos(this.yaw);
         const sinY = Math.sin(this.yaw);
@@ -51,7 +53,6 @@ class HCW3DViewerField extends HCWBaseField {
         const y2 = y * cosP - z1 * sinP;
         const z2 = y * sinP + z1 * cosP;
 
-        // Perspective depth scale multiplied directly by camera zoom factor
         const baseDistance = 450;
         const scale = (fov / (fov + z2 + baseDistance)) * this.zoom;
 
@@ -63,13 +64,11 @@ class HCW3DViewerField extends HCWBaseField {
         };
     }
 
-    // Stage floor with two-tone grid
     _renderFloor(ctx, cx, cy) {
         const gridSize = 300;
         const step = 60;
-        const floorY = 120; // World Y of floor
+        const floorY = 120;
 
-        // Draw filled grid squares alternating dark/darker
         for (let xi = -gridSize; xi < gridSize; xi += step) {
             for (let zi = -gridSize; zi < gridSize; zi += step) {
                 const p1 = this._project3D(xi, floorY, zi, cx, cy);
@@ -92,7 +91,6 @@ class HCW3DViewerField extends HCWBaseField {
             }
         }
 
-        // Grid lines over top
         ctx.strokeStyle = GS.FIELDS.VIEWER_3D.GRID;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -107,7 +105,6 @@ class HCW3DViewerField extends HCWBaseField {
         }
         ctx.stroke();
 
-        // Center axis lines
         ctx.strokeStyle = GS.FIELDS.VIEWER_3D.AXIS;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -120,22 +117,17 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.stroke();
     }
 
-    // Render a full moving head fixture with true 3D ray-plane floor intercept & dual-layer volumetric beam
     _renderMovingHeadFixture(ctx, cx, cy, wx, color = GS.FIELDS.VIEWER_3D.DEFAULT_BEAM, panNorm = 0.5, tiltNorm = 0.6) {
         const floorY = 120;
         const mountY = -120;
         const mountX = wx;
 
-        // --- 1. Base Mount & Yoke 3D Geometry ---
         const yokeSpread = 18;
         const yokeBottom = mountY + 65;
 
-        // Pan angle rotates Yoke around Y axis (-135° to +135°)
         const panAngle = (panNorm - 0.5) * Math.PI * 1.5;
-        // Tilt angle rotates Head around local X axis (-100° to +100°)
         const tiltAngle = (tiltNorm - 0.5) * Math.PI * 1.1;
 
-        // Yoke 3D offsets with Pan rotation
         const yokeCosP = Math.cos(panAngle);
         const yokeSinP = Math.sin(panAngle);
 
@@ -144,7 +136,6 @@ class HCW3DViewerField extends HCWBaseField {
         const yokeR1 = this._project3D(mountX + yokeSpread * yokeCosP, mountY, yokeSpread * yokeSinP, cx, cy);
         const yokeR2 = this._project3D(mountX + yokeSpread * yokeCosP, yokeBottom, yokeSpread * yokeSinP, cx, cy);
 
-        // Draw Yoke Structure
         ctx.strokeStyle = GS.FIELDS.VIEWER_3D.YOKE;
         ctx.lineWidth = 4;
         ctx.beginPath();
@@ -156,13 +147,10 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        // --- 2. Head Center & Direction Vector ---
         const headX = mountX;
         const headY = yokeBottom;
         const headZ = 0;
 
-        // Direction Vector D = (Dx, Dy, Dz) derived from Pan (yaw) & Tilt (pitch)
-        // When Tilt = 0, Dy = 1 (pointing straight down towards floor Y=120)
         const sinP = Math.sin(panAngle);
         const cosP = Math.cos(panAngle);
         const sinT = Math.sin(tiltAngle);
@@ -172,17 +160,15 @@ class HCW3DViewerField extends HCWBaseField {
         const Dy = cosT;
         const Dz = sinT * cosP;
 
-        // Lens Origin in 3D (offset 16 units along direction D from head center)
         const lensR = 16;
         const lensX = headX + Dx * lensR;
         const lensY = headY + Dy * lensR;
         const lensZ = headZ + Dz * lensR;
         const lensPt = this._project3D(lensX, lensY, lensZ, cx, cy);
 
-        // --- 3. Ray-Plane Intersection Math (Floor Y = 120) ---
         const deltaY = floorY - lensY;
         let hitsFloor = false;
-        let tCenter = 400; // max length in air if not hitting floor
+        let tCenter = 400;
 
         if (Dy > 0.03) {
             const tIntersect = deltaY / Dy;
@@ -197,11 +183,9 @@ class HCW3DViewerField extends HCWBaseField {
         const hitCenterZ = lensZ + Dz * tCenter;
         const hitCenterPt = this._project3D(hitCenterX, hitCenterY, hitCenterZ, cx, cy);
 
-        // --- 4. Volumetric Cone & Floor Intercept Polygon Calculations ---
-        const beamAngleRad = 16 * (Math.PI / 180); // 16 degree beam cone
+        const beamAngleRad = 16 * (Math.PI / 180);
         const tanHalfAngle = Math.tan(beamAngleRad / 2);
 
-        // Perpendicular Basis Vectors U and V for Cone Sampling
         let Ux = 1, Uy = 0, Uz = 0;
         const horizLen = Math.sqrt(Dx * Dx + Dz * Dz);
         if (horizLen > 0.001) {
@@ -222,7 +206,6 @@ class HCW3DViewerField extends HCWBaseField {
             const cosA = Math.cos(a);
             const sinA = Math.sin(a);
 
-            // Ray direction for sample perimeter ray
             const Rx = Dx + tanHalfAngle * (cosA * Ux + sinA * Vx);
             const Ry = Dy + tanHalfAngle * (cosA * Uy + sinA * Vy);
             const Rz = Dz + tanHalfAngle * (cosA * Uz + sinA * Vz);
@@ -252,16 +235,13 @@ class HCW3DViewerField extends HCWBaseField {
             boundaryPts2D.push(this._project3D(pt3D.x, pt3D.y, pt3D.z, cx, cy));
         }
 
-        // --- 5. Step A: Render Floor Intercept Light Pool & Surface Reflection ---
         if (hitsFloor) {
-            // Calculate floor pool radius for gradient scaling
             let maxPoolRadius = 5;
             boundaryPts2D.forEach(pt => {
                 const d = Math.hypot(pt.x - hitCenterPt.x, pt.y - hitCenterPt.y);
                 if (d > maxPoolRadius) maxPoolRadius = d;
             });
 
-            // A1. Outer Floor Light Pool (Projected 3D Polygon)
             ctx.save();
             ctx.beginPath();
             ctx.moveTo(boundaryPts2D[0].x, boundaryPts2D[0].y);
@@ -282,24 +262,20 @@ class HCW3DViewerField extends HCWBaseField {
             ctx.fillStyle = poolGrad;
             ctx.fill();
 
-            // A2. Intense Inner Hotspot Spot
             ctx.beginPath();
             ctx.ellipse(hitCenterPt.x, hitCenterPt.y, Math.max(3, maxPoolRadius * 0.35), Math.max(2, maxPoolRadius * 0.2), 0, 0, Math.PI * 2);
             ctx.fillStyle = GS.FIELDS.VIEWER_3D.BEAM_HOTSPOT;
             ctx.fill();
 
-            // A3. Subtle Floor Specular Ring Outline
             ctx.strokeStyle = color + '88';
             ctx.lineWidth = 1.2;
             ctx.stroke();
             ctx.restore();
         }
 
-        // --- 6. Step B: Render Dual-Layer Volumetric Atmosphere Beam Cone ---
         ctx.save();
-        ctx.globalCompositeOperation = 'lighter'; // Additive blending for volumetric light realism!
+        ctx.globalCompositeOperation = 'lighter';
 
-        // B1. Outer Volumetric Haze Cone
         ctx.beginPath();
         ctx.moveTo(lensPt.x, lensPt.y);
         for (let i = 0; i < boundaryPts2D.length; i++) {
@@ -317,7 +293,6 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.fillStyle = beamGrad;
         ctx.fill();
 
-        // B2. Intense Inner Core Beam (Laser Shaft)
         const innerRatio = 0.45;
         ctx.beginPath();
         ctx.moveTo(lensPt.x, lensPt.y);
@@ -337,7 +312,6 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.fillStyle = coreGrad;
         ctx.fill();
 
-        // B3. Atmospheric Dust Strands (Subtle volumetric rays)
         ctx.strokeStyle = GS.FIELDS.VIEWER_3D.BEAM_DUST;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -350,11 +324,9 @@ class HCW3DViewerField extends HCWBaseField {
 
         ctx.restore();
 
-        // --- 7. Step C: Fixture Head Optics & Lens Bloom Flare ---
         const headPt = this._project3D(headX, headY, headZ, cx, cy);
         const headRadius = Math.max(5, 14 * headPt.scale);
 
-        // Head Housing Cylinder
         ctx.fillStyle = GS.FIELDS.VIEWER_3D.HEAD_BODY;
         ctx.strokeStyle = GS.FIELDS.VIEWER_3D.HEAD_BORDER;
         ctx.lineWidth = 1.5;
@@ -362,7 +334,6 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.arc(headPt.x, headPt.y, headRadius, 0, Math.PI * 2);
         ctx.fill(); ctx.stroke();
 
-        // Lens Flare / Source Bloom at Lens Position
         const flareR = Math.max(3, headRadius * 0.7);
         const flareGrad = ctx.createRadialGradient(lensPt.x, lensPt.y, 0, lensPt.x, lensPt.y, flareR * 1.8);
         flareGrad.addColorStop(0, GS.FIELDS.VIEWER_3D.LENS_FLARE);
@@ -376,28 +347,23 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.fill();
     }
 
-
-    // Render a section of truss bar spanning the stage
     _renderTruss(ctx, cx, cy, x1, x2, y, z) {
         const p1 = this._project3D(x1, y, z, cx, cy);
         const p2 = this._project3D(x2, y, z, cx, cy);
         const p3 = this._project3D(x2, y + 12, z + 12, cx, cy);
         const p4 = this._project3D(x1, y + 12, z + 12, cx, cy);
 
-        // Top chord
         ctx.strokeStyle = GS.FIELDS.VIEWER_3D.TRUSS_CHORD;
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
 
-        // Bottom chord
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y);
         ctx.stroke();
 
-        // Cross diagonals
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = GS.FIELDS.VIEWER_3D.TRUSS_DIAGONAL;
         const steps = 6;
@@ -424,7 +390,6 @@ class HCW3DViewerField extends HCWBaseField {
         }
     }
 
-    // Full stage scene: truss + 5 moving heads with back-to-front depth sorting
     _renderStage(ctx, cx, cy) {
         this._renderFloor(ctx, cx, cy);
         this._renderTruss(ctx, cx, cy, -240, 240, -120, 0);
@@ -437,7 +402,6 @@ class HCW3DViewerField extends HCWBaseField {
             { x: 180, pan: 0.62, tilt: 0.50, color: GS.FIELDS.VIEWER_3D.DEMO_BEAMS[4] }
         ];
 
-        // Sort fixtures back-to-front based on camera depth Z
         const sortedFixtures = fixturePositions.map(f => {
             const proj = this._project3D(f.x, -120, 0, cx, cy);
             return { ...f, depth: proj.depth };
@@ -448,14 +412,12 @@ class HCW3DViewerField extends HCWBaseField {
         });
     }
 
-    // Single moving head
     _renderSingleMovingHead(ctx, cx, cy) {
         this._renderFloor(ctx, cx, cy);
         this._renderTruss(ctx, cx, cy, -80, 80, -120, 0);
         this._renderMovingHeadFixture(ctx, cx, cy, 0, GS.FIELDS.VIEWER_3D.DEFAULT_BEAM, 0.5, 0.65);
     }
 
-    // Cube for testing
     _renderCube(ctx, cx, cy) {
         this._renderFloor(ctx, cx, cy);
 
@@ -532,7 +494,6 @@ class HCW3DViewerField extends HCWBaseField {
             this._pressedPreset = null;
             this.updateFrame();
         } else if (interaction.type === 'scroll') {
-            // Multiplicative geometric zoom: constant percentage scale change at all zoom levels
             const factor = interaction.deltaY > 0 ? 0.88 : 1.14;
             this.zoom = Math.max(0.02, Math.min(50.0, this.zoom * factor));
             this.updateFrame();
@@ -575,11 +536,9 @@ class HCW3DViewerField extends HCWBaseField {
             this.updateFrame();
         }
 
-        // 1. Background
         ctx.fillStyle = GS.FIELDS.VIEWER_3D.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
-        // 2. Header Bar
         ctx.fillStyle = GS.HEADER.BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
         ctx.fillStyle = GS.HEADER.ACCENT_LINE;
@@ -590,7 +549,6 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.textAlign = "left";
         ctx.fillText(this.getLabel(), x + 10, y + 18);
 
-        // Camera readout right side
         ctx.textAlign = "right";
         ctx.font = GS.FONTS.MONO_READOUT;
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
@@ -598,13 +556,11 @@ class HCW3DViewerField extends HCWBaseField {
         const degPitch = Math.round((this.pitch * 180) / Math.PI);
         ctx.fillText(`Y:${degYaw}° P:${degPitch}° Z:${this.zoom.toFixed(1)}x`, x + sx - 8, y + 18);
 
-        // 3. Viewport area
         const vpX = x + 4;
         const vpY = y + this.headerHeight + 4;
         const vpW = sx - 8;
         const vpH = sy - this.headerHeight - this.presetBarHeight - 10;
 
-        // Deep dark background with subtle vignette
         ctx.fillStyle = GS.FIELDS.VIEWER_3D.VIEWPORT_BG;
         ctx.fillRect(vpX, vpY, vpW, vpH);
 
@@ -621,14 +577,13 @@ class HCW3DViewerField extends HCWBaseField {
 
         this.renderProps.viewportArea = { x: vpX, y: vpY, w: vpW, h: vpH };
 
-        // 4. 3D scene clipped to viewport
         ctx.save();
         ctx.beginPath();
         ctx.rect(vpX, vpY, vpW, vpH);
         ctx.clip();
 
         const cx = vpX + vpW / 2;
-        const cy = vpY + vpH * 0.55; // Slightly below center so floor is visible
+        const cy = vpY + vpH * 0.55;
 
         if (this.activePreset === 'Stage') {
             this._renderStage(ctx, cx, cy);
@@ -638,13 +593,11 @@ class HCW3DViewerField extends HCWBaseField {
             this._renderCube(ctx, cx, cy);
         }
 
-        // Vignette overlay
         ctx.fillStyle = vignette;
         ctx.fillRect(vpX, vpY, vpW, vpH);
 
         ctx.restore();
 
-        // 5. Preset buttons row
         const btnY = vpY + vpH + 4;
         const btnH = this.presetBarHeight - 4;
         const gap = 4;

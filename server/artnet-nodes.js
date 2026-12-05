@@ -1,33 +1,17 @@
-/**
- * ArtNetNodes — finds the Art-Net nodes on the network and configures them.
- *
- * Discovery: ArtPoll goes to the directed broadcast of every IPv4 interface
- * every POLL_MS; every node answers with one ArtPollReply per bind index (a
- * node with 2 DMX ports often reports them as bind index 1 and 2, up to 4
- * ports each). The replies are kept per node (IP + MAC) with its ports.
- *
- * Configuration (unicast to the node, it answers with a new ArtPollReply):
- *   ArtAddress   short / long name, Net + Sub-Net + Universe of a port
- *                (= the 15-bit port-address), plus one command per packet:
- *                locate LED, merge HTP / LTP, Art-Net / sACN, direction,
- *                fail-safe, output style, RDM, cancel merge, clear output
- *   ArtIpProg    query or set IP, subnet mask, gateway, DHCP — the reply
- *                (ArtIpProgReply) is kept as node.ipProg
- *
- * Uses the ArtNetSender's socket: nodes answer to port 6454, so discovery only
- * works when that socket got 6454 (another lighting app on this computer can
- * hold it).
+/*
+ * ArtNetNodes: finds Art-Net nodes on the network (ArtPoll / ArtPollReply) and
+ * configures them (ArtAddress).
  */
+
 const os = require('os');
 
 const ARTNET_PORT = 6454;
 const POLL_MS = 3000;
-const OFFLINE_MS = 10000;     // no reply for this long → offline (kept in the list)
-const FORGET_MS = 5 * 60000;  // … and gone after this
+const OFFLINE_MS = 10000;
+const FORGET_MS = 5 * 60000;
 
 const OP = { POLL: 0x2000, POLL_REPLY: 0x2100, ADDRESS: 0x6000, IP_PROG: 0xf800, IP_PROG_REPLY: 0xf900 };
 
-/** ArtAddress commands. Port specific ones get the port index (0..3) added. */
 const CMD = {
     none: 0x00, cancelMerge: 0x01, ledNormal: 0x02, ledMute: 0x03, ledLocate: 0x04, resetRx: 0x05,
     failHold: 0x08, failZero: 0x09, failFull: 0x0a, failScene: 0x0b, failRecord: 0x0c,
@@ -40,11 +24,10 @@ const PORT_CMDS = new Set(['mergeLtp', 'directionOutput', 'directionInput', 'mer
 const FAILSAFE = ['hold', 'zero', 'full', 'scene'];
 
 class ArtNetNodes {
-    /** @param {ArtNetSender} sender  owns the UDP socket */
     constructor(sender) {
         this.sender = sender;
-        this.binds = new Map();      // `${ip}|${bindIndex}` → parsed ArtPollReply
-        this.ipProg = new Map();     // ip → last ArtIpProgReply
+        this.binds = new Map();
+        this.ipProg = new Map();
         this.lastPoll = 0;
         this.onChange = null;
         sender.onPacket = (msg, rinfo) => this._receive(msg, rinfo);
@@ -52,35 +35,29 @@ class ArtNetNodes {
         setTimeout(() => this.poll(), 500);
     }
 
-    // ── packets ──────────────────────────────────────────────────────────
-
     static header(opCode, length) {
         const p = Buffer.alloc(length);
         p.write('Art-Net', 0, 'ascii');
         p.writeUInt16LE(opCode, 8);
-        p[10] = 0; p[11] = 14;                           // protocol version 14
+        p[10] = 0; p[11] = 14;
         return p;
     }
 
     static buildPoll() {
         const p = ArtNetNodes.header(OP.POLL, 14);
-        p[12] = 0x02;                                    // send ArtPollReply when something changes
+        p[12] = 0x02;
         return p;
     }
 
-    /**
-     * changes: { bindIndex, shortName?, longName?, port?: 0..3, portAddress?, input?: bool, command? }
-     * Every field left out is sent as "no change".
-     */
     static buildAddress(changes) {
         const p = ArtNetNodes.header(OP.ADDRESS, 107);
-        p[12] = 0x7f;                                    // NetSwitch: no change
+        p[12] = 0x7f;
         p[13] = Number(changes.bindIndex) || 0;
         if (changes.shortName != null) p.write(String(changes.shortName).slice(0, 17), 14, 'latin1');
         if (changes.longName != null) p.write(String(changes.longName).slice(0, 63), 32, 'latin1');
-        for (let i = 0; i < 4; i++) { p[96 + i] = 0x7f; p[100 + i] = 0x7f; }   // SwIn / SwOut: no change
-        p[104] = 0x7f;                                   // SubSwitch: no change
-        p[105] = 0xff;                                   // AcnPriority: no change
+        for (let i = 0; i < 4; i++) { p[96 + i] = 0x7f; p[100 + i] = 0x7f; }
+        p[104] = 0x7f;
+        p[105] = 0xff;
         if (changes.portAddress != null) {
             const pa = Number(changes.portAddress) & 0x7fff;
             const port = Number(changes.port) || 0;
@@ -95,7 +72,6 @@ class ArtNetNodes {
         return p;
     }
 
-    /** { ip?, mask?, gateway?, dhcp?, reset? } — nothing set = only ask for the current values */
     static buildIpProg(prog = {}) {
         const p = ArtNetNodes.header(OP.IP_PROG, 34);
         let cmd = 0;
@@ -105,7 +81,7 @@ class ArtNetNodes {
         if (prog.ip) { cmd |= 0x04; put(16, prog.ip); }
         if (prog.mask) { cmd |= 0x02; put(20, prog.mask); }
         if (prog.gateway) { cmd |= 0x10; put(26, prog.gateway); }
-        if (cmd) cmd |= 0x80;                            // enable programming
+        if (cmd) cmd |= 0x80;
         p[14] = cmd;
         return p;
     }
@@ -170,9 +146,6 @@ class ArtNetNodes {
         };
     }
 
-    // ── network ──────────────────────────────────────────────────────────
-
-    /** Directed broadcast address of every IPv4 interface (192.168.2.255 …). */
     static broadcasts() {
         const out = new Set();
         Object.values(os.networkInterfaces()).flat().forEach(a => {
@@ -238,9 +211,6 @@ class ArtNetNodes {
         if (typeof this.onChange === 'function') this.onChange();
     }
 
-    // ── API for the remotes (REMOTE_API.ArtNetNodes) ─────────────────────
-
-    /** Nodes grouped by IP + MAC, each with its ports in bind order. */
     list() {
         const now = Date.now();
         const nodes = new Map();
@@ -278,12 +248,10 @@ class ArtNetNodes {
         return String(ip);
     }
 
-    /** Ask the node again right away (after a change). */
     _refresh(ip) {
         setTimeout(() => { if (this.sender.socket) this._sendTo(ip, ArtNetNodes.buildPoll()); }, 250);
     }
 
-    /** Long name goes to every bind index of the node, short name to the given one. */
     setNames(ip, bindIndex, { shortName = null, longName = null } = {}) {
         ip = this._checkIp(ip);
         if (shortName != null) this._sendTo(ip, ArtNetNodes.buildAddress({ bindIndex, shortName: String(shortName) || ' ' }));
@@ -295,7 +263,6 @@ class ArtNetNodes {
         return true;
     }
 
-    /** Port-address (0..32767) of one port. Net + Sub-Net are shared by the ports of the bind index. */
     setPortAddress(ip, bindIndex, port, portAddress, input = false) {
         ip = this._checkIp(ip);
         const pa = Number(portAddress);
@@ -305,7 +272,6 @@ class ArtNetNodes {
         return true;
     }
 
-    /** One ArtAddress command (see CMD); port-specific ones need `port`. */
     command(ip, bindIndex, command, port = 0) {
         ip = this._checkIp(ip);
         if (!(command in CMD)) throw new Error(`Unknown command "${command}"`);
@@ -314,7 +280,6 @@ class ArtNetNodes {
         return true;
     }
 
-    /** Locate on / off — the LED of every bind index of the node. */
     locate(ip, on) {
         ip = this._checkIp(ip);
         const binds = this._bindsOf(ip).map(b => b.bindIndex);
@@ -328,7 +293,6 @@ class ArtNetNodes {
         return true;
     }
 
-    /** prog: { ip?, mask?, gateway?, dhcp?, reset? } — the node may reboot and come back on the new IP. */
     ipProgram(ip, prog = {}) {
         ip = this._checkIp(ip);
         const clean = {};

@@ -1,3 +1,8 @@
+/*
+ * KYEXYPad: executes "XYPad" commands. Updates the XY pad field and drives the
+ * pan / tilt (or other) assignment.
+ */
+
 class KYEXYPad {
     static command(params) {
         if (!params || !params.locationId) return;

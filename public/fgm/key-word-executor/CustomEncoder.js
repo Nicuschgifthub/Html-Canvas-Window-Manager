@@ -1,7 +1,9 @@
-/**
- * CustomEncoder <location> At outer <byte> inner <byte>
- * The custom wheel shows gobo / colour wheels (see FGMMapping "wheel" assignments).
+/*
+ * KYECustomEncoder: executes "CustomEncoder <location> At outer <byte> inner
+ * <byte>" commands for the gobo / colour wheel encoder and drives the assigned
+ * wheel attribute.
  */
+
 class KYECustomEncoder {
     static command(params) {
         if (!params || !params.locationId) return;
@@ -9,7 +11,6 @@ class KYECustomEncoder {
         const field = params.originContext;
         if (!field) return;
 
-        // user turned the wheel → drive the assigned wheel attribute
         if (params.userAction) {
             FGMMapping.applyFromField(field);
             return;

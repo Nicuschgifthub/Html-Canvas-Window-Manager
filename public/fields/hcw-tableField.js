@@ -1,3 +1,8 @@
+/*
+ * HCWTableField: table / list field with headers, scrolling, editable cells and
+ * add / delete row buttons.
+ */
+
 class HCWTableField extends HCWBaseField {
     constructor(label = 'Settings') {
         super(label);
@@ -6,14 +11,14 @@ class HCWTableField extends HCWBaseField {
 
         this.headers = [];
         this.rows = [];
-        this.renderMode = 'table'; // 'table' or 'list'
+        this.renderMode = 'table';
 
         this.addRowLabel = null;
         this.showRemoveButton = false;
 
         this.rowHeight = 35;
         this.headerHeight = 40;
-        this.titleHeight = 0; // > 0 when setTitleBar(true): the label is drawn above the headers
+        this.titleHeight = 0;
         this.addBtnHeight = 40;
 
         this.scrollY = 0;
@@ -32,7 +37,6 @@ class HCWTableField extends HCWBaseField {
             cells: [],
             deleteButtons: [],
             addButton: null,
-            // Centralized Color Definitions
             colors: {
                 background: GS.FIELDS.TABLE.BACKGROUND,
                 headerBg: GS.FIELDS.TABLE.HEADER_BG,
@@ -83,14 +87,12 @@ class HCWTableField extends HCWBaseField {
         return this;
     }
 
-    /** Show the field label as a title bar above the column headers (table mode). */
     setTitleBar(show = true) {
         this.titleHeight = show ? 28 : 0;
         this.updateFrame();
         return this;
     }
 
-    /** Shorten text with "…" so it fits into maxWidth. */
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (ctx.measureText(text).width <= maxWidth) return text;
@@ -112,7 +114,6 @@ class HCWTableField extends HCWBaseField {
             this._clickStartY = mouseY;
             this._dragLastY = mouseY;
             this._potentialClick = true;
-
         } else if (type === 'mousemove') {
             if (this._dragLastY !== null) {
                 const dy = mouseY - this._dragLastY;
@@ -126,7 +127,6 @@ class HCWTableField extends HCWBaseField {
                 this.updateFrame();
                 this._dragLastY = mouseY;
             }
-
         } else if (type === 'mouseup') {
             if (this._potentialClick) {
                 const clickX = this._clickStartX;
@@ -167,7 +167,6 @@ class HCWTableField extends HCWBaseField {
 
             this._dragLastY = null;
             this._potentialClick = false;
-
         } else if (type === 'scroll') {
             this.scrollY -= deltaY;
             this._clampScroll();
@@ -303,7 +302,6 @@ class HCWTableField extends HCWBaseField {
             ctx.stroke();
         });
 
-        // Vertical lines
         ctx.strokeStyle = colors.gridLines;
         for (let i = 1; i < this.headers.length; i++) {
             const x = w.x + pad + i * colW;

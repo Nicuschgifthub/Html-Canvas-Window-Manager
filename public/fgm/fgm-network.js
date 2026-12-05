@@ -1,16 +1,10 @@
-/**
- * FGMNetwork — controller of the Output & Network window (HCWNetworkField).
- *
- * Opens the field as a full-screen modal, feeds it with the output settings,
- * the server's output status and the Art-Net nodes (ConsoleLink.ArtNetNodes,
- * server/artnet-nodes.js, read once a second while open), and runs what the
- * field reports: setting changes go to the server (DMXOutput.updateSettings /
- * updateSacnSettings), node changes as ArtAddress / ArtIpProg.
- *
- *   FGMNetwork.open('artnet' | 'sacn' | 'universes' | 'nodes')
+/*
+ * FGMNetwork: controller of the Output & Network window (HCWNetworkField).
+ * Opens it as a modal, feeds it with output status, routing and Art-Net nodes
+ * and applies user changes on the server.
  */
-class FGMNetwork {
 
+class FGMNetwork {
     static get MODAL() { return { ID: 1015, LOCATION_ID: '0.015' }; }
     static get CLOSE_EVENT() { return 'ACTION_NETWORK_CLOSE'; }
     static get NODES_MS() { return 1000; }
@@ -44,7 +38,6 @@ class FGMNetwork {
         HCWDB.addWindows([win]);
         win.setHidden(false);
 
-        // live data: output status (DMXOutput events, max 4/s) + node list (1/s)
         let alive = true;
         let last = 0;
         const push = () => { if (alive) field.setData(this._collect()); };
@@ -69,8 +62,8 @@ class FGMNetwork {
                     this.CLOSE_EVENT
                 );
                 if (GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED) {
-                    if (field._sub) continue;                  // keyboard / monitor open
-                    if (field.cancelDialog()) continue;        // tap outside a dialog = Cancel
+                    if (field._sub) continue;
+                    if (field.cancelDialog()) continue;
                 }
                 break;
             }
@@ -96,7 +89,6 @@ class FGMNetwork {
         const st = DMXOutput.status || {};
         const art = DMXOutput.stats, sac = DMXOutput.sacnStats;
 
-        // packets per second from the counters
         const now = performance.now();
         const r = this._rates;
         if (now - r.at >= 900) {
@@ -108,7 +100,6 @@ class FGMNetwork {
             r.at = now; r.art = art.packets; r.sacn = sac.packets;
         }
 
-        // universes: patched ones + whatever the server outputs
         const count = new Map();
         PatchManager.getAllFixtures().forEach(f => {
             const u = Number(f.universe);
@@ -134,8 +125,6 @@ class FGMNetwork {
         };
     }
 
-    // ── sub dialogs (keyboard, DMX monitor) ──────────────────────────────
-
     static async _sub(field, fn) {
         field._sub = true;
         try {
@@ -160,8 +149,6 @@ class FGMNetwork {
     static _verifyText(max) {
         return (v) => String(v).trim() && String(v).length <= max ? { valid: true, infoText: '' } : { valid: false, infoText: `1 – ${max} characters` };
     }
-
-    // ── what the field reports ───────────────────────────────────────────
 
     static async handle(field, intent, data = {}) {
         try {
@@ -192,7 +179,6 @@ class FGMNetwork {
                 afterNodeChange();
                 return;
 
-            // ── Art-Net ──
             case 'artnet-toggle':
                 await DMXOutput.updateSettings({ enabled: !DMXOutput.getSettings().enabled });
                 return;
@@ -219,7 +205,6 @@ class FGMNetwork {
                 return;
             }
 
-            // ── sACN ──
             case 'sacn-toggle':
                 await DMXOutput.updateSacnSettings({ enabled: !DMXOutput.getSacnSettings().enabled });
                 return;
@@ -253,7 +238,6 @@ class FGMNetwork {
                 await DMXOutput.updateSacnSettings({ unrouted: data.value === true || data.value === 'true' });
                 return;
 
-            // ── routes ──
             case 'route-add': {
                 const s = this._settings(data.proto);
                 const covered = (u) => (s.routes || []).some(r => u >= r.from && u < r.from + r.count);
@@ -349,7 +333,7 @@ class FGMNetwork {
                 const sacn = data.proto === 'sacn';
                 const s = this._settings(data.proto);
                 const r = data.id ? (s.routes || []).find(o => o.id === data.id) : null;
-                const cur = r || s;                                  // null id = the default
+                const cur = r || s;
                 const curKey = sacn ? (cur.mode === 'unicast' ? cur.ip : 'multicast') : cur.ip;
                 const options = [];
                 if (sacn) options.push({ label: 'Multicast', sub: 'every receiver listening to the universe', value: { mode: 'multicast' } });
@@ -386,7 +370,7 @@ class FGMNetwork {
                 if (!r) return;
                 if (!await field.confirm({ title: 'Delete this route?', text: `${HCWNetworkField.routeText(data.proto, r)}\nIts universes use the default again (if "unrouted" is on).`, yes: 'Delete', danger: true })) return;
                 await this._saveRoutes(data.proto, s.routes.filter(o => o.id !== data.id));
-                if (field.page.endsWith('-route')) field.setPage(data.proto);       // from the Routing table: stay there
+                if (field.page.endsWith('-route')) field.setPage(data.proto);
                 field.flash('Route deleted', 2000);
                 return;
             }
@@ -410,12 +394,10 @@ class FGMNetwork {
                 return;
             }
 
-            // ── universes ──
             case 'universe-monitor':
                 await this._sub(field, () => FGMOutputPanel.monitor(Number(data.u)));
                 return;
 
-            // ── node ──
             case 'node-locate':
                 if (!node) return;
                 await nodes.locate(node.ip, node.indicator !== 'locate');
@@ -449,7 +431,6 @@ class FGMNetwork {
                 return;
             }
 
-            // ── ports ──
             case 'port-rename': {
                 if (!port) return;
                 const v = await this._input(field, {
@@ -495,7 +476,6 @@ class FGMNetwork {
                 return;
             }
 
-            // ── IP ──
             case 'ip-read':
                 if (node) await nodes.ipQuery(node.ip);
                 afterNodeChange();
@@ -535,8 +515,6 @@ class FGMNetwork {
         }
     }
 
-    // ── routes ───────────────────────────────────────────────────────────
-
     static _settings(proto) {
         return proto === 'sacn' ? DMXOutput.getSacnSettings() : DMXOutput.getSettings();
     }
@@ -554,7 +532,6 @@ class FGMNetwork {
         return this._saveRoutes(proto, routes);
     }
 
-    /** Is ip inside one of this computer's networks? */
     static _sameSubnet(ip) {
         const toInt = (s) => s.split('.').map(Number).reduce((a, n) => (a * 256 + n) >>> 0, 0);
         return (this._nodes.interfaces || []).some(i => {

@@ -1,13 +1,8 @@
-/**
- * FixtureGrid — where every fixture sits in the Effect Engine's selection grid.
- *
- * One layout per show (memory.fixtureGrid: { fid: [x, y] }). Lay it out like
- * the rig on stage: effects can then run left → right, top → bottom or from the
- * centre, and fixtures in the same column / row move together.
- *
- * Fixtures without a position are placed automatically (next free cell,
- * rows of `autoColumns`) — the grid always contains the whole patch.
+/*
+ * FixtureGrid: where every fixture sits in the Effect Engine's selection grid
+ * (place, move, swap, re-arrange). One layout per show.
  */
+
 class FixtureGridStore {
     constructor() {
         this._listeners = [];
@@ -22,7 +17,6 @@ class FixtureGridStore {
         return show.memory.fixtureGrid;
     }
 
-    /** { fid: { x, y } } for every patched fixture (places new ones, drops removed ones). */
     positions() {
         const store = this._store();
         const fids = PatchManager.getAllFixtures().map(f => f.fid);
@@ -61,7 +55,6 @@ class FixtureGridStore {
         return hit ? Number(hit[0]) : null;
     }
 
-    /** Move a fixture to a cell; a fixture already there swaps to the old cell. */
     move(fid, x, y) {
         x = Math.max(0, Math.round(x));
         y = Math.max(0, Math.round(y));
@@ -74,7 +67,6 @@ class FixtureGridStore {
         this._emit('grid', { moved: fid });
     }
 
-    /** Move several fixtures by the same offset (keeps their shape). */
     moveGroup(fids, dx, dy) {
         if (!dx && !dy) return;
         const store = this._store();
@@ -82,7 +74,6 @@ class FixtureGridStore {
         const moving = fids.filter(fid => store[fid]).map(fid => ({ fid, x: store[fid][0] + dx, y: store[fid][1] + dy }));
         if (moving.some(m => m.x < 0 || m.y < 0)) return;
         const targets = new Set(moving.map(m => `${m.x},${m.y}`));
-        // fixtures in the way go to the cells that become free
         const freed = fids.filter(fid => store[fid]).map(fid => store[fid]).filter(([x, y]) => !targets.has(`${x},${y}`));
         Object.entries(store).forEach(([fid, [x, y]]) => {
             if (set.has(Number(fid)) || !targets.has(`${x},${y}`)) return;
@@ -93,7 +84,6 @@ class FixtureGridStore {
         this._emit('grid', { moved: fids });
     }
 
-    /** Re-place everything in patch order, `columns` per row. */
     arrange(columns = this.autoColumns) {
         const store = this._store();
         Object.keys(store).forEach(k => delete store[k]);
@@ -107,8 +97,6 @@ class FixtureGridStore {
         if (!list.length) return { maxX: 0, maxY: 0 };
         return { maxX: Math.max(...list.map(p => p.x)), maxY: Math.max(...list.map(p => p.y)) };
     }
-
-    // ── phase order from the grid ────────────────────────────────────────
 
     static get DIRECTIONS() {
         return [
@@ -126,10 +114,6 @@ class FixtureGridStore {
         return { right: '→', left: '←', down: '↓', up: '↑', out: '◎', in: '◉', selection: '123' }[key] || '→';
     }
 
-    /**
-     * Phase order for `fids` in a direction: { fids (sorted), slots }.
-     * Fixtures on the same column (→ ←) / row (↓ ↑) / ring (◎ ◉) share a slot.
-     */
     order(fids, direction) {
         if (direction === 'selection' || !direction) return { fids: [...fids], slots: null };
         const pos = this.positions();
@@ -155,9 +139,6 @@ class FixtureGridStore {
         return { fids: list.map(p => p.fid), slots: list.map(p => ranks.indexOf(key(p))) };
     }
 
-    // ── events ───────────────────────────────────────────────────────────
-
-    /** Webpage copy: the server sent a new grid (already in the show file). */
     notify() {
         this._emit('grid', { reason: 'server' });
     }

@@ -1,51 +1,14 @@
-/**
- * SequencesCore (global `Sequences`) — cue lists.
- *
- * Runs on the console server, which owns the sequences and plays them back
- * (server/playback-engine.js). Every webpage has a copy for drawing the editor,
- * the cue view and the Sequences pool; there the changing methods are
- * forwarded to the server (REMOTE_API) and playback is sent as command lines
- * ("Seq 1 Go"). The webpage never computes output.
- *
- * Show file: memory.sequences[slot] (slot = the sequence's place in the Sequences pool)
- *
- *   {
- *     name,
- *     settings: { tracking: true, wrap: true, offFade: 2 },
- *     timing: 2,                                 cue timing format (older shows are converted, see _migrate)
- *     cues: [{                                   sorted by `no`
- *       no: 1, name: 'Intro',
- *       trig: 'go' | 'follow',                   go = waits for Go, follow = starts when the
- *                                                previous cue's Delay is over
- *       time: 0,                                 seconds before the fade starts (after Go / follow)
- *       fade: 2,                                 fade in
- *       delay: 0,                                seconds after the fade before the next cue
- *                                                starts — only used when the next cue is Follow
- *       values: [{ fid, channelKey, attribute, fnIndex, raw }],              hard values
- *       links:  [{ pool, slot, fid, values: [{ channelKey, attribute, fnIndex, raw }] }]
- *     }]
- *   }
- *
- * Preset links: programmer values recalled from a preset keep it as `src`
- * (Programmer.applyEntries). STORE turns those into links. Playback reads the
- * preset live (Pools.resolveValues), so changing the preset changes every cue
- * using it. The stored values are the fallback when the preset is gone or does
- * not cover that channel any more. Hard values of a cue win over its links.
- *
- * Tracking (default on, MA style): a cue only stores what changed; the state of
- * cue N is cues 1..N laid over each other. Off: a cue outputs only its own values.
- *
- * Workflow:
- *   STORE + tap a Sequences pool slot   → appends a cue (creates the sequence)
- *   "Store Seq 1 Cue 3"                 → stores into cue 3 — asks Merge / Overwrite if it exists
- *   MAKE + tap a Sequences pool slot    → opens the sequence editor on the remote
- *   tap a Sequences pool slot           → Go
+/*
+ * SequencesCore (global `Sequences`): cue lists (sequences, cues, timing,
+ * storing). The console server owns and plays them back, the webpage keeps a
+ * copy for display and editing.
  */
+
 class SequencesCore {
     constructor() {
-        this.runtime = {};           // slot → playback state (webpage copy of the server's PlaybackEngine)
-        this._output = new Map();    // fid → Map(channelKey → { attribute, fnIndex, raw, slot }) — webpage copy of the sequence layer
-        this.uiRequest = null;       // (request) → ask the remote that triggered the action (server sets it)
+        this.runtime = {};
+        this._output = new Map();
+        this.uiRequest = null;
         this._listeners = [];
     }
 
@@ -60,17 +23,12 @@ class SequencesCore {
         ];
     }
 
-    /** A cue runs: Time → Fade → Delay (→ next cue if it is Follow). */
     static get CUE_FIELDS() {
         return ['no', 'name', 'trig', 'time', 'fade', 'delay'];
     }
 
     static get TIMING_VERSION() { return 2; }
 
-    /**
-     * Older cue timing (delay = before the fade, the NEXT cue's trigTime = wait,
-     * trig 'time' = after the previous cue started) → Time / Fade / Delay of the cue itself.
-     */
     static _migrate(seq) {
         if (!seq || seq.timing === SequencesCore.TIMING_VERSION || !Array.isArray(seq.cues)) return;
         const cues = seq.cues;
@@ -89,8 +47,6 @@ class SequencesCore {
         seq.timing = SequencesCore.TIMING_VERSION;
     }
 
-    // ── storage ──────────────────────────────────────────────────────────
-
     _all() {
         const show = FGMShowHandler.getShowFile();
         show.memory = show.memory || {};
@@ -99,7 +55,6 @@ class SequencesCore {
         return show.memory.sequences;
     }
 
-    /** [{ slot, sequence }] sorted by slot. */
     list() {
         return Object.keys(this._all())
             .map(Number).filter(Number.isFinite).sort((a, b) => a - b)
@@ -119,8 +74,6 @@ class SequencesCore {
         return { ...SequencesCore.DEFAULT_SETTINGS, ...(seq && seq.settings ? seq.settings : {}) };
     }
 
-    // ── sequences ────────────────────────────────────────────────────────
-
     create(slot, name = null) {
         slot = Number(slot);
         if (!Number.isInteger(slot) || slot < 1) throw new Error('Invalid sequence slot');
@@ -139,7 +92,6 @@ class SequencesCore {
         return true;
     }
 
-    /** Move a sequence to another pool slot; a used target swaps places. Not while either one plays. */
     move(from, to) {
         const all = this._all();
         const a = all[String(from)], b = all[String(to)];
@@ -150,7 +102,6 @@ class SequencesCore {
         return true;
     }
 
-    /** A preset of `pool` moved: swap(oldSlot) → newSlot for every cue link to it. */
     relinkPreset(pool, swap) {
         let changed = false;
         Object.values(this._all()).forEach(seq => (seq.cues || []).forEach(cue => (cue.links || []).forEach(l => {
@@ -161,7 +112,6 @@ class SequencesCore {
         if (changed) this._changed();
     }
 
-    /** changes: { name?, settings? } */
     update(slot, changes = {}) {
         const seq = this.get(slot);
         if (!seq) throw new Error(`Sequence ${slot} does not exist`);
@@ -173,12 +123,9 @@ class SequencesCore {
             seq.settings = { ...SequencesCore.DEFAULT_SETTINGS, ...(seq.settings || {}), ...changes.settings };
         }
         this._changed();
-        // tracking / wrap change what a running sequence outputs and what comes next
         if (changes.settings && typeof Playback !== 'undefined') Playback.cueChanged(slot);
         return seq;
     }
-
-    // ── cues ─────────────────────────────────────────────────────────────
 
     getCue(slot, no) {
         const seq = this.get(slot);
@@ -205,12 +152,6 @@ class SequencesCore {
         seq.cues.sort((a, b) => a.no - b.no);
     }
 
-    /**
-     * Store the programmer into a cue (server).
-     * no = null → a new cue after the last one.
-     * mode: 'ask' (cue exists → the remote asks Merge / Overwrite) | 'merge' | 'overwrite'
-     * Returns the cue number, 'ask' or false.
-     */
     storeCue(slot, no = null, mode = 'ask') {
         slot = Number(slot);
         const entries = Programmer.getEntries();
@@ -242,7 +183,6 @@ class SequencesCore {
         return cueNo;
     }
 
-    /** changes: any of no, name, trig, time, fade, delay */
     updateCue(slot, no, changes = {}) {
         const seq = this.get(slot);
         const cue = this.getCue(slot, no);
@@ -281,7 +221,6 @@ class SequencesCore {
         return true;
     }
 
-    /** Take a preset (pool + slot) out of a cue — every fixture linked to it. */
     removeLink(slot, no, pool, presetSlot) {
         const cue = this.getCue(slot, no);
         if (!cue) return false;
@@ -291,7 +230,6 @@ class SequencesCore {
         return true;
     }
 
-    /** Take the hard values of one fixture (optionally only one attribute) out of a cue. */
     removeValues(slot, no, fid, attribute = null) {
         const cue = this.getCue(slot, no);
         if (!cue) return false;
@@ -308,12 +246,9 @@ class SequencesCore {
         }));
     }
 
-    // ── cue content ──────────────────────────────────────────────────────
-
-    /** Programmer entries → { values, links } (values recalled from a still existing preset become links). */
     _contentFromEntries(entries) {
         const values = [];
-        const links = new Map(); // "pool|slot|fid" → link
+        const links = new Map();
         entries.forEach(e => {
             const v = { channelKey: e.channelKey, attribute: e.attribute, fnIndex: e.fnIndex, raw: e.raw };
             const src = e.src;
@@ -329,7 +264,6 @@ class SequencesCore {
         return { values, links: [...links.values()] };
     }
 
-    /** Cue content per channel: "fid\tkey" → { kind: 'value' | 'link', … } */
     _channelMap(cue) {
         const map = new Map();
         (cue.links || []).forEach(l => l.values.forEach(v => {
@@ -355,11 +289,6 @@ class SequencesCore {
         return { values, links: [...links.values()] };
     }
 
-    /**
-     * What a cue outputs on its own: "fid\tkey" → { fid, channelKey, attribute, fnIndex, raw, link }
-     * link = { pool, slot, live } for linked channels (live = taken from the preset right now,
-     * false = preset gone / channel not in it → stored fallback value).
-     */
     resolveCue(cue) {
         const out = new Map();
         (cue.links || []).forEach(l => {
@@ -378,10 +307,6 @@ class SequencesCore {
         return out;
     }
 
-    /**
-     * Output state of a cue with tracking: "fid\tkey" → { …resolveCue entry, cueNo }.
-     * cueNo tells where a value comes from (< the cue's own number = tracked).
-     */
     trackedState(slot, index) {
         const seq = this.get(slot);
         const out = new Map();
@@ -394,9 +319,6 @@ class SequencesCore {
         return out;
     }
 
-    // ── playback state (server: PlaybackEngine, webpage: copy) ───────────
-
-    /** { index, cueNo, nextNo, progress, fading, paused, releasing } or null */
     playbackOf(slot) {
         if (typeof Playback !== 'undefined') return Playback.runtimeJSON()[String(slot)] || null;
         return this.runtime[String(slot)] || null;
@@ -411,15 +333,11 @@ class SequencesCore {
         return typeof Playback !== 'undefined' ? Playback.runtimeJSON() : {};
     }
 
-    /** Webpage copy: take the server's playback state. */
     hydrateRuntime(rt = {}) {
         this.runtime = rt || {};
         this._emit('runtime', {});
     }
 
-    // ── sequence output (fixture sheet) ──────────────────────────────────
-
-    /** Webpage copy: { full?, set: [[fid, key, attribute, fnIndex, raw, slot]], del: [[fid, key]] } */
     hydrateValues({ full = false, set = [], del = [] } = {}) {
         if (full) this._output.clear();
         del.forEach(([fid, key]) => {
@@ -436,7 +354,6 @@ class SequencesCore {
         this._emit('values', {});
     }
 
-    /** What a sequence outputs on this channel ({ raw, slot, … }) or null. Server: computed live. */
     outputOf(fid, channelKey) {
         if (typeof Playback !== 'undefined') {
             const v = Playback.snapshotValues().get(`${fid}\t${channelKey}`);
@@ -445,19 +362,15 @@ class SequencesCore {
         return this._output.get(Number(fid))?.get(channelKey) || null;
     }
 
-    /** Does any sequence output something on this fixture? */
     hasOutput(fid) {
         return (this._output.get(Number(fid))?.size || 0) > 0;
     }
 
-    /** Value of a channel before effects: programmer → sequences → default. */
     resolveRaw(fixture, channel) {
         if (Programmer.isChannelProgrammed(fixture.fid, channel.key)) return Programmer.resolveRaw(fixture, channel);
         const v = this.outputOf(fixture.fid, channel.key);
         return v ? v.raw : channel.default;
     }
-
-    // ── messages / remote dialogs ────────────────────────────────────────
 
     _fail(message) {
         if (typeof Pools !== 'undefined') Pools.fail(message);
@@ -469,13 +382,10 @@ class SequencesCore {
         if (typeof this.uiRequest === 'function') this.uiRequest(request);
     }
 
-    // ── events ───────────────────────────────────────────────────────────
-
     _changed() {
         this._emit('changed', {});
     }
 
-    /** Webpage: the server sent new sequences. */
     notify() {
         this._emit('changed', { reason: 'server' });
     }

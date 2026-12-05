@@ -1,43 +1,14 @@
-/**
- * PlaybackEngine (global `Playback` on the server) — runs the sequences.
- *
- * The cue data lives in Sequences (public/core/sequences-core.js). This class
- * owns what is playing: per sequence the current cue and the fade into it.
- * ConsoleEngine asks it for the sequence layer every frame:
- *
- *   default → SEQUENCES (this) → programmer → effects → highlight → invert
- *
- * Merging: plain LTP — every sequence writes its channels in the order its
- * last cue was started, the latest one wins. The programmer always wins over
- * every sequence.
- *
- * Fades (wall clock, a late frame never changes the timing):
- *   Go captures what the sequence outputs right now as `from` (so Go during a
- *   fade continues smoothly), `to` = the tracked state of the new cue.
- *     t = clamp((now - goAt - time) / fade)
- *   Continuous channels move from → to. Channels that change their channel
- *   function or sit on a wheel (gobos, colour wheels, prisms) snap when the
- *   Time is over — a fading wheel would roll through every slot.
- *   Channels the new cue no longer has (Back to an earlier cue, Off) fade to
- *   their default and are then released.
- *
- * Timing of a cue, in this order:  Time → Fade → Delay
- *   Time   wait after Go before the fade starts
- *   Fade   fade into the cue
- *   Delay  wait after the fade; then the next cue starts by itself if it is
- *          Follow (a Go cue waits for Go, the Delay is not used then)
- *
- * Runtime only — nothing here is saved; a restarted server starts with every
- * sequence off.
+/*
+ * PlaybackEngine (global `Playback`): runs the sequences on the server (Go,
+ * Back, Pause, Off, Goto, cue timing and fades, LTP).
  */
+
 class PlaybackEngine {
     constructor() {
-        this.players = new Map();     // slot → player
-        this._order = 0;              // LTP order
-        this.onChange = null;         // () → state for the remotes changed (cue / running / paused)
+        this.players = new Map();
+        this._order = 0;
+        this.onChange = null;
     }
-
-    // ── commands ─────────────────────────────────────────────────────────
 
     go(slot) {
         slot = Number(slot);
@@ -45,7 +16,7 @@ class PlaybackEngine {
         if (!seq || !seq.cues.length) return this._fail(`Sequence ${slot} has no cues`);
         const p = this.players.get(slot);
         let index = p && !p.releasing ? p.index + 1 : 0;
-        if (p && p.paused) { this.pause(slot); return true; }   // Go on a paused fade continues it
+        if (p && p.paused) { this.pause(slot); return true; }
         if (index >= seq.cues.length) {
             if (!Sequences.settingsOf(slot).wrap) return this._fail(`${seq.name}: last cue`);
             index = 0;
@@ -71,7 +42,6 @@ class PlaybackEngine {
         return true;
     }
 
-    /** Freeze / continue the running fade (and its follow / time trigger). */
     pause(slot) {
         slot = Number(slot);
         const p = this.players.get(slot);
@@ -92,7 +62,6 @@ class PlaybackEngine {
         return true;
     }
 
-    /** Fade the sequence out (settings.offFade) and release it. */
     off(slot) {
         slot = Number(slot);
         const p = this.players.get(slot);
@@ -101,7 +70,6 @@ class PlaybackEngine {
         return true;
     }
 
-    /** Off without a fade. */
     release(slot) {
         if (this.players.delete(Number(slot))) this._notify();
         return true;
@@ -113,7 +81,6 @@ class PlaybackEngine {
         this._notify();
     }
 
-    /** A cue of a running sequence was stored / edited — refresh what it outputs, no new fade. */
     cueChanged(slot) {
         slot = Number(slot);
         const p = this.players.get(slot);
@@ -125,7 +92,6 @@ class PlaybackEngine {
         const cue = seq.cues[p.index];
         p.cueNo = cue.no;
         p.to = Sequences.trackedState(slot, p.index);
-        // edited timing of the running cue counts right away
         p.time = (Number(cue.time) || 0) * 1000;
         p.fade = (Number(cue.fade) || 0) * 1000;
         p.delay = (Number(cue.delay) || 0) * 1000;
@@ -133,8 +99,6 @@ class PlaybackEngine {
         this._schedule(p, seq);
         this._notify();
     }
-
-    // ── fades ────────────────────────────────────────────────────────────
 
     _start(slot, index, { release = false } = {}) {
         const now = Date.now();
@@ -164,12 +128,9 @@ class PlaybackEngine {
         this._notify();
     }
 
-    /** When the next cue starts by itself (follow / time), or null. */
-    /** Index of the cue after the player's cue (wraps to the first cue when the sequence wraps), or -1. */
     _nextIndex(p, seq) {
         if (!seq || !seq.cues.length) return -1;
         if (p.index + 1 < seq.cues.length) return p.index + 1;
-        // wrapping a one-cue sequence onto itself would retrigger it forever
         return Sequences.settingsOf(p.slot).wrap && seq.cues.length > 1 ? 0 : -1;
     }
 
@@ -180,7 +141,6 @@ class PlaybackEngine {
         p.nextAt = p.goAt + p.time + p.fade + p.delay;
     }
 
-    /** 0..1 inside the fade, -1 while the Time before it runs. */
     _progress(p, now) {
         const at = p.paused ? p.pausedAt : now;
         const elapsed = at - p.goAt - p.time;
@@ -195,14 +155,12 @@ class PlaybackEngine {
         return !!(fn && fn.wheel);
     }
 
-    /** Value of one channel of a player at fade position t, or null (not output). */
     _mix(p, key, ch, t) {
         const a = p.from.get(key);
         const b = p.to.get(key);
         const def = { raw: ch.default, attribute: null, fnIndex: -1 };
 
         if (!b) {
-            // the new cue does not have it: back to default, then released
             if (!a || t >= 1) return null;
             if (t < 0 || PlaybackEngine._discrete(ch, a, a)) return a;
             return { ...a, raw: Math.round(a.raw + (def.raw - a.raw) * t) };
@@ -213,7 +171,6 @@ class PlaybackEngine {
         return { raw: Math.round(start.raw + (b.raw - start.raw) * t), attribute: b.attribute, fnIndex: b.fnIndex };
     }
 
-    /** Everything a player outputs right now: "fid\tkey" → { raw, attribute, fnIndex } */
     _output(p, now) {
         const out = new Map();
         const t = this._progress(p, now);
@@ -229,9 +186,6 @@ class PlaybackEngine {
         return out;
     }
 
-    // ── output loop (ConsoleEngine) ──────────────────────────────────────
-
-    /** Follow / time triggers and finished releases — called every frame before apply. */
     tick(now = Date.now()) {
         [...this.players.values()].forEach(p => {
             if (p.paused) return;
@@ -243,10 +197,6 @@ class PlaybackEngine {
         });
     }
 
-    /**
-     * The sequence layer without side effects: write(fixture, channel, value, player)
-     * for every channel, players in start order (LTP — later writes win).
-     */
     _layer(now, write) {
         const list = [...this.players.values()].sort((a, b) => a.order - b.order);
         list.forEach(p => {
@@ -264,10 +214,6 @@ class PlaybackEngine {
         return list;
     }
 
-    /**
-     * What the sequences output right now (before the programmer), for the remotes
-     * (fixture sheet): "fid\tkey" → [fid, channelKey, attribute, fnIndex, raw, slot]
-     */
     snapshotValues(now = Date.now()) {
         const out = new Map();
         this._layer(now, (fixture, ch, v, p) => {
@@ -277,21 +223,18 @@ class PlaybackEngine {
         return out;
     }
 
-    /** Write the sequence layer: writeRaw(fixture, channel, raw). LTP = in start order. */
     apply(writeRaw, now = Date.now()) {
         const list = this._layer(now, (fixture, ch, v) => writeRaw(fixture, ch, v.raw));
         list.forEach(p => {
             const t = this._progress(p, now);
             if (t >= 1 && !p.done) {
                 p.done = true;
-                // the fade is over: the old values are not needed any more
                 p.from = new Map();
                 this._notify();
             }
         });
     }
 
-    /** Something moves or waits — the output loop has to keep rendering. */
     hasRunning(now = Date.now()) {
         for (const p of this.players.values()) {
             if (p.paused) continue;
@@ -300,17 +243,6 @@ class PlaybackEngine {
         return false;
     }
 
-    // ── state for the remotes ────────────────────────────────────────────
-
-    /**
-     * What a running cue is doing right now and how far it is (0..1), in cue order:
-     *   time     waiting before the fade (the cue's Time)
-     *   fade     fading into the cue
-     *   delay    fade done, the next cue follows after the Delay — progress until then
-     *   on       cue is complete, waits for Go
-     *   paused   frozen (progress where it stopped)
-     *   release  Off: fading out
-     */
     _phase(p, now) {
         const t = this._progress(p, now);
         const at = p.paused ? p.pausedAt : now;
@@ -321,12 +253,11 @@ class PlaybackEngine {
         else if (t < 1) { phase = 'fade'; progress = t; }
         else if (p.nextAt !== null) { phase = 'delay'; progress = frac(p.goAt + p.time + p.fade, p.nextAt); }
         else { phase = 'on'; progress = 1; }
-        const basePhase = phase;                       // what is paused (time / fade / delay …)
+        const basePhase = phase;
         if (p.paused) phase = 'paused';
         return { phase, basePhase, progress: Math.round(progress * 20) / 20 };
     }
 
-    /** slot → { index, cueNo, count, nextNo, phase, basePhase, progress (0..1, 5 % steps), fading, waiting, paused, releasing } */
     runtimeJSON(now = Date.now()) {
         const out = {};
         this.players.forEach((p, slot) => {

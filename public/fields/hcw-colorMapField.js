@@ -1,3 +1,8 @@
+/*
+ * HCWColorMapField: canvas field with a colour picker (hue / saturation map,
+ * brightness, preview and hex / RGB readout).
+ */
+
 class HCWColorMapField extends HCWBaseField {
     constructor(label = 'Color 1') {
         super(label);
@@ -227,11 +232,9 @@ class HCWColorMapField extends HCWBaseField {
         const innerW = w.sx - pad * 2;
         const innerH = w.sy - pad * 2;
 
-        // 1. Background
         ctx.fillStyle = GS.FIELDS.COLOR_MAP.BACKGROUND;
         ctx.fillRect(w.x, w.y, w.sx, w.sy);
 
-        // 2. Header Bar
         const headerH = 26;
         ctx.fillStyle = GS.FIELDS.COLOR_MAP.HEADER_BG;
         ctx.fillRect(w.x, w.y, w.sx, headerH);
@@ -244,7 +247,6 @@ class HCWColorMapField extends HCWBaseField {
         ctx.textAlign = "left";
         ctx.fillText(this.getLabel(), w.x + pad, w.y + 17);
 
-        // 3. Top Color Preview & Readout Strip
         const topY = w.y + headerH + pad;
         const previewH = 34;
         const previewW = 50;
@@ -255,14 +257,12 @@ class HCWColorMapField extends HCWBaseField {
         const finalG = Math.min(255, rgb.g);
         const finalB = Math.min(255, rgb.b);
 
-        // Readout Dark Box
         ctx.fillStyle = GS.PALETTE.BG_SECONDARY;
         ctx.fillRect(w.x + pad, topY, readoutW, previewH);
         ctx.strokeStyle = GS.FIELDS.COLOR_MAP.MAP_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(w.x + pad, topY, readoutW, previewH);
 
-        // Hex & RGB Text in Readout
         const hexStr = `#${finalR.toString(16).padStart(2,'0')}${finalG.toString(16).padStart(2,'0')}${finalB.toString(16).padStart(2,'0')}`.toUpperCase();
         const rgbText = `RGB: ${finalR}, ${finalG}, ${finalB}`;
         const ledText = `W:${this.extra.white} A:${this.extra.amber} U:${this.extra.uv}`;
@@ -276,14 +276,12 @@ class HCWColorMapField extends HCWBaseField {
         ctx.font = GS.FONTS.SMALL;
         ctx.fillText(ledText, w.x + pad + 8, topY + 28);
 
-        // Color Swatch Preview Box
         const previewX = w.x + pad + readoutW + pad;
         ctx.fillStyle = `rgb(${finalR}, ${finalG}, ${finalB})`;
         ctx.fillRect(previewX, topY, previewW, previewH);
         ctx.strokeStyle = GS.UI.GLASS_EDGE;
         ctx.strokeRect(previewX, topY, previewW, previewH);
 
-        // 4. 2D Color Map Canvas & Vertical LED Faders
         const mapTop = topY + previewH + pad;
         const mapSize = Math.max(80, Math.floor(innerH * 0.48));
         this._ensureColorMap(mapSize);
@@ -300,7 +298,6 @@ class HCWColorMapField extends HCWBaseField {
 
         this.renderProps.map = { x: mapX, y: mapY, w: mapSize, h: mapSize };
 
-        // 2D Cursor Target Crosshair & Ring
         const cursorX = mapX + (this.h * mapSize);
         const cursorY = mapY + ((1 - this.s) * mapSize);
 
@@ -315,7 +312,6 @@ class HCWColorMapField extends HCWBaseField {
         ctx.fillStyle = GS.FIELDS.COLOR_MAP.CURSOR_DOT;
         ctx.fill();
 
-        // 5. Vertical Strips: V (Brightness), W (White), A (Amber), U (UV)
         const vFaderAreaW = innerW - mapSize - (pad * 2);
         const vKeys = ['value', 'white', 'amber', 'uv'];
         const vLabels = ['V', 'W', 'A', 'U'];
@@ -325,7 +321,6 @@ class HCWColorMapField extends HCWBaseField {
         vKeys.forEach((k, i) => {
             const vx = mapX + mapSize + pad + (i * (vFaderW + pad));
 
-            // Slot Track
             ctx.fillStyle = GS.FIELDS.COLOR_MAP.SLOT_BG;
             ctx.fillRect(vx, mapY, vFaderW, mapSize);
             ctx.strokeStyle = GS.FIELDS.COLOR_MAP.SLOT_BORDER;
@@ -336,7 +331,6 @@ class HCWColorMapField extends HCWBaseField {
             const barH = (val / 255) * mapSize;
             const barY = mapY + mapSize - barH;
 
-            // Fill Bar
             if (barH > 0) {
                 ctx.fillStyle = vColors[i];
                 ctx.globalAlpha = k === 'value' ? 1.0 : 0.7;
@@ -344,7 +338,6 @@ class HCWColorMapField extends HCWBaseField {
                 ctx.globalAlpha = 1.0;
             }
 
-            // Label at Top of Fader Slot
             ctx.fillStyle = GS.FIELDS.COLOR_MAP.TEXT_MUTED;
             ctx.font = GS.FONTS.SMALL_BOLD;
             ctx.textAlign = 'center';
@@ -355,7 +348,6 @@ class HCWColorMapField extends HCWBaseField {
             else this.renderProps.sliders[k] = rect;
         });
 
-        // 6. Horizontal RGB Channel Sliders
         let hy = mapY + mapSize + pad;
         const availableH = w.y + w.sy - hy - pad;
         const hSliderH = Math.max(14, Math.floor(availableH / 3) - 4);
@@ -369,14 +361,12 @@ class HCWColorMapField extends HCWBaseField {
     }
 
     _drawModernHSlider(ctx, label, x, y, w, h, value, color) {
-        // Track Slot
         ctx.fillStyle = GS.FIELDS.COLOR_MAP.SLIDER_BG;
         ctx.fillRect(x, y, w, h);
         ctx.strokeStyle = GS.FIELDS.COLOR_MAP.SLIDER_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(x, y, w, h);
 
-        // Fill Bar
         const fillW = (value / 255) * w;
         if (fillW > 0) {
             ctx.fillStyle = color;
@@ -385,13 +375,11 @@ class HCWColorMapField extends HCWBaseField {
             ctx.globalAlpha = 1.0;
         }
 
-        // Channel Letter Label (Left)
         ctx.fillStyle = color;
         ctx.font = GS.FONTS.SMALL_BOLD;
         ctx.textAlign = "right";
         ctx.fillText(label, x - 6, y + (h / 2) + 4);
 
-        // Value Badge (Right overlay)
         ctx.fillStyle = GS.FIELDS.COLOR_MAP.SLIDER_THUMB;
         ctx.font = GS.FONTS.MONO_READOUT;
         ctx.textAlign = "right";

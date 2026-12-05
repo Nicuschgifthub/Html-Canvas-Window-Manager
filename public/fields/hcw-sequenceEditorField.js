@@ -1,24 +1,8 @@
-/**
- * HCWSequenceEditorField — the cue list of one sequence.
- *
- * Draws Sequences (the server's copy) and the playback state, and reports
- * touches to FGMSequences, which sends commands / calls to the console server.
- * Nothing is played or stored here.
- *
- *   ┌ Seq 1 · Song A ─────────── [Seq] [⚙] [Store] [◀ Back] [⏸] [Off] [Go ▶] ┐
- *   │ Cue 3/12 · Chorus · fading 45 %  ████████░░░░░░░░                      │
- *   │ No │ Name        │ Trig   │ Time │ Fade │ Delay │ Content              │
- *   │ 1  │ Intro       │ Go     │      │ 2 s  │ 1 s   │ Deep Red, Dim 9 +2   │
- *   │▶3  │ Chorus      │ Follow │ 1 s  │ …                                    │
- *
- * A cue runs left to right: Time (wait) → Fade → Delay (→ next cue if Follow).
- * The running cue fills those three cells as a progress bar.
- *
- * Tap No or Content → cue view (linked presets, values, tracked values).
- * Tap any other cell → edit it. Drag the list to scroll.
- *
- * `sequenceSlot` is saved with the window (which sequence it shows).
+/*
+ * HCWSequenceEditorField: the cue list of one sequence. Draws cues with timing
+ * and playback state and reports touches.
  */
+
 class HCWSequenceEditorField extends HCWBaseField {
     constructor(label = 'Sequence') {
         super(label);
@@ -58,9 +42,9 @@ class HCWSequenceEditorField extends HCWBaseField {
             { key: 'no', label: 'No', w: 56 },
             { key: 'name', label: 'Name', flex: 1.3 },
             { key: 'trig', label: 'Trig', w: 68 },
-            { key: 'time', label: 'Time', w: 56 },    // before the fade
+            { key: 'time', label: 'Time', w: 56 },
             { key: 'fade', label: 'Fade', w: 56 },
-            { key: 'delay', label: 'Delay', w: 56 },  // after the fade, before a Follow cue
+            { key: 'delay', label: 'Delay', w: 56 },
             { key: 'content', label: 'Content', flex: 1.7 }
         ];
     }
@@ -68,8 +52,6 @@ class HCWSequenceEditorField extends HCWBaseField {
     _report(intent, data = {}) {
         if (typeof FGMSequences !== 'undefined') FGMSequences.handle(this, intent, data);
     }
-
-    // ── interaction ──────────────────────────────────────────────────────
 
     _hit(list, x, y) {
         return list.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) || null;
@@ -116,8 +98,6 @@ class HCWSequenceEditorField extends HCWBaseField {
         return Math.min(0, Math.max(Math.min(0, l.h - content), v));
     }
 
-    // ── drawing ──────────────────────────────────────────────────────────
-
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 4) return '';
@@ -161,7 +141,6 @@ class HCWSequenceEditorField extends HCWBaseField {
         ctx.fillStyle = S.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
-        // ── title bar + buttons
         ctx.fillStyle = S.TITLE_BG;
         ctx.fillRect(x, y, sx, this.titleHeight);
         ctx.fillStyle = GS.UI.TITLE_BAR_LINE;
@@ -181,7 +160,6 @@ class HCWSequenceEditorField extends HCWBaseField {
         const title = seq ? `Seq ${slot} · ${seq.name}` : this.getLabel();
         ctx.fillText(this._fit(ctx, title, bx - x - 12), x + 8, y + this.titleHeight / 2);
 
-        // ── status line: current cue + fade progress
         const stY = y + this.titleHeight;
         ctx.fillStyle = S.STATUS_BG;
         ctx.fillRect(x, stY, sx, this.statusHeight);
@@ -205,7 +183,6 @@ class HCWSequenceEditorField extends HCWBaseField {
             ctx.textAlign = 'left';
         }
 
-        // ── header
         const cols = this._layoutColumns(sx);
         const hy = stY + this.statusHeight;
         ctx.fillStyle = S.HEADER_BG;
@@ -214,7 +191,6 @@ class HCWSequenceEditorField extends HCWBaseField {
         ctx.fillStyle = S.HEADER_TEXT;
         cols.forEach(c => ctx.fillText(this._fit(ctx, c.label, c.w - 8), x + c.x + 6, hy + this.headerHeight / 2));
 
-        // ── rows
         const ly = hy + this.headerHeight;
         const lh = y + sy - ly;
         this.renderProps.list = { x, y: ly, w: sx, h: lh };
@@ -242,7 +218,6 @@ class HCWSequenceEditorField extends HCWBaseField {
             }
 
             cols.forEach(c => {
-                // running bar inside the timing cell (delay / fade of the current cue, time of the next one)
                 const bar = ctl ? ctl.cellProgress(cue, c.key, run, !!run && run.cueNo === cue.no) : null;
                 if (bar) {
                     const bx = x + c.x + 1, bw = c.w - 2;
@@ -268,7 +243,6 @@ class HCWSequenceEditorField extends HCWBaseField {
             ctx.stroke();
         });
 
-        // column lines
         ctx.strokeStyle = S.GRID;
         cols.slice(1).forEach(c => {
             ctx.beginPath();
@@ -290,7 +264,6 @@ class HCWSequenceEditorField extends HCWBaseField {
         ctx.textAlign = 'left';
     }
 
-    /** Column x / width for the window width (fixed columns first, the rest shared by flex). */
     _layoutColumns(sx) {
         const cols = HCWSequenceEditorField.COLUMNS;
         const fixed = cols.reduce((n, c) => n + (c.w || 0), 0);

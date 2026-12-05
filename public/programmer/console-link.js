@@ -1,38 +1,25 @@
-/**
- * ConsoleLink — the webpage's connection to the console server (ws://<host>/ws).
- *
- * The webpage is a remote. The server owns the show, patch, programmer, pools,
- * mapping, effects and the window layout. This page:
- *   - sends what the user did:   command lines  (ConsoleLink.command("Fader 1.003 At value 0.5"))
- *                                and calls       (Programmer.select([101]) → forwarded, see REMOTE_API)
- *   - keeps copies of the state the server sends, and draws them
- *     (PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools and the
- *     show file in FGMShowHandler are those copies)
- *
- * The page never pushes its own state. On (re)connect the server sends the
- * full state and the page rebuilds from it, so opening a second browser or
- * reloading never changes or loses anything. Which page (Menu, Page 1 …) is
- * shown is the only thing every browser keeps for itself.
- *
- * server → webpage: see server/console-server.js
+/*
+ * ConsoleLink: the webpage's WebSocket connection to the console server.
+ * Receives state, calls server methods (REMOTE_API) and reconnects
+ * automatically.
  */
+
 class ConsoleLinkClient {
     constructor() {
         this.ws = null;
         this.connected = false;
-        this.ready = false;              // first full state received
+        this.ready = false;
         this.clientId = null;
         this._retryMs = 1000;
         this._retryTimer = null;
         this._listeners = [];
-        this._calls = new Map();         // id → { resolve, reject }
+        this._calls = new Map();
         this._nextCallId = 1;
         this._started = false;
-        this.lostAt = null;              // when the connection was lost (ms)
-        this.nextRetryAt = null;         // when the next connect attempt runs (ms)
+        this.lostAt = null;
+        this.nextRetryAt = null;
     }
 
-    /** Try to connect right now (instead of waiting for the next retry). */
     retryNow() {
         if (this.connected || (this.ws && this.ws.readyState === WebSocket.CONNECTING)) return;
         this._retryMs = 1000;
@@ -43,8 +30,6 @@ class ConsoleLinkClient {
         const proto = location.protocol === 'https:' ? 'wss' : 'ws';
         return `${proto}://${location.host}/ws`;
     }
-
-    // ── connection ───────────────────────────────────────────────────────
 
     start() {
         if (this._started) return;
@@ -77,7 +62,6 @@ class ConsoleLinkClient {
             const was = this.connected;
             this.connected = false;
             this.ws = null;
-            // calls in flight will never be answered
             this._calls.forEach(({ reject }) => reject(new Error('Console server disconnected')));
             this._calls.clear();
             if (was) {
@@ -87,13 +71,13 @@ class ConsoleLinkClient {
             }
             this._scheduleRetry();
         };
-        ws.onerror = () => { /* onclose follows */ };
+        ws.onerror = () => {   };
         ws.onmessage = (e) => this._receive(e.data);
     }
 
     _scheduleRetry() {
         clearTimeout(this._retryTimer);
-        this.nextRetryAt = Date.now() + this._retryMs;     // shown by the connection overlay
+        this.nextRetryAt = Date.now() + this._retryMs;
         this._retryTimer = setTimeout(() => this.connect(), this._retryMs);
         this._retryMs = Math.min(5000, this._retryMs * 1.5);
     }
@@ -104,14 +88,10 @@ class ConsoleLinkClient {
         return true;
     }
 
-    // ── to the server ────────────────────────────────────────────────────
-
-    /** A command line for the server (control surface input). */
     command(line) {
         if (!this.send({ type: 'cmd', line })) console.warn(`Not connected — "${line}" dropped`);
     }
 
-    /** Run target.method(...args) on the server. Resolves with its result once the state it caused is applied here. */
     call(target, method, args = []) {
         return new Promise((resolve, reject) => {
             const id = this._nextCallId++;
@@ -123,10 +103,6 @@ class ConsoleLinkClient {
         });
     }
 
-    /**
-     * Replace every method in REMOTE_API on the local copies with a call to
-     * the server. UI code keeps calling Programmer.select(…) etc. and gets a Promise.
-     */
     installRemoteMethods() {
         const objects = { PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences };
         Object.entries(REMOTE_API).forEach(([target, methods]) => {
@@ -139,7 +115,6 @@ class ConsoleLinkClient {
                 });
             });
         });
-        // server-only targets (no local copy): ConsoleLink.Show.save(), ConsoleLink.ArtNetNodes.list() …
         ['Show', 'ArtNetNodes'].forEach(target => {
             this[target] = {};
             (REMOTE_API[target] || []).forEach(method => {
@@ -147,8 +122,6 @@ class ConsoleLinkClient {
             });
         });
     }
-
-    // ── from the server ──────────────────────────────────────────────────
 
     _receive(data) {
         if (data instanceof ArrayBuffer) {
@@ -188,7 +161,6 @@ class ConsoleLinkClient {
         this._emit('message', msg);
     }
 
-    /** Put what the server sent into the local copies — they fire their events, the UI redraws. */
     _applyState(msg) {
         const show = FGMShowHandler.getShowFile();
 
@@ -228,8 +200,6 @@ class ConsoleLinkClient {
         }
         this._emit('state', msg);
     }
-
-    // ── events ───────────────────────────────────────────────────────────
 
     on(callback) {
         this._listeners.push(callback);

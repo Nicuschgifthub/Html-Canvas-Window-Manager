@@ -1,36 +1,10 @@
-/**
- * FGMMapping — the webpage side of the control mapping: tags on the windows,
- * the generated preset buttons, and feedback from the programmer onto faders,
- * encoders and buttons. What a control *does* is decided on the console
- * server (MappingCore, global `Mapping`): this class only turns user input
- * into command lines and draws the state the server sends.
- *
- * Assignments are stored per location id in the show file
- * (memory.mapping.controls["1.003"] = { type, ... }):
- *
- *   attribute       Fader / Encoder → one attribute (e.g. Dimmer, Pan, Zoom)
- *                   on the selection, or on fixed fixtures when `fids` is set
- *   position        Pan/Tilt pad → Pan + Tilt of the selection
- *   color           Color picker → RGB(W/A/UV) mixing, CMY or nearest wheel slot
- *   wheel           Gobo / Color wheel → a wheel attribute (Gobo1, Color1 …) of the
- *                   selection; shows the GDTF slots (gobo images, colours, split colours)
- *   fixtures        Preset group → one button per patched fixture (selects it)
- *   programmerKeys  Preset group → Select all / Clear / Highlight / Next …
- *   pool            Preset group → a pool (Groups, Dimmer, Position, Color, Gobo,
- *                   Beam, Focus, All) — tap recalls, Store/Delete/Label + tap edits
- *   channelSets     Preset group → the named channel sets of an attribute
- *                   (gobos, colours, strobe modes …) for the selection
- *
- * Input:    keyword executors call FGMMapping.applyFromField(field) on user actions
- *           → a command line for the server ("Fader 1.003 At value 0.75").
- * Feedback: programmer / patch / mapping changes (from the server) update faders,
- *           encoders and preset groups. A control the user is dragging right now is
- *           left alone, so the server's echo never pulls it back mid-drag.
- *           Controls without an assignment show the last value any remote sent
- *           (memory.controlValues), so every browser shows the same positions.
+/*
+ * FGMMapping: webpage side of the control mapping. Shows assignment tags on
+ * windows, generates the preset buttons (fixture select, programmer keys,
+ * channel sets, wheels) and updates controls with feedback from the programmer.
  */
-class FGMMapping {
 
+class FGMMapping {
     static get TYPES() {
         return MappingCore.TYPES;
     }
@@ -39,28 +13,20 @@ class FGMMapping {
         return MappingCore.PROGRAMMER_KEYS;
     }
 
-    /** HCW render scripts load asynchronously — they may not exist yet at startup. */
     static _redraw() {
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
     }
     static _feedbackQueued = false;
     static _rebuildPresets = false;
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Store
-    // ─────────────────────────────────────────────────────────────────────
-
-    /** The assignment of a location id (from the server's copy). */
     static get(locationId) {
         return Mapping.get(locationId);
     }
 
-    /** Assign a control — the server stores it, every remote redraws. */
     static set(locationId, assignment) {
         return Mapping.set(locationId, assignment);
     }
 
-    /** Move an assignment when a control's location id changes. */
     static moveLocation(oldId, newId) {
         return Mapping.moveLocation(oldId, newId);
     }
@@ -69,7 +35,6 @@ class FGMMapping {
         return Mapping.remove(locationId);
     }
 
-    /** Assignment types a field can take. */
     static typesFor(field) {
         const T = this.TYPES;
         const CF = GLOBAL_TYPES.CONTEXT_FIELDS;
@@ -93,7 +58,7 @@ class FGMMapping {
     static isAssignable(field) {
         if (!field || typeof field.getLocationId !== 'function') return false;
         const loc = field.getLocationId();
-        if (!loc || String(loc).startsWith('0.')) return false; // system windows
+        if (!loc || String(loc).startsWith('0.')) return false;
         return this.typesFor(field).length > 0;
     }
 
@@ -111,7 +76,6 @@ class FGMMapping {
         }[type] || type;
     }
 
-    /** Label a field gets from its assignment (e.g. "Dimmer"), null when there is none. */
     static autoLabel(a) {
         if (!a) return null;
         const T = this.TYPES;
@@ -127,7 +91,6 @@ class FGMMapping {
         }
     }
 
-    /** Human readable description, e.g. "Dimmer · Selection". */
     static describe(a) {
         if (!a || a.type === this.TYPES.NONE) return '—';
         switch (a.type) {
@@ -157,21 +120,14 @@ class FGMMapping {
         return `${fids[0]}…${fids[fids.length - 1]} (${fids.length})`;
     }
 
-    /** Pretty name of an attribute from the first fixture type that defines it. */
     static attributeLabel(attribute) {
         for (const { type } of PatchManager.getTypes()) {
             const def = type.attributes[attribute];
-            // GDTF pretty names are often terse ("C1", "P") — same rule as the fixture sheet
             if (def) return FGMFixtureSheet.columnLabel(attribute, def.pretty);
         }
         return attribute;
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Input (control → programmer)
-    // ─────────────────────────────────────────────────────────────────────
-
-    /** Quote a command line token (set names may contain spaces). */
     static q(text) {
         const t = String(text);
         return t.includes("'") ? `"${t.replace(/"/g, '')}"` : `'${t}'`;
@@ -181,14 +137,10 @@ class FGMMapping {
         return String(Math.round((Number(v) || 0) * 100000) / 100000);
     }
 
-    /**
-     * Called by the keyword executors for user actions: the control's value as a
-     * command line for the server. Returns true when something was sent.
-     */
     static applyFromField(field) {
         if (!field || typeof field.getLocationId !== 'function') return false;
         const loc = field.getLocationId();
-        if (!loc || String(loc).startsWith('0.')) return false; // system windows
+        if (!loc || String(loc).startsWith('0.')) return false;
         const CF = GLOBAL_TYPES.CONTEXT_FIELDS;
         let line = null;
 
@@ -217,7 +169,6 @@ class FGMMapping {
         return true;
     }
 
-    /** Fader → 0..1, Encoder → coarse (outer) + fine (inner) for ~16 bit resolution. */
     static _readFieldNorm(field) {
         const CF = GLOBAL_TYPES.CONTEXT_FIELDS;
         switch (field.getType()) {
@@ -248,11 +199,6 @@ class FGMMapping {
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Preset groups (generated content)
-    // ─────────────────────────────────────────────────────────────────────
-
-    /** A generated preset button was pressed → command line for the server. */
     static presetFunction(name, data) {
         const { thisFunctionData } = data;
         switch (name) {
@@ -263,7 +209,6 @@ class FGMMapping {
                 this.programmerKey(thisFunctionData);
                 return;
             case '_channelSet':
-                // the server only applies it to the selection
                 ConsoleLink.command(`ChannelSet ${thisFunctionData.attribute} ${this.q(thisFunctionData.set)}`);
                 return;
         }
@@ -283,7 +228,6 @@ class FGMMapping {
         return !!d && d._setupAssign !== undefined;
     }
 
-    /** What an unassigned preset group offers to become (tap one = assign it). */
     static setupOptions() {
         const T = this.TYPES;
         return [
@@ -294,7 +238,6 @@ class FGMMapping {
         ];
     }
 
-    /** Unassigned preset group → one button per thing it can become. */
     static _buildSetupPresets(field) {
         field.clearAllPresets();
         field.scrollY = 0;
@@ -303,7 +246,6 @@ class FGMMapping {
         ));
     }
 
-    /** A setup button of an unassigned preset group was pressed → assign the group. */
     static async setupPressed(field, assign) {
         if (!field || !assign) return;
         const T = this.TYPES;
@@ -322,7 +264,7 @@ class FGMMapping {
 
         field.setAutoLabel(this.autoLabel(assignment));
 
-        await this.set(field.getLocationId(), assignment);   // the server's echo rebuilds the buttons
+        await this.set(field.getLocationId(), assignment);
     }
 
     static _buildPresets(field, a) {
@@ -347,7 +289,6 @@ class FGMMapping {
                 break;
 
             case this.TYPES.POOL: {
-                // 1-based slots; always some empty ones after the last used slot
                 const count = Math.max(30, Math.ceil((FGMPools.highestSlot(a.pool) + 10) / 10) * 10);
                 for (let slot = 1; slot <= count; slot++) {
                     const item = FGMPools.getSlot(a.pool, slot);
@@ -371,10 +312,6 @@ class FGMMapping {
         }
     }
 
-    /**
-     * Named channel sets for an attribute over the selection (or every fixture
-     * that has it when nothing is selected). Unnamed GDTF ranges are skipped.
-     */
     static collectChannelSets(attribute) {
         const fixtures = (Programmer.selection.length ? Programmer.getSelectedFixtures() : PatchManager.getAllFixtures())
             .filter(f => f.hasAttribute(attribute));
@@ -399,11 +336,6 @@ class FGMMapping {
         return [...out.values()];
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Wheels (gobo / colour wheel window)
-    // ─────────────────────────────────────────────────────────────────────
-
-    /** The wheel function for an attribute on a fixture: same choice the programmer makes. */
     static _wheelFunction(fixture, attribute) {
         for (const ch of fixture.getChannelsForAttribute(attribute)) {
             const fn = fixture.pickFunction(ch, attribute, (c) => Programmer.resolveRaw(fixture, c));
@@ -412,21 +344,10 @@ class FGMMapping {
         return null;
     }
 
-    /** Does any patched fixture have a wheel behind this attribute? */
     static isWheelAttribute(fixture, attribute) {
         return !!this._wheelFunction(fixture, attribute);
     }
 
-    /**
-     * Wheel data for HCWCustomEncoderField from the GDTF of the first selected
-     * fixture with that wheel (or the first patched one).
-     * The function's DMX range is spread over the wheel's 0-255 outer ring.
-     *
-     * Split colours: a set's physical value is the position relative to its
-     * slot (0 = centred, ±0.5 = half way to the neighbour). Beyond ±0.25 both
-     * slots show — covers Robe style (-0.5…0.5 per slot) and explicit
-     * "Red / Green" sets at 0.5.
-     */
     static buildWheelData(attribute) {
         const pool = Programmer.selection.length ? Programmer.getSelectedFixtures() : PatchManager.getAllFixtures();
         const fixture = pool.find(f => this._wheelFunction(f, attribute))
@@ -457,7 +378,6 @@ class FGMMapping {
             const pt = set.physicalTo ?? pf;
             const len = set.dmxTo - set.dmxFrom + 1;
 
-            // split the set where the physical position crosses ±0.25
             const cuts = [0, 1];
             [-0.25, 0.25].forEach(edge => {
                 if (pf !== pt) {
@@ -480,7 +400,6 @@ class FGMMapping {
             }
         });
 
-        // to the ring's 0-255 space without overlaps (an overlap would look like a split)
         const out = [];
         let lastEnd = -1;
         pieces.sort((a, b) => a.from - b.from).forEach(p => {
@@ -494,15 +413,10 @@ class FGMMapping {
         return out;
     }
 
-    /** Wheel colours make bright tiles — darken so white text stays readable. */
     static _darken(hex, factor = 0.55) {
         const c = [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * factor));
         return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    //  Feedback (programmer / patch → controls)
-    // ─────────────────────────────────────────────────────────────────────
 
     static init() {
         Programmer.on((event) => {
@@ -513,8 +427,6 @@ class FGMMapping {
             this._rebuildPresets = true;
             this.queueFeedback();
         });
-        // from the server: new assignments / pool content rebuild the buttons,
-        // control values and the armed key only change what is shown
         Mapping.on((event) => {
             if (event === 'mapping') this._rebuildPresets = true;
             this.queueFeedback();
@@ -523,7 +435,6 @@ class FGMMapping {
             if (event === 'changed') this._rebuildPresets = true;
             this.queueFeedback();
         });
-        // running sequences move what the controls show
         if (typeof Sequences !== 'undefined') Sequences.on((event) => { if (event === 'values') this.queueFeedback(); });
     }
 
@@ -538,12 +449,10 @@ class FGMMapping {
         });
     }
 
-    /** What a channel outputs before effects: programmer → running sequences → default. */
     static _outputRaw(fixture, channel) {
         return typeof Sequences !== 'undefined' ? Sequences.resolveRaw(fixture, channel) : Programmer.resolveRaw(fixture, channel);
     }
 
-    /** The control the user has the finger / mouse on right now. */
     static isBeingDragged(field) {
         return typeof HCW !== 'undefined' && !!HCW.pointer.contextdrag && HCW.pointer.contextwindow === field;
     }
@@ -562,7 +471,6 @@ class FGMMapping {
         FGMMapping._redraw();
     }
 
-    /** Only the windows showing an Effects pool (effect names / running state changed). */
     static refreshEffectPools() {
         HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
@@ -573,7 +481,6 @@ class FGMMapping {
         FGMMapping._redraw();
     }
 
-    /** Only the windows showing a Sequences pool (names / running cue changed). */
     static refreshSequencePools() {
         HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
@@ -588,7 +495,6 @@ class FGMMapping {
         const a = this.get(field.getLocationId());
         if (typeof field.setTag === 'function') field.setTag(a ? this.describe(a) : null);
         if (!a) {
-            // an unassigned preset group shows what it can become (Fixture Select, Programmer Keys, pools …)
             if (field.getType() === GLOBAL_TYPES.CONTEXT_FIELDS.PRESETS && Array.isArray(field.presets)
                 && !(field.presets.length && field.presets.every(p => this._isSetupPreset(p)))) {
                 this._buildSetupPresets(field);
@@ -596,14 +502,9 @@ class FGMMapping {
             this._showControlValue(field);
             return;
         }
-        // values the user is changing right now stay as they are (buttons still update)
         const dragging = this.isBeingDragged(field);
 
         switch (a.type) {
-            // Assigned controls show the programmer value of their fixtures. When no target
-            // fixture has the attribute (e.g. nothing selected) the control moved nothing on
-            // the server — show its last value instead, like an unassigned control, so every
-            // remote shows the same position.
             case this.TYPES.ATTRIBUTE: {
                 if (dragging) break;
                 const state = Programmer.getAttributeState(a.attribute, a.fids && a.fids.length ? a.fids : null, this._outputRaw);
@@ -656,7 +557,6 @@ class FGMMapping {
         }
     }
 
-    /** Unassigned control: the last value any remote sent for it. */
     static _showControlValue(field) {
         if (this.isBeingDragged(field)) return;
         const entry = Mapping.controlValues()[String(field.getLocationId())];

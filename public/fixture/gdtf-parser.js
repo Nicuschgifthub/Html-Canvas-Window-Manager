@@ -1,35 +1,12 @@
-/**
- * GDTFParser — deconstructs a .gdtf fixture file into a plain, JSON-serialisable
- * fixture type model that the patch / programmer / DMX output work with.
- *
- *   const type = await GDTFParser.loadFromFile(file);         // browser (needs JSZip)
- *   const type = GDTFParser.parseDescription(xmlText);         // anywhere (pure)
- *
- * Model overview (see _buildModel for every field):
- *
- *   type.attributes[name]        → { pretty, featureGroup, feature, physicalUnit, ... }
- *   type.wheels[name].slots[]    → { index, name, hex, media }      (index is 1-based like WheelSlotIndex)
- *   type.modes[]                 → { name, footprint, breaks, channels[], attributes[] }
- *     channel                    → { key, dmxBreak, offsets[], bytes, geometry, default, highlight, functions[] }
- *       function                 → { attribute, name, dmxFrom, dmxTo, physicalFrom, physicalTo, wheel, sets[] }
- *         set                    → { name, dmxFrom, dmxTo, wheelSlotIndex }
- *
- * All DMX values (dmxFrom / dmxTo / default / highlight) are integers at the
- * channel's own resolution: 0-255 for 8 bit, 0-65535 for 16 bit, etc.
+/*
+ * GDTFParser: deconstructs a .gdtf fixture file into a plain, JSON-serialisable
+ * fixture type model (modes, channels, channel functions, sets, wheels). Runs
+ * in the browser and in Node.
  */
-class GDTFParser {
 
+class GDTFParser {
     static get MODEL_VERSION() { return 1; }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Entry points
-    // ─────────────────────────────────────────────────────────────────────
-
-    /**
-     * Load a .gdtf archive (File, Blob or ArrayBuffer) in the browser.
-     * Wheel images and the thumbnail are extracted and shrunk to small PNG
-     * data URLs so they can live inside the show file.
-     */
     static async loadFromFile(file, opts = {}) {
         if (typeof JSZip === 'undefined') {
             throw new Error('GDTFParser: JSZip is not loaded. Check your <script> tag.');
@@ -51,7 +28,6 @@ class GDTFParser {
         return type;
     }
 
-    /** Parse the description.xml text into the fixture type model. */
     static parseDescription(xmlText) {
         const doc = GDTFXml.parse(xmlText);
         const gdtfEl = GDTFXml.child(doc, 'GDTF');
@@ -60,20 +36,10 @@ class GDTFParser {
         return GDTFParser._buildModel(gdtfEl, ft);
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  DMX value helpers (public — used by patch / programmer)
-    // ─────────────────────────────────────────────────────────────────────
-
-    /** Highest raw value for a channel with `bytes` bytes (1 → 255, 2 → 65535). */
     static maxValue(bytes) {
         return Math.pow(256, Math.max(1, bytes)) - 1;
     }
 
-    /**
-     * Convert a GDTF DMXValue string ("128/1", "43690/2", "255/1s") to an integer
-     * at `targetBytes` resolution. Default conversion is byte mirroring
-     * (255/1 → 65535 in 16 bit), a trailing "s" means byte shifting (255/1s → 65280).
-     */
     static parseDMXValue(str, targetBytes) {
         if (str === undefined || str === null) return null;
         const s = String(str).trim();
@@ -91,7 +57,6 @@ class GDTFParser {
         if (srcBytes > tgt) return Math.floor(value / Math.pow(256, srcBytes - tgt));
         if (shifting) return value * Math.pow(256, tgt - srcBytes);
 
-        // byte mirroring — repeat the source bytes into the new low bytes
         const srcByteList = [];
         for (let k = srcBytes - 1; k >= 0; k--) srcByteList.push(Math.floor(value / Math.pow(256, k)) % 256);
         let out = value;
@@ -99,14 +64,12 @@ class GDTFParser {
         return out;
     }
 
-    /** Split a raw channel value into bytes, coarse first. */
     static splitBytes(value, bytes) {
         const out = [];
         for (let k = bytes - 1; k >= 0; k--) out.push(Math.floor(value / Math.pow(256, k)) % 256);
         return out;
     }
 
-    /** CIE "x,y,Y" → "#rrggbb" (normalised brightness — shows the hue of a filter / LED). */
     static cieToHex(cie) {
         if (!cie) return null;
         const parts = String(cie).split(',').map(Number);
@@ -131,10 +94,6 @@ class GDTFParser {
         };
         return `#${gamma(r)}${gamma(g)}${gamma(b)}`;
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    //  Model building
-    // ─────────────────────────────────────────────────────────────────────
 
     static _buildModel(gdtfEl, ft) {
         const a = ft.attr;
@@ -226,7 +185,7 @@ class GDTFParser {
                     hex: GDTFParser.cieToHex(s.attr.Color),
                     filter: s.attr.Filter || null,
                     mediaFileName: s.attr.MediaFileName || null,
-                    media: null, // filled with an images{} key when the archive has the file
+                    media: null,
                     facets: GDTFXml.childrenOf(s, 'Facet').map(f => ({
                         color: f.attr.Color || null,
                         hex: GDTFParser.cieToHex(f.attr.Color),
@@ -292,7 +251,6 @@ class GDTFParser {
         return geomEl ? geomEl.children.map(walk) : [];
     }
 
-    /** name → { node, top } where top is the top-level geometry the node lives under. */
     static _indexGeometries(roots) {
         const index = {};
         const visit = (node, top) => {
@@ -310,13 +268,10 @@ class GDTFParser {
         return out;
     }
 
-    // ── DMX modes ────────────────────────────────────────────────────────
-
     static _parseMode(modeEl, model, geoIndex, warnings) {
         const modeName = modeEl.attr.Name || 'Unnamed';
         const rootGeometry = modeEl.attr.Geometry || model.geometry[0]?.name || null;
 
-        // GeometryReferences under this mode's root → multi-instance templates
         const refsByTemplate = {};
         GDTFParser._collectReferences(geoIndex[rootGeometry]?.node).forEach(ref => {
             if (!ref.geometry) return;
@@ -344,10 +299,8 @@ class GDTFParser {
             }
         });
 
-        // stable order: break, then first offset
         channels.sort((x, y) => (x.dmxBreak - y.dmxBreak) || (x.offsets[0] - y.offsets[0]));
 
-        // channel keys must be unique (Geometry|Attribute) — de-duplicate if a file repeats them
         const seen = {};
         [...channels, ...virtualChannels].forEach(ch => {
             if (seen[ch.key]) ch.key = `${ch.key}#${++seen[ch.key]}`;
@@ -419,7 +372,6 @@ class GDTFParser {
                     emitter: c.Emitter || null,
                     filter: c.Filter || null,
                     modeMaster: c.ModeMaster || null,
-                    // raw DMXValue strings — resolved against the master channel's resolution at runtime
                     modeFrom: c.ModeMaster ? (c.ModeFrom || '0/1') : null,
                     modeTo: c.ModeMaster ? (c.ModeTo || '0/1') : null,
                     sets: GDTFXml.childrenOf(cfEl, 'ChannelSet').map(sEl => ({
@@ -441,7 +393,6 @@ class GDTFParser {
 
         GDTFParser._computeRanges(functions, bytes);
 
-        // InitialFunction = "ChannelName.LogicalAttribute.FunctionName"
         let initialFunction = 0;
         if (chEl.attr.InitialFunction) {
             const parts = chEl.attr.InitialFunction.split('.');
@@ -452,7 +403,6 @@ class GDTFParser {
             if (hit) initialFunction = hit.index;
         }
 
-        // GDTF 1.0 kept Default on the DMXChannel
         let defaultValue = functions[initialFunction].default;
         if (chEl.attr.Default !== undefined) defaultValue = GDTFParser.parseDMXValue(chEl.attr.Default, bytes);
         if (defaultValue === null || defaultValue === undefined) defaultValue = functions[initialFunction].dmxFrom;
@@ -477,11 +427,6 @@ class GDTFParser {
         };
     }
 
-    /**
-     * Work out dmxTo for every channel function and channel set.
-     * Functions are grouped by mode dependency (ModeMaster/From/To) — inside a
-     * group a function ends where the next one starts.
-     */
     static _computeRanges(functions, bytes) {
         const max = GDTFParser.maxValue(bytes);
         const groups = {};
@@ -526,10 +471,6 @@ class GDTFParser {
         ch.name = `${ch.instance}_${template.attribute}`;
         return ch;
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    //  Images (browser only)
-    // ─────────────────────────────────────────────────────────────────────
 
     static async _attachImages(type, zip, opts) {
         const maxWheel = opts.wheelImageSize || 96;
@@ -607,10 +548,6 @@ class GDTFParser {
             reader.readAsDataURL(blob);
         });
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    //  Debug output
-    // ─────────────────────────────────────────────────────────────────────
 
     static prettyLog(type) {
         console.groupCollapsed(`%c📦 GDTF ${type.manufacturer} ${type.name} — ${type.modes.length} modes`, 'color:#00ff95; font-weight:bold;');

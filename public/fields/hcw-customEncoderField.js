@@ -1,3 +1,8 @@
+/*
+ * HCWCustomEncoderField: dual-ring encoder field that shows gobo / colour wheel
+ * slots (colours or images) on the outer ring with a fine inner ring.
+ */
+
 class HCWCustomEncoderField extends HCWBaseField {
     constructor(label = 'Color Wheel') {
         super(label);
@@ -150,16 +155,11 @@ class HCWCustomEncoderField extends HCWBaseField {
     }
 
     getExcludedJSONKeys() {
-        // images are runtime objects; generated wheel data is rebuilt from the GDTF on load
         const keys = [...super.getExcludedJSONKeys(), 'iconCache', '_loadedImage'];
         if (this.generatedWheel) keys.push('wheelData');
         return keys;
     }
 
-    /**
-     * dataArray: [{ range: [from, to] | [[from, to], …], data: '#hex' | imageUrl | [two keys for a split], label? }]
-     * ranges are in the outer ring's 0-255 space.
-     */
     setWheelData(dataArray, generated = false) {
         this.generatedWheel = !!generated;
         this.wheelData = Array.isArray(dataArray) ? dataArray : [];
@@ -217,11 +217,9 @@ class HCWCustomEncoderField extends HCWBaseField {
 
         const colors = this.renderProps.colors;
 
-        // 1. Background
         ctx.fillStyle = colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // Header Title
         if (showText) {
             ctx.fillStyle = colors.text;
             ctx.font = GS.FONTS.TITLE;
@@ -229,7 +227,6 @@ class HCWCustomEncoderField extends HCWBaseField {
             ctx.fillText(this.getLabel(), cx, y + 20);
         }
 
-        // 2. 270° Outer Progress Arc
         const startRad = (135 * Math.PI) / 180;
         const rangeRad = (270 * Math.PI) / 180;
         const arcRad = startRad + (this.value * rangeRad);
@@ -248,7 +245,6 @@ class HCWCustomEncoderField extends HCWBaseField {
             ctx.stroke();
         }
 
-        // 3. Outer Wheel Rim (3D Metallic Gradient)
         const outerGrad = ctx.createRadialGradient(cx - outerRadius * 0.3, knobCy - outerRadius * 0.3, outerRadius * 0.1, cx, knobCy, outerRadius);
         outerGrad.addColorStop(0, GS.FIELDS.CUSTOM_ENCODER.KNOB_GRAD_START);
         outerGrad.addColorStop(0.7, colors.knobOuter);
@@ -263,7 +259,6 @@ class HCWCustomEncoderField extends HCWBaseField {
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        // 4. Indicator Line & Glowing Tip (1:1 mouse rotation tracking across 4 full revolutions)
         const indicatorRad = (this.value * 4 * 2 * Math.PI) - (Math.PI / 2);
         const startX = cx + (Math.cos(indicatorRad) * (outerRadius * 0.35));
         const startY = knobCy + (Math.sin(indicatorRad) * (outerRadius * 0.35));
@@ -282,7 +277,6 @@ class HCWCustomEncoderField extends HCWBaseField {
         ctx.fillStyle = colors.indicator;
         ctx.fill();
 
-        // 5. Center Active Gobo / Color Slot Wheel
         let activeKeys = [];
         let activeLabel = null;
         const dmx = Math.round(this.value * 255);
@@ -333,14 +327,12 @@ class HCWCustomEncoderField extends HCWBaseField {
         }
         ctx.restore();
 
-        // Glass Inner Ring Bevel
         ctx.strokeStyle = GS.FIELDS.CUSTOM_ENCODER.GLASS_RING_BEVEL;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(cx, knobCy, innerRadius, 0, Math.PI * 2);
         ctx.stroke();
 
-        // 6. Dual Readout Badges at Bottom
         if (showText && sy >= 140) {
             const v1Str = activeLabel || `DMX: ${dmx}`;
             const v2Str = activeLabel ? `${dmx} · ${Math.round(this.value2 * 255)}` : `Fine: ${Math.round(this.value2 * 255)}`;

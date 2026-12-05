@@ -1,30 +1,9 @@
-/**
- * ConsoleServer — the console. Owns the whole state (show file, fixture types,
- * patch, programmer, pools, mapping, effects, layout) and the output
- * (ConsoleEngine). Webpages are remotes: they send what the user did and draw
- * what the server tells them.
- *
- * remote → server (JSON)
- *   { type: 'cmd',  line: "Fader 1.003 At value 0.75" }       control surface input (CommandEngine)
- *   { type: 'call', id, target, method, args }                editors (patch, effects, show …), see REMOTE_API
- *   { type: 'hello', client }                                  optional, a name for the logs
- *
- * server → remote
- *   { type: 'state', full: true, … }    everything, on connect and after a show is loaded
- *   { type: 'state', … }                only what changed (see _diff), to every remote
- *   { type: 'reply', id, ok, result | error }   answer to a call — sent AFTER the state it caused
- *   { type: 'ui', request }             the server needs a dialog on the remote that triggered it
- *                                       (LABEL / MAKE + pool slot, STORE onto an existing cue)
- *   state.playback                      what the sequences play (PlaybackEngine.runtimeJSON),
- *                                       ~10 Hz while a fade runs
- *   state.playbackValues                what the sequences output per channel (diff, like the
- *                                       programmer values) — the fixture sheet shows it
- *   { type: 'status', … } + binary 'D'  output status and DMX monitor (ConsoleEngine)
- *
- * Every change made by any remote is sent to every remote, so all of them show
- * the same programmer, values and window layout. Which page a remote looks at
- * is not part of the state — each remote keeps its own.
+/*
+ * ConsoleServer: the console itself. Owns the whole state (show, patch,
+ * programmer, pools, mapping, effects, layout), handles remote WebSocket
+ * messages and syncs state to every remote.
  */
+
 const path = require('path');
 require('./console-core.js');
 const ShowStore = require('./show-store.js');
@@ -36,9 +15,9 @@ const PLAYBACK_UPDATE_MS = 100;
 
 class ConsoleServer {
     constructor({ showsDir = path.join(__dirname, '..', 'shows') } = {}) {
-        this.clients = new Map();          // ws → { id, name, address }
+        this.clients = new Map();
         this._nextClientId = 1;
-        this._current = null;              // remote whose message is being handled
+        this._current = null;
 
         this.store = new ShowStore(showsDir);
         globalThis.FGMShowHandler = this.store;
@@ -55,8 +34,8 @@ class ConsoleServer {
         };
 
         this._typesVersion = 0;
-        this._last = null;                 // what the remotes have (signatures), see _snapshot
-        this._pagesFrom = null;            // the remote that sent the current layout (it has it already)
+        this._last = null;
+        this._pagesFrom = null;
         this._flushTimer = null;
 
         this._wire();
@@ -64,8 +43,6 @@ class ConsoleServer {
         this._syncEngine();
         this._last = this._snapshot();
     }
-
-    // ── wiring ───────────────────────────────────────────────────────────
 
     _wire() {
         Pools.init();
@@ -76,7 +53,7 @@ class ConsoleServer {
 
         PatchManager.on((event) => {
             if (event === 'typesChanged') this._typesVersion++;
-            if (event === 'patchChanged') FixtureGrid.positions(); // every fixture gets a grid cell
+            if (event === 'patchChanged') FixtureGrid.positions();
             this.engine.invalidate();
             this._changed();
         });
@@ -87,17 +64,14 @@ class ConsoleServer {
         Pools.on(() => this._changed());
         Sequences.on(() => { this.engine.invalidate(); this._changed(); });
         this.engine.playback.onChange = () => { this.engine.invalidate(); this._changed(); };
-        // fade progress for the remotes (only sent when it changed, see _snapshot)
         setInterval(() => { if (this.engine.playback.hasRunning()) this._changed(); }, PLAYBACK_UPDATE_MS);
 
         this.store.on((event) => {
-            // saved / changed since the save → the remotes show it (sent as `file`)
             if (event === 'dirty') { setImmediate(() => this._changed()); return; }
             if (event !== 'loaded') return;
             this._typesVersion++;
             this.engine.playback.releaseAll();
             this._syncEngine();
-            // a new show: everybody starts from scratch
             this._pagesFrom = null;
             this._last = this._snapshot();
             this.clients.forEach((_, ws) => this._send(ws, this._fullState()));
@@ -111,15 +85,12 @@ class ConsoleServer {
         this.engine.setEffects(Effects.list());
     }
 
-    // ── remotes ──────────────────────────────────────────────────────────
-
     attach(ws, req) {
         const address = req && req.socket ? req.socket.remoteAddress : '?';
         const client = {
             id: this._nextClientId++, name: null, address,
             userAgent: req && req.headers ? String(req.headers['user-agent'] || '') : '',
             connectedAt: Date.now(),
-            // traffic counters (server/dashboard.js shows them)
             stats: { inMsgs: 0, inBytes: 0, outMsgs: 0, outBytes: 0, cmds: 0, calls: 0, lastIn: null }
         };
         this.clients.set(ws, client);
@@ -147,7 +118,6 @@ class ConsoleServer {
             console.log(`[Console] remote #${client.id} disconnected — ${this.clients.size} connected, output keeps running`);
         });
 
-        // anything not yet sent goes out first, so this remote starts in step with the others
         this._flush();
         this._send(ws, { type: 'hello', server: 'vt-dmx-console', client: client.id, effects: EffectCurve.WAVES });
         this._send(ws, this._fullState());
@@ -174,7 +144,6 @@ class ConsoleServer {
                     console.warn(`[Console] ${msg.target}.${msg.method} failed: ${e.message}`);
                     reply = { type: 'reply', id: msg.id, ok: false, error: e.message };
                 }
-                // state first, then the answer — the caller's copies are up to date when its promise resolves
                 this._flush();
                 this._send(ws, reply);
                 return;
@@ -193,15 +162,12 @@ class ConsoleServer {
         const obj = this.api[target];
         const result = obj[method](...args);
         this._changed();
-        // JSON round trip: FixturePatch → toJSON(), no shared references with the live state
         return result === undefined ? undefined : JSON.parse(JSON.stringify(result));
     }
 
-    /** What the remotes may do with the show file itself. */
     _showApi() {
         const store = this.store;
         return {
-            /** pages: { pageId: [serialized window] } — the layout of the remote that changed it */
             setLayout: (pages) => {
                 if (!pages || typeof pages !== 'object') throw new Error('No layout');
                 store.getShowFile().pages.content = pages;
@@ -241,7 +207,6 @@ class ConsoleServer {
                 store.getShowFile().name = clean;
                 return store.info();
             },
-            /** Name of a page in the page menu; empty = back to "Page n". */
             setPageName: (page, name) => {
                 const n = Number(page);
                 if (!Number.isInteger(n) || n < 0) throw new Error('Invalid page');
@@ -264,14 +229,11 @@ class ConsoleServer {
         };
     }
 
-    // ── state replication ────────────────────────────────────────────────
-
     _changed() {
         if (this._flushTimer) return;
         this._flushTimer = setTimeout(() => this._flush(), FLUSH_MS);
     }
 
-    /** Top level show keys that are sent as they are (types / patch / pages / memory have their own). */
     static get SHOW_KEYS() {
         return ['version', 'name', 'description', 'createdByHCWType', 'info', 'settings', 'hcwSettings', 'media', 'pageNames'];
     }
@@ -303,7 +265,6 @@ class ConsoleServer {
         };
     }
 
-    /** Send what changed since the last flush to every remote. */
     _flush() {
         clearTimeout(this._flushTimer);
         this._flushTimer = null;
@@ -318,7 +279,6 @@ class ConsoleServer {
         if (now.types !== last.types) { msg.types = PatchManager._types; persistent = true; }
         if (now.patch !== last.patch || msg.types) { msg.patch = PatchManager.toJSON(); persistent = true; }
 
-        // programmer: values as a diff, selection / highlight when changed
         const set = [];
         const del = [];
         const sig = (v) => `${v[2]}|${v[3]}|${v[4]}`;
@@ -337,7 +297,6 @@ class ConsoleServer {
         if (now.runtime !== last.runtime) msg.runtime = Pools.runtimeJSON();
         if (now.playback !== last.playback) msg.playback = JSON.parse(now.playback);
 
-        // sequence output (fixture sheet): a diff like the programmer values
         const pvSet = [];
         const pvDel = [];
         now.playbackValues.forEach((v, k) => {
@@ -369,7 +328,6 @@ class ConsoleServer {
             ? JSON.stringify(hasState ? { ...msg, pages: show.pages.content } : { type: 'state', pages: show.pages.content })
             : null;
         this.clients.forEach((_, ws) => {
-            // the remote that sent the layout has it already — an echo could undo a move it made meanwhile
             if (pagesData && ws !== this._pagesFrom) this._send(ws, pagesData);
             else if (data) this._send(ws, data);
         });
@@ -402,8 +360,6 @@ class ConsoleServer {
         const c = this.clients.get(ws);
         if (c) c.stats[key]++;
     }
-
-    // ── sending ──────────────────────────────────────────────────────────
 
     _send(ws, msg) {
         if (ws.readyState !== 1) return;

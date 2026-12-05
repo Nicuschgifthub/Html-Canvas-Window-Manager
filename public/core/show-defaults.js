@@ -1,23 +1,13 @@
-/**
- * ShowDefaults — the empty show file. Shared by the console server (which owns
- * the show) and the webpage (which starts with it until the server's state
- * arrives).
- *
- * The page a remote is looking at is NOT part of the show: every browser keeps
- * its own (see FGMShowFile.getPageCursor).
+/*
+ * ShowDefaults: the structure and default values of an empty show file (output
+ * settings, pages, pools, …). Shared by the console server and the webpage.
  */
-class ShowDefaults {
 
+class ShowDefaults {
     static get ARTNET() {
-        // ip + universeStart = default for universes no route covers (only while unrouted) — see OutputRouting
         return { enabled: false, ip: '255.255.255.255', port: 6454, universeStart: 0, rate: 30, unrouted: true, routes: [] };
     }
 
-    /**
-     * sACN (E1.31). mode: 'multicast' (239.255.x.y per universe) | 'unicast' (to ip).
-     * universeStart = sACN universe of patch universe 1. priority 0..200 (receivers
-     * take the highest priority source per universe).
-     */
     static get SACN() {
         return { enabled: false, mode: 'multicast', ip: '', universeStart: 1, priority: 100, sourceName: 'VT DMX Console', unrouted: true, routes: [] };
     }
@@ -27,10 +17,10 @@ class ShowDefaults {
             version: { fgm: '0.0.1', hcw: '0.0.1' },
             name,
             description: '',
-            createdByHCWType: 'FullFGM', // FullFGM, CustomFGM, 12Channel, 6Channel
+            createdByHCWType: 'FullFGM',
             info: {},
             settings: {
-                valueType: 'value_percent', // GLOBAL_TYPES.DMX_VALUE_TYPE.PERCENT
+                valueType: 'value_percent',
                 artnet: ShowDefaults.ARTNET,
                 sacn: ShowDefaults.SACN
             },
@@ -41,34 +31,24 @@ class ShowDefaults {
                 lineColor: '#00ff95'
             },
             media: {},
-            // names of the pages in the page menu, page number → name (LABEL + tap a page)
             pageNames: {},
-            // parsed GDTF fixture types, key → model (see GDTFParser)
             fixtureTypes: {},
-            // patched fixtures: [{ fid, name, typeKey, modeName, universe, address, invertPan, invertTilt }]
             patch: [],
-            // window layout per page id → [serialized HCWWindow]
             pages: { content: {} },
             memory: {
-                // programmer content, saved so a server restart keeps it (see ShowStore)
                 programmer: {},
                 dmxUniverses: {},
                 executor: {},
-                // what each control does, location id → assignment (see MappingCore)
                 mapping: { controls: {} },
-                // last value of every control, location id → { k: keyword, v: values } (see MappingCore)
                 controlValues: {},
                 pools: {},
-                // effect definitions — evaluated by the console server (server/effect-engine.js)
                 effects: [],
-                // cue lists, pool slot → { name, settings, cues } (see SequencesCore) — played back by the server
                 sequences: {},
                 fixtureGrid: {}
             }
         };
     }
 
-    /** Fill in everything an older or hand-made show file is missing. */
     static normalise(show) {
         const base = ShowDefaults.create(show && show.name ? show.name : undefined);
         if (!show || typeof show !== 'object') return base;

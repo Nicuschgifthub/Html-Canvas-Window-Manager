@@ -1,20 +1,10 @@
-/**
- * FGMFixtureSheet — fills every HCWFixtureSheetField from patch + programmer.
- *
- * One row per patched fixture, one column per channel attribute (Dimmer, Pan,
- * Color1, Gobo1 …) grouped by GDTF feature group. A cell shows what the channel
- * currently outputs, decoded through the GDTF:
- *
- *   - a named channel set → its name ("Deep Red", "Strobe", "Open")
- *   - otherwise the value: degrees for angles, Hz, K … or percent
- *   - another function on the same channel → its name in front ("WheelSpin 40%")
- *
- * Yellow = value is in the programmer, blue = a running sequence outputs it,
- * grey = fixture default (the programmer wins over sequences). Wheel slots
- * tint the cell with the slot colour. "*" = instances (pixels) differ.
+/*
+ * FGMFixtureSheet: fills every HCWFixtureSheetField with one row per patched
+ * fixture and one column per channel attribute, using programmer, sequence and
+ * default values.
  */
-class FGMFixtureSheet {
 
+class FGMFixtureSheet {
     static get GROUP_ORDER() {
         return ['Dimmer', 'Position', 'Color', 'Gobo', 'Beam', 'Focus', 'Shapers', 'Video', 'Control'];
     }
@@ -61,9 +51,6 @@ class FGMFixtureSheet {
         });
     }
 
-    // ── columns ──────────────────────────────────────────────────────────
-
-    /** Channel attributes of the patch: [{ attribute, pretty, group }] in feature-group order. */
     static collectColumns() {
         const seen = new Map();
         PatchManager.getAllFixtures().forEach(f => {
@@ -80,11 +67,6 @@ class FGMFixtureSheet {
             .sort((a, b) => (rank(a.group) - rank(b.group)) || (a.i - b.i));
     }
 
-    /**
-     * GDTF "Pretty" names are often very terse ("P", "C1", "Sh1"). Use them for
-     * colour mixing (R, G, B, W read fine) and when they are readable, otherwise
-     * the attribute name.
-     */
     static columnLabel(attribute, pretty) {
         if (!pretty) return attribute;
         if (/^Color(Add|Sub)_/.test(attribute)) return pretty;
@@ -101,8 +83,6 @@ class FGMFixtureSheet {
         if (Array.isArray(opts.groups)) return all.filter(g => opts.groups.includes(g));
         return all.filter(g => !this.DEFAULT_HIDDEN_GROUPS.includes(g));
     }
-
-    // ── building ─────────────────────────────────────────────────────────
 
     static refreshField(field) {
         const display = field.getSheetOptions().display || 'auto';
@@ -150,7 +130,6 @@ class FGMFixtureSheet {
         const channels = fixture.channels.filter(ch => ch.attribute === attribute);
         if (!channels.length) return { text: '', bg: GS.FIELDS.FIXTURE_SHEET.NO_CHANNEL_BG };
 
-        // programmer → running sequences → default (what the console outputs before effects)
         const read = (ch) => Sequences.resolveRaw(fixture, ch);
         const first = channels[0];
         const raw = read(first);
@@ -161,7 +140,6 @@ class FGMFixtureSheet {
         const C = GS.FIELDS.FIXTURE_SHEET;
         const programmedColor = programmed ? C.VALUE_PROGRAMMED : played ? C.VALUE_PLAYBACK : C.VALUE;
 
-        // range that does nothing on this fixture
         if (fn && fn.attribute === 'NoFeature' && display !== 'dmx') return { text: '—', color: programmedColor };
 
         let text = this._format(fixture, fn, raw, display);
@@ -199,8 +177,6 @@ class FGMFixtureSheet {
             default: return pct;
         }
     }
-
-    // ── window settings ──────────────────────────────────────────────────
 
     static describeGroups(field) {
         const vis = this.visibleGroups(field);

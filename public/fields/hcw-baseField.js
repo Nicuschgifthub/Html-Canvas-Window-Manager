@@ -1,7 +1,13 @@
+/*
+ * HCWBaseField: base class of all context fields. Holds keyword, location id,
+ * label, tag and parent window, emits actions and handles JSON
+ * (de)serialisation.
+ */
+
 class HCWBaseField {
     constructor(label) {
         this.label = label;
-        this.labelCustom = false; // true once the user renamed it → assignments no longer auto-label it
+        this.labelCustom = false;
         this.parentWindow = null;
         this.renderProps = {};
         this.actionFunction = null;
@@ -89,7 +95,6 @@ class HCWBaseField {
     }
 
     emitAction(type, data = {}) {
-        // If not set, try to set the default global handler
         if (typeof this.actionFunction !== 'function' && typeof FGMEvents !== 'undefined') {
             this.actionFunction = FGMEvents.onAction;
         }

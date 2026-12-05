@@ -1,26 +1,8 @@
-/**
- * HCWCurveEditorField — phaser curve editor. One effect cycle left → right,
- * the effect's range bottom → top.
- *
- *   field.setCurves([{
- *       label: 'Pan', color: '#3d7cc9',
- *       effect: { wave, points, duty, phase, spread, wings, fids, bpm, rate },
- *       rangeTop: '+10%', rangeBottom: '−10%'
- *   }], activeIndex);
- *   field.setToolbar([{ key: 'template', label: 'Template ▾' }, …]);
- *   field.setCyclesSource(() => elapsedCycles | null);   // running dots, null = still
- *
- * Touch:
- *   drag a point          move it (first point stays at the cycle start); snaps to 1/48 and 1 %
- *   tap a point           select it (toolbar acts on it)
- *   tap empty graph       add a point there
- *
- * Emits (via onAction):
- *   CURVE_EDITOR_UPDATES.CHANGE { curveIndex, points, final }   final = drag ended
- *   CURVE_EDITOR_UPDATES.BUTTON { key, curveIndex, selected }
- *
- * Only shapes are edited here — FGMEffectEngine turns them into effects.
+/*
+ * HCWCurveEditorField: phaser curve editor. Draws one effect cycle (left to
+ * right) over the effect range (bottom to top) with draggable points.
  */
+
 class HCWCurveEditorField extends HCWBaseField {
     constructor(label = 'Phaser') {
         super(label);
@@ -34,7 +16,7 @@ class HCWCurveEditorField extends HCWBaseField {
 
         this.curves = [];
         this.active = 0;
-        this.selected = null;     // selected point index of the active curve
+        this.selected = null;
         this.toolbar = [];
         this.subtitle = '';
         this.message = '';
@@ -54,9 +36,6 @@ class HCWCurveEditorField extends HCWBaseField {
         return [...super.getExcludedJSONKeys(), '_drag', '_cyclesSource', '_anim', 'renderProps'];
     }
 
-    // ── setup ────────────────────────────────────────────────────────────
-
-    /** redraw = false when called while rendering (updateFrame draws synchronously). */
     setCurves(curves, active = this.active, redraw = true) {
         this.curves = curves || [];
         this.active = Math.max(0, Math.min(this.curves.length - 1, active));
@@ -84,10 +63,6 @@ class HCWCurveEditorField extends HCWBaseField {
         return this;
     }
 
-    /**
-     * fn() → elapsed cycles of the effect, or null. With `animate` the field
-     * redraws at ~25 fps itself; embedded editors leave that to their host.
-     */
     setCyclesSource(fn, animate = true) {
         this._cyclesSource = fn;
         if (this._anim) clearInterval(this._anim);
@@ -95,7 +70,6 @@ class HCWCurveEditorField extends HCWBaseField {
         return this;
     }
 
-    /** True while a point is being dragged (hosts must not rebuild the curves then). */
     get dragging() {
         return !!(this._drag && this._drag.point !== undefined && this._drag.point !== -1 && this._drag.moved);
     }
@@ -108,7 +82,6 @@ class HCWCurveEditorField extends HCWBaseField {
         return this.curves[this.active] || null;
     }
 
-    /** Editable points of the active curve (null for random — nothing to drag). */
     _points() {
         const c = this._curve();
         if (!c || c.effect.wave === 'random') return null;
@@ -128,8 +101,6 @@ class HCWCurveEditorField extends HCWBaseField {
         });
         this.updateFrame();
     }
-
-    // ── geometry ─────────────────────────────────────────────────────────
 
     _toX(pos) {
         const g = this.renderProps.graph;
@@ -171,11 +142,8 @@ class HCWCurveEditorField extends HCWBaseField {
         return g && x >= g.x - 10 && x <= g.x + g.w + 10 && y >= g.y - 10 && y <= g.y + g.h + 10;
     }
 
-    // ── interaction ──────────────────────────────────────────────────────
-
     _interaction(interaction) {
         const { type } = interaction;
-        // mouseup carries no coordinates — use where the pointer was last seen
         if (this._drag && interaction.mouseX !== undefined) {
             this._drag.lastX = interaction.mouseX;
             this._drag.lastY = interaction.mouseY;
@@ -195,14 +163,12 @@ class HCWCurveEditorField extends HCWBaseField {
             const hit = this._hitPoint(x, y);
             this._drag = { point: hit, x, y, lastX: x, lastY: y, moved: false };
             if (hit !== -1) { this.selected = hit; this.updateFrame(); }
-
         } else if (type === 'mousemove' && this._drag && this._drag.point !== undefined) {
             const d = this._drag;
             if (!d.moved && Math.abs(x - d.x) < 4 && Math.abs(y - d.y) < 4) return;
             d.moved = true;
             if (d.point === -1) return;
             this._movePoint(d.point, x, y, false);
-
         } else if (type === 'mouseup') {
             const d = this._drag;
             this._drag = null;
@@ -262,8 +228,6 @@ class HCWCurveEditorField extends HCWBaseField {
         this._setPoints(next, true);
     }
 
-    // ── rendering ────────────────────────────────────────────────────────
-
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 4) return '';
@@ -286,7 +250,6 @@ class HCWCurveEditorField extends HCWBaseField {
         ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.BACKGROUND;
         ctx.fillRect(x, y, sx, sy);
 
-        // title
         ctx.fillStyle = GS.UI.TITLE_BAR_BG;
         ctx.fillRect(x, y, sx, this.titleHeight);
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
@@ -346,7 +309,6 @@ class HCWCurveEditorField extends HCWBaseField {
     }
 
     _renderGraph(ctx, g) {
-        // background + grid
         ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.GRAPH_BG;
         ctx.fillRect(g.x, g.y, g.w, g.h);
         ctx.lineWidth = 1;
@@ -363,7 +325,6 @@ class HCWCurveEditorField extends HCWBaseField {
 
         const active = this._curve();
 
-        // axis labels
         ctx.font = GS.FONTS.SMALL;
         ctx.fillStyle = GS.FIELDS.CURVE_EDITOR.AXIS_TEXT;
         ctx.textAlign = 'right';
@@ -372,7 +333,6 @@ class HCWCurveEditorField extends HCWBaseField {
         ctx.textAlign = 'center';
         ['0', '¼', '½', '¾', '1'].forEach((t, i) => ctx.fillText(t, g.x + (i / 4) * g.w, g.y + g.h + 10));
 
-        // other curves of the group, dimmed
         this.curves.forEach((c, i) => {
             if (i !== this.active) this._renderCurve(ctx, g, c, true);
         });
@@ -394,7 +354,6 @@ class HCWCurveEditorField extends HCWBaseField {
     }
 
     _sample(c, p) {
-        // the active curve is drawn from its (editable) points, the others from their effect
         const pts = c === this._curve() ? this._points() : null;
         if (pts) return EffectCurve.evalPoints(pts, p);
         const e = c.effect;
@@ -420,7 +379,6 @@ class HCWCurveEditorField extends HCWBaseField {
             ctx.fillStyle = c.color || GS.PALETTE.ACCENT_GREEN;
             ctx.fill();
             ctx.restore();
-            // re-trace for the stroke
             ctx.beginPath();
             for (let i = 0; i <= steps; i++) {
                 const p = i / steps;
@@ -457,7 +415,6 @@ class HCWCurveEditorField extends HCWBaseField {
         });
     }
 
-    /** Where every fixture is in the cycle right now (moving) or at the start (still). */
     _renderFixtures(ctx, g, c) {
         const e = c.effect;
         const fids = e.fids || [];
@@ -465,9 +422,7 @@ class HCWCurveEditorField extends HCWBaseField {
         const cycles = this._cyclesSource ? this._cyclesSource() : null;
         const t = cycles === null || cycles === undefined ? 0 : cycles;
 
-        // fixtures sharing a phase sit on the same spot — one tick + label "101+2" per spot,
-        // labels that would overlap the previous one are skipped
-        const spots = new Map(); // rounded px → [fid…]
+        const spots = new Map();
         const phases = fids.map((fid, i) => {
             let p = EffectCurve.phaseOf(e, i, t);
             p = p - Math.floor(p);
@@ -500,7 +455,6 @@ class HCWCurveEditorField extends HCWBaseField {
         fids.forEach((fid, i) => {
             const p = phases[i];
             const px = g.x + p * g.w;
-            // dot on the curve while running
             if (cycles !== null && cycles !== undefined && e.wave !== 'random') {
                 const v = this._sample(c, p);
                 ctx.beginPath();

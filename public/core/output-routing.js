@@ -1,22 +1,10 @@
-/**
- * OutputRouting — where each patch universe goes, for Art-Net and sACN.
- * Shared by the console server (what is sent) and the webpage (what the
- * Output & Network window shows), so both always agree.
- *
- * Settings (show file settings.artnet / settings.sacn):
- *
- *   default   ip + universeStart (+ sACN mode) — every patch universe n goes to
- *             start + n - 1. Used for universes no enabled route covers, and
- *             only while `unrouted` is true.
- *   routes    [{ id, enabled, from, count, start, ip, mode? }]
- *             patch universes from … from+count-1  →  start … start+count-1
- *             Art-Net: start = port-address, ip = broadcast or unicast target
- *             sACN:    start = sACN universe, mode = multicast | unicast (ip)
- *             Routes may overlap: a universe covered by two routes is sent twice
- *             (e.g. to two nodes by unicast).
+/*
+ * OutputRouting: decides where each patch universe is sent for Art-Net and sACN
+ * (addresses, IPs, routes). Used by the console server to send DMX and by the
+ * webpage to display the routing.
  */
-class OutputRouting {
 
+class OutputRouting {
     static get ARTNET_PORT() { return 6454; }
 
     static isBroadcast(ip) {
@@ -32,7 +20,6 @@ class OutputRouting {
         return `239.255.${(universe >> 8) & 0xff}.${universe & 0xff}`;
     }
 
-    /** Clean a route list from a remote (server side). */
     static cleanRoutes(routes, protocol) {
         if (!Array.isArray(routes)) return [];
         const max = protocol === 'sacn' ? 63999 : 0x7fff;
@@ -58,7 +45,6 @@ class OutputRouting {
         return (routes || []).filter(r => r.enabled !== false && u >= r.from && u < r.from + r.count);
     }
 
-    /** Art-Net packets for patch universe u: [{ portAddress, ip, port, route }] */
     static artnetDestinations(u, artnet) {
         const port = Number(artnet.port) || OutputRouting.ARTNET_PORT;
         const routes = OutputRouting._covering(artnet.routes, u);
@@ -69,7 +55,6 @@ class OutputRouting {
         return out.filter(d => d.portAddress >= 0 && d.portAddress <= 0x7fff && d.ip);
     }
 
-    /** sACN packets for patch universe u: [{ universe, ip, multicast, route }] */
     static sacnDestinations(u, sacn) {
         const dest = (universe, mode, ip, route) => {
             const multicast = mode !== 'unicast';
@@ -83,10 +68,6 @@ class OutputRouting {
         return out.filter(d => d.universe >= 1 && d.universe <= 63999 && d.ip);
     }
 
-    /**
-     * Patch universes (n ≥ 1) that would be sent to `address` of `protocol`
-     * and reach a node at nodeIp: [{ u, route }] — reverse of the destinations.
-     */
     static receivedBy(protocol, address, nodeIp, artnet, sacn) {
         const settings = protocol === 'sacn' ? sacn : artnet;
         if (!settings) return [];

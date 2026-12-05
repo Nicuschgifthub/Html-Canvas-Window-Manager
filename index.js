@@ -1,10 +1,17 @@
-const express = require('express');
-const path = require('path');
-const fs = require('fs');
-const http = require('http');
-const { WebSocketServer } = require('ws');
+/*
+ * Entry point of the console server. Starts Express (serves public/ and the
+ * GDTF fixture files from ./gdtf), opens the WebSocket endpoint for remotes and
+ * hands every connection to the ConsoleServer. Also starts the terminal
+ * dashboard.
+ */
+
 const ConsoleServer = require('./server/console-server.js');
 const Dashboard = require('./server/dashboard.js');
+const { WebSocketServer } = require('ws');
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
 
 const dashboard = Dashboard.enabled() ? new Dashboard() : null;
 if (dashboard) dashboard.captureConsole();
@@ -15,10 +22,8 @@ const PORT = Number(process.env.PORT) || 6598;
 const consoleServer = new ConsoleServer({ showsDir: process.env.SHOWS_DIR || path.join(__dirname, 'shows') });
 
 app.use(express.json());
-
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ── GDTF fixture library (./gdtf folder) ─────────────────────────────────
 const GDTF_DIR = path.join(__dirname, 'gdtf');
 
 app.get('/api/gdtf', (req, res) => {

@@ -1,3 +1,7 @@
+/*
+ * HCWFaderField: vertical fader field with track, knob and value readout.
+ */
+
 class HCWFaderField extends HCWBaseField {
     constructor(label = 'Fader 01') {
         super(label);
@@ -79,7 +83,7 @@ class HCWFaderField extends HCWBaseField {
 
     _interaction(interaction) {
         const headerH = 26;
-        const readoutH = 38; // bottom badge area
+        const readoutH = 38;
         const trackH = Math.max(1, (this.renderProps.sy || 1) - headerH - readoutH);
 
         if (interaction.type === 'mousedown') {
@@ -112,49 +116,41 @@ class HCWFaderField extends HCWBaseField {
         this.renderProps.sx = sx;
         this.renderProps.sy = sy;
 
-        // 1. Background
         ctx.fillStyle = colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // Header Title
         const headerH = 26;
         ctx.fillStyle = colors.text;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = "center";
         ctx.fillText(this.getLabel(), x + (sx / 2), y + 18);
 
-        // 2. Track & Fader Dimensions
         const trackMarginX = Math.max(12, sx * 0.3);
         const trackW = sx - (trackMarginX * 2);
         const trackY = y + headerH + 10;
-        const trackH = sy - headerH - 45; // Space for bottom readout
+        const trackH = sy - headerH - 45;
 
-        // Draw Recessed Track Slot Background
         ctx.fillStyle = GS.FIELDS.FADER.TRACK_BG;
         ctx.fillRect(x + trackMarginX, trackY, trackW, trackH);
         ctx.strokeStyle = GS.FIELDS.FADER.TRACK_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(x + trackMarginX, trackY, trackW, trackH);
 
-        // 3. Ruler Tick Marks (0%, 25%, 50%, 75%, 100%)
         ctx.strokeStyle = GS.FIELDS.FADER.TICK_MARK;
         ctx.lineWidth = 1;
         for (let i = 0; i <= 4; i++) {
             const tickY = trackY + (trackH * (i / 4));
             const tickW = 4;
-            // Left Ticks
             ctx.beginPath();
             ctx.moveTo(x + trackMarginX - tickW - 2, tickY);
             ctx.lineTo(x + trackMarginX - 2, tickY);
             ctx.stroke();
-            // Right Ticks
             ctx.beginPath();
             ctx.moveTo(x + trackMarginX + trackW + 2, tickY);
             ctx.lineTo(x + trackMarginX + trackW + tickW + 2, tickY);
             ctx.stroke();
         }
 
-        // 4. Fill Bar (Level Height)
         const fillH = this.value * trackH;
         const fillY = trackY + (trackH - fillH);
 
@@ -166,22 +162,18 @@ class HCWFaderField extends HCWBaseField {
             ctx.fillStyle = fillGrad;
             ctx.fillRect(x + trackMarginX + 1, fillY, trackW - 2, fillH);
 
-            // Bright Top Level Highlight
             ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
             ctx.fillRect(x + trackMarginX + 1, fillY, trackW - 2, 2);
         }
 
-        // 5. 3D Metallic Fader Handle (Cap)
         const capW = Math.min(sx - 8, trackW + 16);
         const capH = 22;
         const capX = x + (sx / 2) - (capW / 2);
         const capY = fillY - (capH / 2);
 
-        // Cap Shadow
         ctx.fillStyle = GS.FIELDS.FADER.CAP_SHADOW;
         ctx.fillRect(capX + 2, capY + 3, capW, capH);
 
-        // Cap 3D Metallic Gradient
         const capGrad = ctx.createLinearGradient(0, capY, 0, capY + capH);
         capGrad.addColorStop(0, GS.FIELDS.FADER.CAP_TOP);
         capGrad.addColorStop(0.5, GS.FIELDS.FADER.CAP_MID);
@@ -194,11 +186,9 @@ class HCWFaderField extends HCWBaseField {
         ctx.lineWidth = 1;
         ctx.strokeRect(capX, capY, capW, capH);
 
-        // Cap Grip Ridges
         ctx.fillStyle = GS.FIELDS.FADER.CAP_GRIP;
         ctx.fillRect(capX + 4, capY + (capH / 2) - 1, capW - 8, 2);
 
-        // 6. Bottom Readout Badge
         const badgeY = y + sy - 28;
         const badgeH = 20;
         const badgeW = sx - 16;

@@ -1,3 +1,9 @@
+/*
+ * FGMKeyboardInteraction: opens an on-screen keyboard (text or numeric) as a
+ * window and resolves with the entered value. FGMKeyboardInteractionSettings
+ * holds its options.
+ */
+
 class FGMKeyboardInteractionSettings {
     constructor() {
         this.config = {
@@ -145,7 +151,6 @@ class FGMKeyboardInteraction {
 
             if (GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED ||
                 GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG) {
-
                 settings.onCancel();
                 this.closeKeyboard();
                 return null;

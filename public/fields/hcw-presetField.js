@@ -1,8 +1,13 @@
+/*
+ * HCWPresetField: grid of preset buttons (tiles with label, colour, progress,
+ * flashing / selected state). HCWPreset is a single button.
+ */
+
 class HCWPreset {
     constructor(name = "Preset") {
         this.className = 'HCWPreset';
 
-        this.presetId = -1; // Set by parent field or manually
+        this.presetId = -1;
         this.name = name;
         this.color = null;
         this.defaultColor = null;
@@ -119,7 +124,6 @@ class HCWPresetField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.PRESETS;
     }
 
-    // touch state — "Save Show" runs mid-click, so without this a tile is saved as pressed
     getExcludedJSONKeys() {
         return [...super.getExcludedJSONKeys(), '_pressedIndex', '_potentialClick', '_dragLastY', '_clickStartY'];
     }
@@ -128,7 +132,6 @@ class HCWPresetField extends HCWBaseField {
         try {
             const data = typeof json === 'string' ? JSON.parse(json) : json;
             Object.assign(this, data);
-            // older show files saved the touch state
             this._pressedIndex = -1;
             this._potentialClick = false;
             this._dragLastY = null;
@@ -218,7 +221,6 @@ class HCWPresetField extends HCWBaseField {
                     if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
                 }
             }
-
         } else if (interaction.type === 'mousemove') {
             const { mouseX, mouseY } = interaction;
 
@@ -235,7 +237,6 @@ class HCWPresetField extends HCWBaseField {
                 this._clampScroll();
                 if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
             }
-
         } else if (interaction.type === 'mouseup') {
             if (this._potentialClick && this._pressedIndex !== -1) {
                 const preset = this.presets[this._pressedIndex];
@@ -287,11 +288,9 @@ class HCWPresetField extends HCWBaseField {
 
         this._clampScroll();
 
-        // 1. Window Background
         ctx.fillStyle = this.renderProps.colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // 2. Header Bar
         ctx.fillStyle = GS.FIELDS.PRESET_GROUP.HEADER_BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
 
@@ -321,8 +320,6 @@ class HCWPresetField extends HCWBaseField {
             const py = startY + (row * (this.itemHeight + this.gap));
 
             if (py + this.itemHeight >= y && py <= y + sy) {
-
-                // Tile Background (Flat Modern MA3 Style)
                 const isPressed = (index === this._pressedIndex);
                 const isSelected = (preset.getSelectionState && preset.getSelectionState() > 0);
 
@@ -342,12 +339,10 @@ class HCWPresetField extends HCWBaseField {
                 ctx.fillStyle = tileBg;
                 ctx.fillRect(px, py, itemWidth, this.itemHeight);
 
-                // Clean Outer Outline
                 ctx.strokeStyle = isSelected ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.PRESET_GROUP.TILE_BORDER;
                 ctx.lineWidth = isSelected ? 2 : 1;
                 ctx.strokeRect(px + 0.5, py + 0.5, itemWidth - 1, this.itemHeight - 1);
 
-                // Top-Left Index Badge (MA3 Style)
                 const presetId = preset.getId ? preset.getId() : (index + 1);
                 ctx.fillStyle = GS.FIELDS.PRESET_GROUP.BADGE_BG;
                 ctx.fillRect(px, py, 22, 14);
@@ -356,7 +351,6 @@ class HCWPresetField extends HCWBaseField {
                 ctx.textAlign = "center";
                 ctx.fillText(presetId.toString(), px + 11, py + 10);
 
-                // Preset Name Text
                 ctx.fillStyle = this.renderProps.colors.itemText;
                 ctx.font = GS.FONTS.LABEL;
                 ctx.textAlign = "center";
@@ -402,9 +396,7 @@ class HCWPresetField extends HCWBaseField {
                     ctx.fillText(lines[0], px + (itemWidth / 2), baseY);
                 }
 
-                // Progress Bar (if active)
                 if (hasProgress) {
-                    // a number (0..1) or { value, color, text }
                     const raw = preset.getProgress();
                     const info = typeof raw === 'object' ? raw : { value: raw };
                     const barHeight = 6;

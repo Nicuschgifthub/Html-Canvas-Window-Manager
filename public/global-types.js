@@ -1,5 +1,9 @@
-let FGMShowHandler = null;
+/*
+ * GLOBAL_TYPES: shared enums and constants (keywords, action types, DMX value
+ * types, field types …). Used by the webpage and by the console server.
+ */
 
+let FGMShowHandler = null;
 
 class GLOBAL_TYPES {
     static get INFO() {
@@ -142,11 +146,9 @@ class GLOBAL_TYPES {
 
             get SETTINGS_UPDATES() {
                 return {
-                    /** toggle / radio changed — data: { id, value, item } */
                     get CHANGE() {
                         return 'ACTION_SETTINGS_UPDATE';
                     },
-                    /** button, value or text row pressed — data: { id, item } */
                     get PRESS() {
                         return 'ACTION_SETTINGS_BUTTON_PRESS';
                     }
@@ -366,6 +368,5 @@ class GLOBAL_TYPES {
     }
 }
 
-// shared with the console server (node): the core modules read GLOBAL_TYPES there too
 globalThis.GLOBAL_TYPES = GLOBAL_TYPES;
 if (typeof module !== 'undefined') module.exports = GLOBAL_TYPES;

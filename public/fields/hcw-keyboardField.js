@@ -1,3 +1,7 @@
+/*
+ * HCWKeyboardField: on-screen text keyboard field with display box and cursor.
+ */
+
 class HCWKeyboardField extends HCWBaseField {
     constructor(label = 'Keyboard') {
         super(label);
@@ -139,7 +143,6 @@ class HCWKeyboardField extends HCWBaseField {
                 this._pressedKey = hit.key;
                 this.updateFrame();
             }
-
         } else if (interaction.type === 'mousemove') {
             const { mouseX, mouseY } = interaction;
             if (this._potentialClick && Math.abs(mouseY - this._clickStartY) > 5) {
@@ -147,9 +150,7 @@ class HCWKeyboardField extends HCWBaseField {
                 this._pressedKey = null;
                 this.updateFrame();
             }
-
         } else if (interaction.type === 'mouseup') {
-
             if (this._potentialClick && this._pressedKey) {
                 this._handleInput(this._pressedKey);
             }
@@ -211,11 +212,9 @@ class HCWKeyboardField extends HCWBaseField {
         const ctx = HCW.ctx;
         if (!ctx) return;
 
-        // 1. Background
         ctx.fillStyle = this.renderProps.colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // 2. Header Bar
         ctx.fillStyle = GS.FIELDS.KEYBOARD.HEADER_BG;
         ctx.fillRect(x, y, sx, this.headerHeight);
 
@@ -228,7 +227,6 @@ class HCWKeyboardField extends HCWBaseField {
         ctx.fillText(this.getLabel(), x + (sx / 2), y + 18);
         ctx.textAlign = "start";
 
-        // 3. Display Box Area
         const displayY = y + this.headerHeight + 4;
         const daX = x + 6;
         const daW = sx - 12;
@@ -267,7 +265,6 @@ class HCWKeyboardField extends HCWBaseField {
             cursorX = textX + prefixWidth;
         }
 
-        // Draw Cursor
         ctx.beginPath();
         ctx.moveTo(cursorX, textY - 18);
         ctx.lineTo(cursorX, textY + 4);
@@ -277,7 +274,6 @@ class HCWKeyboardField extends HCWBaseField {
 
         ctx.textAlign = "start";
 
-        // 4. Keyboard Key Grid
         const gridY = displayY + this.displayHeight + 8;
         const gridH = sy - (gridY - y) - 6;
         const gridW = sx - 12;

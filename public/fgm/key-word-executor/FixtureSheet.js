@@ -1,6 +1,8 @@
-/**
- * FixtureSheet <location> Press Row <fid>   → toggles the fixture in the selection
+/*
+ * KYEFixtureSheet: executes "FixtureSheet <location> Press Row <fid>" commands,
+ * which toggle a fixture in the selection.
  */
+
 class KYEFixtureSheet {
     static command(params) {
         if (!params || !params.locationId) return;

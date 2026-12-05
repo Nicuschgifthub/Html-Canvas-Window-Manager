@@ -1,10 +1,8 @@
-/**
- * Patch panel — list, add, edit and remove patched fixtures.
- *
- * Tap a cell to edit it: FID, Name, Mode, Address or Invert (Pan / Tilt).
- * Tap the type to open it in the fixture type inspector.
- * "+ Add Fixtures" walks through type → mode → count → FID → address.
+/*
+ * FGMPatchPanel: list, add, edit and remove patched fixtures (FID, name, mode,
+ * address, pan / tilt invert).
  */
+
 class FGMPatchPanel {
     static _message = null;
 
@@ -50,8 +48,6 @@ class FGMPatchPanel {
             }
         }
     }
-
-    // ── editing ──────────────────────────────────────────────────────────
 
     static async editCell(f, col) {
         switch (col) {
@@ -104,10 +100,6 @@ class FGMPatchPanel {
         }
     }
 
-    /**
-     * Pan / Tilt invert. When the fixture is part of a programmer selection of
-     * several fixtures, the choice is applied to all of them (one edit per rig side).
-     */
     static async editInvert(f) {
         const selected = Programmer.isSelected(f.fid) ? Programmer.selection.filter(fid => PatchManager.getFixture(fid)) : [f.fid];
         const targets = selected.length ? selected : [f.fid];
@@ -131,8 +123,6 @@ class FGMPatchPanel {
         const clash = PatchManager.findCollisions(f);
         if (clash.length) this._message = `⚠ ${f.fid} overlaps ${clash.map(c => c.fid).join(', ')}`;
     }
-
-    // ── adding ───────────────────────────────────────────────────────────
 
     static async chooseType() {
         const loaded = PatchManager.getTypes();

@@ -1,36 +1,25 @@
-/**
- * FixturePatchManager — the fixture type library + the patch.
- *
- *   PatchManager.addType(gdtfModel)                 → typeKey
- *   PatchManager.patch({ typeKey, modeName, count, fid, universe, address })
- *   PatchManager.getFixture(fid) / getAllFixtures()
- *
- * Everything is persisted in the show file (`fixtureTypes` + `patch`).
- * The console server owns it; every webpage has a copy (hydrate) whose
- * changing methods are forwarded to the server (see ConsoleLink.REMOTE).
- * Listeners get ('patchChanged' | 'typesChanged', data).
+/*
+ * FixturePatchManager (global `PatchManager`): the fixture type library plus
+ * the patch (add / replace types, patch, unpatch, change FID or address).
  */
+
 class FixturePatchManager {
     constructor() {
-        this._types = {};        // typeKey → parsed GDTF model
-        this._fixtures = new Map(); // fid → FixturePatch
+        this._types = {};
+        this._fixtures = new Map();
         this._listeners = [];
     }
-
-    // ── fixture type library ─────────────────────────────────────────────
 
     static typeKeyFor(type) {
         return `${type.manufacturer}_${type.name}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     }
 
-    /** Add (or replace) a parsed fixture type. Same manufacturer+name → same key. */
     addType(type) {
         const key = FixturePatchManager.typeKeyFor(type);
         const replacing = !!this._types[key];
         this._types[key] = type;
 
         if (replacing) {
-            // re-bind patched fixtures of that type to the new definition
             this._fixtures.forEach((f, fid) => {
                 if (f.typeKey === key) this._fixtures.set(fid, this._createPatch({ ...f.toJSON() }));
             });
@@ -60,19 +49,12 @@ class FixturePatchManager {
         return [...this._fixtures.values()].some(f => f.typeKey === key);
     }
 
-    // ── patch ─────────────────────────────────────────────────────────────
-
     _createPatch({ fid, name, typeKey, modeName, universe, address, invertPan = false, invertTilt = false }) {
         const type = this._types[typeKey];
         if (!type) throw new Error(`Unknown fixture type "${typeKey}"`);
         return new FixturePatch({ fid, name, typeKey, type, modeName, universe, address, invertPan, invertTilt });
     }
 
-    /**
-     * Patch one or more fixtures of a type.
-     * FIDs count up from `fid`, addresses follow each other (wrapping to the next universe).
-     * Returns { fixtures, errors }.
-     */
     patch({ typeKey, modeName, count = 1, fid = null, universe = null, address = null, name = null }) {
         const type = this._types[typeKey];
         if (!type) return { fixtures: [], errors: [`Unknown fixture type "${typeKey}"`] };
@@ -113,7 +95,6 @@ class FixturePatchManager {
         return { fixtures, errors };
     }
 
-    /** Change fid / name / mode / address of a patched fixture. */
     updateFixture(fid, changes) {
         const current = this._fixtures.get(fid);
         if (!current) return null;
@@ -162,7 +143,6 @@ class FixturePatchManager {
         return fid;
     }
 
-    /** First address after the highest used one that fits `footprint` channels. */
     nextFreeAddress(footprint = 1) {
         let universe = 1;
         let address = 1;
@@ -178,14 +158,11 @@ class FixturePatchManager {
         return { universe, address };
     }
 
-    /** Other fixtures that share at least one DMX address with `patch`. */
     findCollisions(patch) {
         const mine = new Set(patch.getOccupiedAddresses().map(a => `${a.universe}.${a.address}`));
         return this.getAllFixtures().filter(f => f.fid !== patch.fid &&
             f.getOccupiedAddresses().some(a => mine.has(`${a.universe}.${a.address}`)));
     }
-
-    // ── show file persistence ────────────────────────────────────────────
 
     typesToJSON() {
         return JSON.parse(JSON.stringify(this._types));
@@ -218,10 +195,6 @@ class FixturePatchManager {
         this._emit('patchChanged', {});
     }
 
-    /**
-     * Webpage copy only: take the server's types and / or patch as they are.
-     * Types are replaced first so the patch is built against them.
-     */
     hydrate({ types = null, patch = null } = {}) {
         if (types) {
             this._types = types;
@@ -242,8 +215,6 @@ class FixturePatchManager {
             this._emit('patchChanged', {});
         }
     }
-
-    // ── events ───────────────────────────────────────────────────────────
 
     on(callback) {
         this._listeners.push(callback);

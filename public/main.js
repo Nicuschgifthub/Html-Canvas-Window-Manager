@@ -1,12 +1,10 @@
-/**
- * Webpage start. This page is a remote of the console server: it builds the
- * canvas and the menus, then connects. Everything else (patch, programmer,
- * pools, effects, the window layout of the show) arrives from the server as
- * its full state and is drawn from there (ConsoleLink).
+/*
+ * Webpage start. Builds the canvas and menus once all FGM scripts are loaded,
+ * then connects to the console server via ConsoleLink.
  */
+
 const start = () => {
     FGMShowHandler = new FGMShowFile();
-    // shown until the server's layout arrives (and kept for a show without windows)
     FGMWindowManager.buildDefaultSetup();
     FGMShowHandler.setPageCursor();
 
@@ -17,11 +15,10 @@ const start = () => {
     FGMSequences.init();
     FGMFixtureViewer.init();
 
-    DMXOutput.start();               // connects ConsoleLink
+    DMXOutput.start();
     FGMShowHandler.startLayoutSync();
 }
 
-// start once every FGM script is loaded (a fixed timeout raced slow loads)
 (FGMLoadFiles.ready || Promise.resolve())
     .then(start)
     .catch(e => console.error('Page start failed:', e));

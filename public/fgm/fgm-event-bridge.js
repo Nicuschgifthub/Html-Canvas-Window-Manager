@@ -1,9 +1,13 @@
-class FGMEvents {
+/*
+ * FGMEvents: connects canvas events (background clicks, box drags, window
+ * changes, field actions) to the FGM logic, e.g. creating windows, cancelling
+ * armed actions and sending field actions as commands.
+ */
 
+class FGMEvents {
     static backgroundClicked(data) {
         console.log("BG click");
 
-        // a pending Store / Delete / Label is cancelled by tapping the background
         if (typeof FGMPools !== 'undefined' && FGMPools.armed) FGMPools.disarm();
 
         if (GlobalInterrupter.hasEventWaiting(GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED)) {
@@ -26,7 +30,6 @@ class FGMEvents {
     }
 
     static onRenderUpdate() {
-
     }
 
     static onWindowChange(type, data = {}) {
@@ -131,7 +134,7 @@ class FGMEvents {
                 break;
         }
 
-        commandString += ` <UserAction>`; // so the element doesnt fire itself since when typing a command manuel it will update
+        commandString += ` <UserAction>`;
 
         if (commandString) {
             console.log(`%c CMD >> ${commandString}`, 'background: #222; color: #bada55; font-size: 12px; padding: 2px 5px; border-radius: 2px;');

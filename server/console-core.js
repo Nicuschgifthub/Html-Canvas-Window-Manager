@@ -1,12 +1,8 @@
-/**
- * Loads the console's shared modules from public/ into this Node process as
- * globals — the same classes the webpage runs, in the same order as
- * index.html. Here they are the real thing (CONSOLE_AUTHORITY); on the webpage
- * they are copies kept up to date by the server.
- *
- * FGMShowHandler (the show file holder the modules read from) is set by
- * ConsoleServer to its ShowStore before anything touches the show.
+/*
+ * Loads the shared modules from public/ into the Node process as globals (the
+ * same classes the webpage uses) and exports them.
  */
+
 globalThis.CONSOLE_AUTHORITY = true;
 
 require('../public/global-types.js');

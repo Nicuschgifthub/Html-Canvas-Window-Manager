@@ -1,3 +1,8 @@
+/*
+ * KYEFader: executes "Fader" commands. Updates the fader field and drives
+ * whatever the control is assigned to.
+ */
+
 class KYEFader {
     static command(params) {
         if (!params || !params.locationId) return;
@@ -5,7 +10,6 @@ class KYEFader {
         const field = params.originContext;
         if (!field) return;
 
-        // user moved the control → drive whatever it is assigned to
         if (params.userAction) {
             FGMMapping.applyFromField(field);
             return;

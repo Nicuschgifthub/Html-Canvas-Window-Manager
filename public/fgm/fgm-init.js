@@ -1,16 +1,18 @@
+/*
+ * FGMLoadFiles: loads all FGM scripts (build structs, managers, panels, input
+ * devices, key word executors) in order. FGMLoadFiles.ready resolves when
+ * everything is loaded.
+ */
+
 class FGMLoadFiles {
     static files() {
         return [
-            // build structs
             '/fgm/build-structs/defs-store.js',
-            // .settings
             '/fgm/build-structs/settings/defs-window-settings.js',
-            // .windows
             '/fgm/build-structs/windows/config-menu-window.js',
             '/fgm/build-structs/windows/page-menu-window.js',
             '/fgm/build-structs/windows/add-window-menu.js',
             '/fgm/build-structs/fgm-build-structs.js',
-            // fgm root manager
             '/fgm/fgm-command-engine.js',
             '/fgm/fgm-context-class-helper.js',
             '/fgm/fgm-show-file.js',
@@ -26,15 +28,12 @@ class FGMLoadFiles {
             '/fgm/fgm-fixture-viewer.js',
             '/fgm/fgm-network.js',
             '/fgm/fgm-show-loader.js',
-            // panels (config menu)
             '/fgm/panels/patch-panel.js',
             '/fgm/panels/assign-panel.js',
             '/fgm/panels/library-panel.js',
             '/fgm/panels/output-panel.js',
-            // Input devices
             'fgm/input-device-interactions/fgm-keyboard-interaction.js',
             'fgm/input-device-interactions/fgm-presetGroup-interaction.js',
-            // List of Keyword executor
             'fgm/key-word-executor/PresetGroup.js',
             'fgm/key-word-executor/Fader.js',
             'fgm/key-word-executor/Encoder.js',
@@ -74,5 +73,4 @@ class FGMLoadFiles {
     }
 }
 
-// main.js waits for this before it starts the page
 FGMLoadFiles.ready = FGMLoadFiles._loadFiles();

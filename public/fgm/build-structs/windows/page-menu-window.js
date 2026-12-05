@@ -1,3 +1,8 @@
+/*
+ * Registers the "window-page-menu" builder: the page buttons of the page menu
+ * window.
+ */
+
 _DEFS_STORE.add('window-page-menu', () => {
     const pagesMenu = new HCWPresetField("Pages")
         .setLocationId(GC.CONTEXT_FIELDS.PAGE_MENU.LOCATION_ID)

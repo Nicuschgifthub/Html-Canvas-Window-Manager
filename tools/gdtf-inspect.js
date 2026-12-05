@@ -1,13 +1,9 @@
 #!/usr/bin/env node
-/**
- * GDTF inspector — runs the same deconstructor the browser uses against .gdtf files.
- *
- *   node tools/gdtf-inspect.js                       # summary of every file in ./gdtf
- *   node tools/gdtf-inspect.js gdtf/foo.gdtf         # summary of one file
- *   node tools/gdtf-inspect.js gdtf/foo.gdtf --mode "Std" --sets   # channel detail
- *   node tools/gdtf-inspect.js --check               # sanity checks, exit 1 on problems
- *   node tools/gdtf-inspect.js gdtf/foo.gdtf --json  # dump the parsed model
+/*
+ * GDTF inspector CLI: runs the browser's GDTF parser against .gdtf files and
+ * prints a summary, details or check results.
  */
+
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -15,7 +11,6 @@ const zlib = require('zlib');
 require('../public/fixture/gdtf-xml.js');
 const GDTFParser = require('../public/fixture/gdtf-parser.js');
 
-// ── minimal zip reader (central directory + deflate) ────────────────────────
 function readZipEntry(buf, wanted) {
     let eocd = -1;
     for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
@@ -50,7 +45,6 @@ function loadType(file) {
     return GDTFParser.parseDescription(xml.toString('utf8'));
 }
 
-// ── checks ─────────────────────────────────────────────────────────────────
 function check(type) {
     const problems = [...type.warnings];
     type.modes.forEach(mode => {
@@ -77,7 +71,6 @@ function check(type) {
     return problems;
 }
 
-// ── output ─────────────────────────────────────────────────────────────────
 function summary(file, type) {
     console.log(`\n■ ${type.manufacturer} — ${type.name}  (${path.basename(file)}, GDTF ${type.gdtfVersion})`);
     console.log(`  attributes: ${Object.keys(type.attributes).length}  wheels: ${Object.keys(type.wheels).map(w => `${w}(${type.wheels[w].slots.length})`).join(', ') || '-'}  emitters: ${Object.keys(type.emitters).length}`);

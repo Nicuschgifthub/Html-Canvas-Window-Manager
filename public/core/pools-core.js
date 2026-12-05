@@ -1,53 +1,15 @@
-/**
- * PoolsCore (global `Pools`) — Groups and attribute preset pools, plus the
- * armed Store / Make / Delete / Label action. Runs on the console server; the
- * webpages have a copy for drawing the pool tiles (FGMPools is the UI part).
- *
- * Show file: memory.pools[poolType][slot] (slot = 1-based number)
- *
- *   pool_type_group      { name, fids: [101, 102, …] }               selection, in order
- *   pool_type_dimmer …   { name, values: [{ fid, channelKey, attribute, fnIndex, raw }],
- *                          types: { typeKey|mode: fid } }            programmer values
- *
- * Attribute pools only take programmer values whose attribute belongs to the
- * pool's GDTF feature groups (Color pool → "Color", Beam → "Beam" + "Shapers" …).
- * "All" takes everything.
- *
- *   pool_type_effect     effect presets — the slots live in Effects (memory.effects,
- *                        effect.preset = slot), not in memory.pools
- *   pool_type_sequence   cue lists — the slots live in Sequences (memory.sequences),
- *                        STORE + tap = append a cue, MAKE + tap = edit, tap = Go
- *
- * Workflow (MA style): press STORE (programmer keys) → tap a pool slot.
- * Same for DELETE and LABEL. Tapping the background cancels.
- * MOVE → tap the source slot → tap the target slot (same pool). A used target
- * swaps places with the source. Sequence cues and programmer values that link
- * to a moved preset follow it.
- * MAKE → tap an Effects slot: empty → pick a template and edit it, used → edit it.
- * Without an armed action a tap recalls the slot:
- *   group  → selects its fixtures
- *   effect → with fixtures selected: adds them to the effect (and starts it);
- *            all of them already in it: takes them out. Nothing selected: on / off.
- *            Applied effects are programmer content: Clear Programmer releases them.
- *   preset → loads its values into the programmer for the selected fixtures
- *            only — with nothing selected nothing changes. A selected fixture
- *            that is not in the preset gets the values of a stored fixture of
- *            the same type + mode, so a preset stored on one fixture works for
- *            every fixture of that type.
- *
- * LABEL and MAKE need a dialog: the server asks the remote that tapped the slot
- * (ui request 'label' / 'make', see ConsoleServer), which answers with setLabel /
- * Effects.create.
- *
- * Runtime state (not saved): armed, lastRecalled, message — replicated to every
- * remote as `runtime`.
+/*
+ * PoolsCore (global `Pools`): the Groups and attribute preset pools plus the
+ * armed Store / Make / Delete / Label / Move actions. Runs on the console
+ * server, the webpage holds a copy.
  */
+
 class PoolsCore {
     constructor() {
-        this.armed = null;           // { action: 'store' | 'make' | 'delete' | 'label' | 'move', from?: { pool, slot } }
-        this.lastRecalled = {};      // poolType → slot (tile feedback)
-        this.message = null;         // { text, until } — short info on the pool / key windows
-        this.uiRequest = null;       // (request) → ask the remote that triggered the action (server sets it)
+        this.armed = null;
+        this.lastRecalled = {};
+        this.message = null;
+        this.uiRequest = null;
         this._listeners = [];
     }
 
@@ -73,7 +35,6 @@ class PoolsCore {
         return PoolsCore.TYPES.find(t => t.key === key) || null;
     }
 
-    /** Server only: keep pools valid when a fixture gets a new FID. */
     init() {
         PatchManager.on((event, data) => {
             if (event === 'patchChanged' && data.previousFid !== undefined && data.updated !== undefined && data.previousFid !== data.updated) {
@@ -84,8 +45,6 @@ class PoolsCore {
             if (event === 'values' && data.cleared) { this.lastRecalled = {}; this._changed(); }
         });
     }
-
-    // ── storage ──────────────────────────────────────────────────────────
 
     _pools() {
         const show = FGMShowHandler.getShowFile();
@@ -137,8 +96,6 @@ class PoolsCore {
         Sequences.renameFid(oldFid, newFid);
     }
 
-    // ── arming (Store / Make / Delete / Label / Move) ───────────────────────────
-
     arm(action) {
         if (this.armed && this.armed.action === action) { this.disarm(); return; }
         this.armed = { action };
@@ -151,8 +108,6 @@ class PoolsCore {
         this.armed = null;
         this._changed();
     }
-
-    // ── slot press ───────────────────────────────────────────────────────
 
     slotPressed(poolType, slot) {
         slot = Number(slot);
@@ -182,9 +137,6 @@ class PoolsCore {
         this._changed();
     }
 
-    // ── effects ──────────────────────────────────────────────────────────
-
-    /** MAKE → effect slot: the remote picks a template (empty slot) and opens the editor. */
     make(poolType, slot) {
         if (this.isSequencePool(poolType)) {
             Sequences.create(slot);
@@ -211,9 +163,6 @@ class PoolsCore {
         return !!result;
     }
 
-    // ── store ────────────────────────────────────────────────────────────
-
-    /** Programmer entries that belong into a pool type. */
     entriesFor(poolType) {
         const def = this.getType(poolType);
         return Programmer.getEntries((fixture, channel, entry) => {
@@ -244,7 +193,6 @@ class PoolsCore {
         const values = this.entriesFor(poolType);
         if (!values.length) return this._fail(`Store ${def.label}: no ${def.label.toLowerCase()} values in the programmer`);
 
-        // one reference fixture per type + mode (for applying to other fixtures of that type)
         const types = {};
         values.forEach(v => {
             const f = PatchManager.getFixture(v.fid);
@@ -275,9 +223,6 @@ class PoolsCore {
         if (this.lastRecalled[poolType] === slot) delete this.lastRecalled[poolType];
     }
 
-    // ── move ─────────────────────────────────────────────────────────────
-
-    /** Move a slot to another slot of the same pool; a used target swaps places. */
     move(poolType, from, toPool, to) {
         from = Number(from); to = Number(to);
         if (toPool !== poolType) return this._fail('Move: the target must be in the same pool');
@@ -301,7 +246,6 @@ class PoolsCore {
         pool[String(to)] = a;
         if (b) pool[String(from)] = b; else delete pool[String(from)];
 
-        // whatever points at the two slots follows them
         const swap = (s) => (s === from ? to : s === to ? (b ? from : s) : s);
         if (this.lastRecalled[poolType] === from || this.lastRecalled[poolType] === to) {
             this.lastRecalled[poolType] = swap(this.lastRecalled[poolType]);
@@ -311,7 +255,6 @@ class PoolsCore {
         return true;
     }
 
-    /** LABEL → slot: the remote asks for the name and answers with setLabel. */
     label(poolType, slot) {
         const item = this.getSlot(poolType, slot);
         if (!item) return this._fail('Label: slot is empty');
@@ -330,8 +273,6 @@ class PoolsCore {
         return true;
     }
 
-    // ── recall ───────────────────────────────────────────────────────────
-
     recall(poolType, slot) {
         if (this.isEffectPool(poolType)) return this._recallEffect(slot);
         if (this.isSequencePool(poolType)) {
@@ -347,7 +288,6 @@ class PoolsCore {
             return true;
         }
 
-        // presets only act on selected fixtures
         if (!Programmer.selection.length) return this._fail(`${item.name}: select fixtures first`);
 
         const entries = this.resolveValues(item, Programmer.selection);
@@ -357,10 +297,6 @@ class PoolsCore {
         return true;
     }
 
-    /**
-     * Values of a preset for the given fixtures (null = the stored fixtures).
-     * Fixtures without own values borrow them from a stored fixture of the same type + mode.
-     */
     resolveValues(item, fids) {
         if (!fids) return item.values.map(v => ({ ...v }));
 
@@ -383,7 +319,6 @@ class PoolsCore {
         return out;
     }
 
-    /** Is a slot "on" (tile highlighted)? */
     isActive(poolType, slot) {
         const item = this.getSlot(poolType, slot);
         if (!item) return false;
@@ -396,8 +331,6 @@ class PoolsCore {
         return this.lastRecalled[poolType] === slot && Programmer.hasValues();
     }
 
-    // ── naming ───────────────────────────────────────────────────────────
-
     _groupName(fids) {
         const fixtures = fids.map(fid => PatchManager.getFixture(fid)).filter(Boolean);
         const types = [...new Set(fixtures.map(f => f.type.shortName || f.type.name))];
@@ -405,7 +338,6 @@ class PoolsCore {
         return types.length === 1 ? `${types[0]} ${range}` : `Mixed ${range}`;
     }
 
-    /** Use a channel set name when the preset is a single named position (e.g. "Deep Red", "Gobo 3"). */
     _autoName(def, values, slot) {
         const names = new Set();
         values.forEach(e => {
@@ -421,9 +353,6 @@ class PoolsCore {
         return `${def.short} ${slot}`;
     }
 
-    // ── messages / remote dialogs ────────────────────────────────────────
-
-    /** Show a short message on the programmer keys / pool windows for a few seconds. */
     _fail(message) {
         this.message = { text: message, until: Date.now() + 4000 };
         console.warn(`Pools: ${message}`);
@@ -443,9 +372,6 @@ class PoolsCore {
         if (typeof this.uiRequest === 'function') this.uiRequest(request);
     }
 
-    // ── replication ──────────────────────────────────────────────────────
-
-    /** Runtime state for the remotes (message as remaining milliseconds — clocks differ). */
     runtimeJSON() {
         const left = this.message ? this.message.until - Date.now() : 0;
         return {
@@ -455,7 +381,6 @@ class PoolsCore {
         };
     }
 
-    /** Webpage copy: take the server's runtime state. */
     hydrateRuntime(rt = {}) {
         this.armed = rt.armed || null;
         this.lastRecalled = rt.lastRecalled || {};
@@ -469,8 +394,6 @@ class PoolsCore {
         this.message = null;
         this._changed();
     }
-
-    // ── events ───────────────────────────────────────────────────────────
 
     _changed() {
         this._emit('changed', {});

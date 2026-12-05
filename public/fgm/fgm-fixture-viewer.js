@@ -1,24 +1,13 @@
-/**
- * FGMFixtureViewer — what every fixture is doing right now, for HCWFixtureViewerField.
- *
- * Values come from the live DMX the console server sends back (DMXOutput, ~10 Hz)
- * so effects, sequences, programmer and highlight are all included. Inverted
- * Pan / Tilt are mirrored back to the logical value. Without a DMX frame (not
- * connected yet / universe not output) it falls back to programmer → sequences →
- * default (Sequences.resolveRaw).
- *
- * stateOf(fixture) → {
- *   fixture, selected, programmed, live,
- *   dimmer 0..1, color '#rrggbb', shutter 'open' | 'closed' | 'strobe', strobeHz,
- *   gobos [{ name, image, spin, angle }], prism { name, facets } | null,
- *   zoom 0..1 (beam size), soft 0..1 (focus / frost), pan °, tilt °, panRange, tiltRange,
- *   chips [{ group, label, value, programmed }]
- * }
+/*
+ * FGMFixtureViewer: provides the live state of each fixture (colour, dimmer,
+ * gobo, strobe, position …) from the DMX output for HCWFixtureViewerField and
+ * animates it.
  */
+
 class FGMFixtureViewer {
     static _queued = false;
     static _timer = null;
-    static _images = new Map();     // data url → Image
+    static _images = new Map();
 
     static init() {
         const queue = () => this.queueRedraw();
@@ -26,7 +15,6 @@ class FGMFixtureViewer {
         PatchManager.on(queue);
         if (typeof Sequences !== 'undefined') Sequences.on(queue);
         DMXOutput.on((event) => { if (event === 'frame') queue(); });
-        // strobes and spinning gobos move without new data: animate while a visible viewer shows one
         this._timer = setInterval(() => {
             if (this.visibleFields().some(f => f._animating)) HCWRender.updateFrame();
         }, 50);
@@ -52,7 +40,6 @@ class FGMFixtureViewer {
         return this.fields().filter(({ w }) => !w.getHiddenStatus()).map(({ f }) => f);
     }
 
-    /** Fixtures a viewer shows: the selection (in order) or every fixture. */
     static fixturesFor(field) {
         const all = PatchManager.getAllFixtures().slice().sort((a, b) => a.fid - b.fid);
         if (field.getViewerOptions().show === 'all') return all;
@@ -72,21 +59,16 @@ class FGMFixtureViewer {
         return img.complete && img.naturalWidth ? img : null;
     }
 
-    // ── values ───────────────────────────────────────────────────────────
-
-    /** (channel) → raw as the fixture receives it right now (logical, i.e. un-inverted). */
     static reader(fixture) {
         const universe = (ch) => fixture.getBreakStart(ch.dmxBreak).universe;
         return (ch) => {
             if (DMXOutput.connected && DMXOutput.universes.has(universe(ch))) {
-                // outputRaw mirrors an inverted Pan / Tilt — mirroring again gives the logical value
                 return fixture.outputRaw(ch, DMXOutput.readChannel(fixture, ch).raw);
             }
             return typeof Sequences !== 'undefined' ? Sequences.resolveRaw(fixture, ch) : Programmer.resolveRaw(fixture, ch);
         };
     }
 
-    /** The channel function an attribute is in right now: { ch, fn, set, raw, norm, phys } or null. */
     static _attr(fixture, read, attribute) {
         for (const ch of fixture.getChannelsForAttribute(attribute)) {
             const raw = read(ch);
@@ -98,11 +80,6 @@ class FGMFixtureViewer {
         return null;
     }
 
-    /**
-     * What the channel carrying an attribute does right now, whatever its function is.
-     * Matched by prefix: a shutter channel may only have "Shutter1Strobe" (with an
-     * "Open" range inside it), a gobo channel "Gobo1" + "Gobo1WheelSpin" …
-     */
     static _channelOf(fixture, read, attribute) {
         const ch = fixture.channels.find(c => c.functions.some(f => f.attribute === attribute))
             || fixture.channels.find(c => c.functions.some(f => f.attribute && f.attribute.startsWith(attribute)));
@@ -132,11 +109,9 @@ class FGMFixtureViewer {
         const has = (attr) => fixture.hasAttribute(attr);
         const A = (attr) => this._attr(fixture, read, attr);
 
-        // intensity
         const dim = A('Dimmer');
         const dimmer = has('Dimmer') ? (dim ? dim.norm : 0) : 1;
 
-        // colour: additive mix, subtractive mix, then colour wheels as filters
         let rgb = [1, 1, 1];
         if (has('ColorAdd_R') || has('ColorAdd_G') || has('ColorAdd_B')) {
             const n = (attr) => (A(attr)?.norm ?? 0);
@@ -158,12 +133,10 @@ class FGMFixtureViewer {
             }
         });
 
-        // shutter / strobe
         let shutter = 'open';
         let strobeHz = 0;
         const sh = this._channelOf(fixture, read, 'Shutter1');
         if (sh) {
-            // named ranges win (a strobe function often starts with "Shutter Open" / "Closed")
             if (sh.set && /closed|blackout/i.test(sh.set.name)) shutter = 'closed';
             else if (sh.set && /open/i.test(sh.set.name)) shutter = 'open';
             else if (/Strobe|Pulse|Random/i.test(sh.fn.attribute)) {
@@ -172,7 +145,6 @@ class FGMFixtureViewer {
             }
         }
 
-        // gobos (index or spin)
         const gobos = [];
         ['Gobo1', 'Gobo2', 'Gobo3'].forEach(attr => {
             const g = this._channelOf(fixture, read, attr);
@@ -187,12 +159,11 @@ class FGMFixtureViewer {
             gobos.push({
                 name: spin ? `${g.fn.name}` : (slot ? slot.name : g.set?.name || ''),
                 image,
-                spin: rotate ? (rotate.phys || (rotate.norm - 0.5) * 360) : spin,   // degrees / s
+                spin: rotate ? (rotate.phys || (rotate.norm - 0.5) * 360) : spin,
                 angle: pos ? pos.phys : 0
             });
         });
 
-        // prism
         let prism = null;
         const pr = this._channelOf(fixture, read, 'Prism1');
         if (pr && !(pr.set && /open|off|out/i.test(pr.set.name)) && pr.norm > 0.02) {
@@ -200,14 +171,12 @@ class FGMFixtureViewer {
             prism = { name: pr.set?.name || pr.fn.name, facets: Math.max(2, Math.min(8, facets)) };
         }
 
-        // beam size and softness
         const zoomA = A('Zoom');
         const zoom = zoomA ? zoomA.norm : 0.5;
         const focus = A('Focus1');
         const frost = A('Frost1');
         const soft = Math.max(frost ? frost.norm : 0, focus ? Math.abs(focus.norm - 0.5) * 0.6 : 0);
 
-        // position
         const pan = A('Pan');
         const tilt = A('Tilt');
         const range = (a) => (a ? [a.fn.physicalFrom, a.fn.physicalTo] : null);
@@ -233,7 +202,6 @@ class FGMFixtureViewer {
         };
     }
 
-    /** One chip per attribute column of the fixture sheet: { group, label, value, programmed } */
     static _chips(fixture, read) {
         const out = [];
         const seen = new Set();
@@ -243,7 +211,6 @@ class FGMFixtureViewer {
             if (!attribute || seen.has(ch.key) || attribute === 'NoFeature') return;
             seen.add(ch.key);
             const meta = fixture.type.attributes[attribute] || {};
-            // macros / reset / speed channels say nothing about what the light does
             if (!meta.featureGroup || meta.featureGroup === 'Control') return;
             const label = typeof FGMFixtureSheet !== 'undefined' ? FGMFixtureSheet.columnLabel(attribute, meta.pretty) : (meta.pretty || attribute);
             let value = fn ? FGMFixtureSheet._format(fixture, fn, read(ch), 'auto') : String(read(ch));
@@ -260,8 +227,6 @@ class FGMFixtureViewer {
         const order = FGMFixtureSheet.GROUP_ORDER;
         return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
     }
-
-    // ── touches ──────────────────────────────────────────────────────────
 
     static handle(field, intent, data) {
         if (intent === 'card') ConsoleLink.command(`Select toggle ${data.fid}`);

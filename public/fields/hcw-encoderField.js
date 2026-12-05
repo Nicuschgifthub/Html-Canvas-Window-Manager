@@ -1,3 +1,7 @@
+/*
+ * HCWEncoderField: rotary encoder field drawn as an arc with a value readout.
+ */
+
 class HCWEncoderField extends HCWBaseField {
     constructor(encoderText = 'Encoder') {
         super(encoderText);
@@ -123,16 +127,13 @@ class HCWEncoderField extends HCWBaseField {
             }
 
             this._lastInteractionAngle = Math.atan2(interaction.mouseY - cy, interaction.mouseX - cx);
-
         } else if (interaction.type === 'mousemove') {
             if (this.renderProps.activeRing) {
                 this._updateFromDelta(interaction.mouseX, interaction.mouseY);
             }
-
         } else if (interaction.type === 'mouseup') {
             this.renderProps.activeRing = null;
             this._lastInteractionAngle = null;
-
         } else if (interaction.type === 'scroll') {
             const step = 0.01;
             const direction = interaction.deltaY > 0 ? -1 : 1;
@@ -170,14 +171,12 @@ class HCWEncoderField extends HCWBaseField {
         const totalRad = (totalAngleDeg * Math.PI) / 180;
         const endRad = startRad + (value * totalRad);
 
-        // Track Background Arc
         ctx.beginPath();
         ctx.arc(cx, cy, radius, startRad, startRad + totalRad);
         ctx.strokeStyle = GS.FIELDS.ENCODER.TRACK_ARC_BG;
         ctx.lineWidth = 4;
         ctx.stroke();
 
-        // Active Progress Arc
         if (value > 0) {
             ctx.beginPath();
             ctx.arc(cx, cy, radius, startRad, endRad);
@@ -204,7 +203,6 @@ class HCWEncoderField extends HCWBaseField {
         const indX = cx + (Math.cos(currentRad) * (radius * 0.85));
         const indY = cy + (Math.sin(currentRad) * (radius * 0.85));
 
-        // Line
         ctx.beginPath();
         ctx.moveTo(startX, startY);
         ctx.lineTo(indX, indY);
@@ -212,7 +210,6 @@ class HCWEncoderField extends HCWBaseField {
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        // Glowing Dot at Tip
         ctx.beginPath();
         ctx.arc(indX, indY, 3.5, 0, Math.PI * 2);
         ctx.fillStyle = color;
@@ -240,11 +237,9 @@ class HCWEncoderField extends HCWBaseField {
 
         const colors = this.renderProps.colors;
 
-        // Window Background
         ctx.fillStyle = colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        // Header Title
         if (showText) {
             ctx.fillStyle = colors.text;
             ctx.font = GS.FONTS.TITLE;
@@ -252,10 +247,8 @@ class HCWEncoderField extends HCWBaseField {
             ctx.fillText(this.getLabel(), cx, y + 20);
         }
 
-        // 1. Outer Arc Progress Track
         this._drawArcTrack(ctx, cx, knobCy, outerRadius + 6, this.value, colors.indicator, 135, 270);
 
-        // 2. Outer Knob (Radial Gradient 3D Metallic)
         const outerGrad = ctx.createRadialGradient(cx - outerRadius * 0.3, knobCy - outerRadius * 0.3, outerRadius * 0.1, cx, knobCy, outerRadius);
         outerGrad.addColorStop(0, GS.FIELDS.ENCODER.KNOB_GRAD_START);
         outerGrad.addColorStop(0.7, colors.knobOuter);
@@ -272,10 +265,8 @@ class HCWEncoderField extends HCWBaseField {
 
         this._drawIndicator(cx, knobCy, outerRadius, this.value * 4, colors.indicator, true);
 
-        // 3. Inner Arc Progress Track
         this._drawArcTrack(ctx, cx, knobCy, innerRadius + 4, this.value2, colors.indicatorInner, -90, 360);
 
-        // 4. Inner Knob (Radial Gradient 3D Metallic)
         const innerGrad = ctx.createRadialGradient(cx - innerRadius * 0.3, knobCy - innerRadius * 0.3, innerRadius * 0.1, cx, knobCy, innerRadius);
         innerGrad.addColorStop(0, GS.FIELDS.ENCODER.INNER_KNOB_GRAD_START);
         innerGrad.addColorStop(0.8, colors.knobInner);
@@ -292,13 +283,11 @@ class HCWEncoderField extends HCWBaseField {
 
         this._drawIndicator(cx, knobCy, innerRadius, this.value2, colors.indicatorInner, true);
 
-        // Center Cap Dot
         ctx.beginPath();
         ctx.arc(cx, knobCy, 3, 0, Math.PI * 2);
         ctx.fillStyle = GS.FIELDS.ENCODER.CENTER_BG;
         ctx.fill();
 
-        // 5. Dual Readout Pill Badges at Bottom
         if (showText && sy >= 140) {
             const v1Str = `V1: ${this._getFormattedValue(this.value)}`;
             const v2Str = `V2: ${this._getFormattedValue(this.value2)}`;
@@ -307,7 +296,6 @@ class HCWEncoderField extends HCWBaseField {
             const badgeW = (sx - 30) / 2;
             const badgeY = y + sy - badgeH - 10;
 
-            // Outer V1 Badge (Left)
             ctx.fillStyle = GS.FIELDS.ENCODER.BADGE_BG;
             ctx.fillRect(x + 10, badgeY, badgeW, badgeH);
             ctx.strokeStyle = colors.indicator;
@@ -319,7 +307,6 @@ class HCWEncoderField extends HCWBaseField {
             ctx.textAlign = "center";
             ctx.fillText(v1Str, x + 10 + badgeW / 2, badgeY + badgeH / 2 + 4);
 
-            // Inner V2 Badge (Right)
             ctx.fillStyle = GS.FIELDS.ENCODER.BADGE_BG;
             ctx.fillRect(x + 20 + badgeW, badgeY, badgeW, badgeH);
             ctx.strokeStyle = colors.indicatorInner;

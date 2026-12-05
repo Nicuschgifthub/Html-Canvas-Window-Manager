@@ -1,46 +1,25 @@
-/**
- * HCWNetworkField — Output & Network: Art-Net / sACN output settings, the
- * universe routing and the Art-Net nodes found on the network.
- *
- *   ┌ title ───────────────────────────────────────── status ─ ✕ ┐
- *   │ OUTPUT        │  card                                       │
- *   │  Art-Net   ●  │   label ............ [ value box       ✎ ]   │
- *   │  sACN      ○  │   label ............ [ seg | seg | seg ]    │
- *   │  Universes 2  │  card …                                     │
- *   │ NODES      ⟳  │                                             │
- *   │  .200 Node 2  │                                             │
- *   └───────────────┴─────────────────────────────────────────────┘
- *
- * Built on HCWPanelField (title, nav, cards, dialogs). The field only draws and reports what was tapped; FGMNetwork
- * (public/fgm/fgm-network.js) feeds it with setData() and does the work.
- * Confirm dialogs are drawn inside the field (confirm() → Promise<boolean>).
- *
- * data: {
- *   connected, artnet: {enabled, ip, port, universeStart, rate}, sacn: {enabled, mode, ip, universeStart, priority, sourceName},
- *   (artnet / sacn also carry unrouted + routes, see OutputRouting)
- *   status, artStats: {packets, errors, lastError, rate}, sacnStats: {…}, sourcePort,
- *   universes: [{ u, fixtures, active }], nodes: [ArtNetNodes.list() node], interfaces: [], nodesError
- * }
+/*
+ * HCWNetworkField: Output & Network panel. Art-Net / sACN output settings,
+ * universe routing and the Art-Net nodes found on the network. Controlled by
+ * FGMNetwork.
  */
+
 class HCWNetworkField extends HCWPanelField {
     constructor(label = 'Output & Network') {
         super(label);
         this.className = 'HCWNetworkField';
-        this.page = 'artnet';           // artnet | sacn | artnet-route | sacn-route | universes | nodes | node
+        this.page = 'artnet';
     }
 
     getType() {
         return GLOBAL_TYPES.CONTEXT_FIELDS.NETWORK;
     }
 
-    // ── helpers shared with FGMNetwork ───────────────────────────────────
-
     static netSubUni(pa) {
         pa = Number(pa) || 0;
         return `${pa >> 8}:${(pa >> 4) & 15}:${pa & 15}`;
     }
 
-    /** "1", "0:0:1" or "0.0.1" → port-address, null when invalid */
     static parsePortAddress(text) {
         const s = String(text).trim();
         if (/^\d+$/.test(s)) { const n = Number(s); return n <= 0x7fff ? n : null; }
@@ -51,10 +30,6 @@ class HCWNetworkField extends HCWPanelField {
         return (net << 8) | (sub << 4) | uni;
     }
 
-    /**
-     * "5", "1-5", "1–5", "1..5" → { from, to }. With addresses (Art-Net) each end may be
-     * Net:Sub:Uni ("0:0:5-0:0:9"). null when invalid.
-     */
     static parseRange(text, kind = 'number') {
         const one = (t) => kind === 'artnet' ? HCWNetworkField.parsePortAddress(t) : (/^\d+$/.test(t.trim()) ? Number(t.trim()) : null);
         const parts = String(text).trim().split(/\s*(?:-|–|\.\.|to)\s*/i).filter(Boolean);
@@ -77,7 +52,6 @@ class HCWNetworkField extends HCWPanelField {
         return HCWNetworkField.isInputPort(p) ? p.inputAddress : p.outputAddress;
     }
 
-    /** What a node port receives from us: { text, state: good | off | none | input, universes: [n] } */
     static portReceives(p, nodeIp, artnet, sacn, patched = null) {
         if (HCWNetworkField.isInputPort(p)) return { text: 'input — sends DMX to the network', state: 'input', universes: [] };
         const pa = HCWNetworkField.portAddress(p);
@@ -85,7 +59,6 @@ class HCWNetworkField extends HCWPanelField {
         const name = proto === 'sacn' ? 'sACN' : 'Art-Net';
         const settings = (proto === 'sacn' ? sacn : artnet) || {};
         let hits = OutputRouting.receivedBy(proto, pa, nodeIp, artnet || {}, sacn || {});
-        // only universes that exist in the patch count — an empty one would be "received" but nothing is sent
         if (patched) hits = hits.filter(h => patched.has(h.u));
         if (!hits.length) return { text: `nothing of ours on ${name} ${HCWNetworkField.addr(proto, pa)}`, state: 'none', universes: [] };
         const us = hits.map(h => h.u);
@@ -107,8 +80,6 @@ class HCWNetworkField extends HCWPanelField {
             color: GS.PALETTE.TEXT_SECONDARY
         };
     }
-
-    // ── navigation ───────────────────────────────────────────────────────
 
     _navActive(page, id) {
         return (this.page === page || this.page === `${page}-route`) && (page !== 'node' || this.nodeId === id);
@@ -136,8 +107,6 @@ class HCWNetworkField extends HCWPanelField {
             n.item('node', node.id, node.longName || node.ports[0]?.shortName || 'Node', `${node.ip} · ${node.ports.length} port${node.ports.length === 1 ? '' : 's'}`, { color }, 50);
         });
     }
-
-    // ── content pages ────────────────────────────────────────────────────
 
     _renderPage(ctx, x, y, w, d) {
         const node = this.page === 'node' ? (d.nodes || []).find(n => n.id === this.nodeId) : null;
@@ -174,7 +143,6 @@ class HCWNetworkField extends HCWPanelField {
         return y + h + 12;
     }
 
-    /** chips: [{ label, value, active }] — a row of quick-pick buttons, wraps */
     _chips(ctx, x, y, w, chips, intent, dataFn) {
         let cx = x, cy = y;
         const h = 30;
@@ -212,7 +180,6 @@ class HCWNetworkField extends HCWPanelField {
         return chips;
     }
 
-    /** Art-Net / sACN address as text: port-address → "0:0:1", sACN universe → "U 5" */
     static addr(proto, n) {
         return proto === 'sacn' ? `U ${n}` : HCWNetworkField.netSubUni(n);
     }
@@ -251,7 +218,6 @@ class HCWNetworkField extends HCWPanelField {
 
         y = this._routesSummary(ctx, x, y, w, d, 'artnet');
 
-        // default
         const unrouted = a.unrouted !== false;
         const node = (d.nodes || []).find(n => n.ip === a.ip);
         const chips = this._targetChips(d, a.ip);
@@ -275,7 +241,6 @@ class HCWNetworkField extends HCWPanelField {
         }
         y += h + 12;
 
-        // port + rate
         const rates = [25, 30, 40, 44];
         if (!rates.includes(Number(a.rate))) rates.push(Number(a.rate));
         h = 32 + R * 2 + 12;
@@ -308,7 +273,6 @@ class HCWNetworkField extends HCWPanelField {
 
         y = this._routesSummary(ctx, x, y, w, d, 'sacn');
 
-        // default
         const chips = unicast ? this._targetChips(d, s.ip).filter(c => !OutputRouting.isBroadcast(c.value)) : [];
         const chipsH = chips.length ? this._chipsHeight(ctx, w - 32, chips) + 10 : 0;
         let h = 32 + R + 8 + (unrouted ? R + 8 + (unicast ? R + 8 + chipsH : 0) + R + 4 : 0);
@@ -357,7 +321,6 @@ class HCWNetworkField extends HCWPanelField {
         const ref = { proto, id: r.id };
         y = this._pageTitle(ctx, x, y, w, `${name} route`, HCWNetworkField.routeText(proto, r) + '   ·   ' + this._destText(proto, r.mode, r.ip, d));
 
-        // universes
         let h = 32 + 44 + R * 3 + 12;
         let by = this._card(ctx, x, y, w, h, 'Universes');
         this._switch(ctx, 'content', x + 16, by + 4, r.enabled !== false, { intent: 'route-toggle', data: ref });
@@ -372,7 +335,6 @@ class HCWNetworkField extends HCWPanelField {
             { intent: 'route-edit', data: { ...ref, key: 'start' } });
         y += h + 12;
 
-        // destination
         if (proto === 'sacn') {
             const unicast = r.mode === 'unicast';
             const chips = unicast ? this._targetChips(d, r.ip).filter(c => !OutputRouting.isBroadcast(c.value)) : [];
@@ -400,7 +362,6 @@ class HCWNetworkField extends HCWPanelField {
         }
         y += h + 12;
 
-        // preview — and which node ports get it
         const shown = Math.min(r.count, 8);
         h = 32 + shown * 24 + (r.count > shown ? 24 : 0) + 8;
         by = this._card(ctx, x, y, w, h, 'Preview');
@@ -433,7 +394,6 @@ class HCWNetworkField extends HCWPanelField {
         return this._resultCard(ctx, x, y, w, d);
     }
 
-    /** A bordered, tappable table cell with one or two lines. */
     _cell(ctx, x, y, w, h, line1, line2, { intent = null, data = {}, key = null, local = null, color = null, mono = true, dim = false } = {}) {
         const C = GS.FIELDS.PANEL;
         const tappable = !!(intent || local);
@@ -447,7 +407,6 @@ class HCWNetworkField extends HCWPanelField {
         if (line2) this._text(ctx, line2, x + 10, y + h / 2 + 9, { font: GS.FONTS.SMALL, color: dim ? C.OFF : C.HINT, maxW: w - 20 });
     }
 
-    /** Node ports that get something from this rule (route id, or null = default). */
     _ruleReceivers(d, proto, routeId) {
         const patched = this._patchedSet();
         const out = [];
@@ -467,7 +426,7 @@ class HCWNetworkField extends HCWPanelField {
         const on = !!settings.enabled;
         const routes = settings.routes || [];
         const rowH = 50, gap = 6;
-        const rows = routes.length + 1;                                  // + default row
+        const rows = routes.length + 1;
         const h = 56 + 22 + rows * (rowH + gap) + 6;
 
         ctx.fillStyle = C.CARD_BG;
@@ -475,13 +434,11 @@ class HCWNetworkField extends HCWPanelField {
         ctx.fillStyle = C.CARD_HEADER_BG;
         ctx.fillRect(x, y, w, 54);
 
-        // header: protocol, output switch, add
         this._switch(ctx, 'content', x + 14, y + 12, on, { intent: `${proto}-toggle` });
         this._text(ctx, name, x + 84, y + 20, { font: GS.FONTS.HEADER });
         this._text(ctx, on ? 'ON' : 'OFF', x + 84, y + 38, { font: GS.FONTS.SMALL_BOLD, color: on ? C.GOOD : C.HINT, maxW: w - 300 });
         this._button(ctx, 'content', x + w - 174, y + 12, 160, 32, `+ Add ${name} route`, { intent: 'route-add', data: { proto }, kind: 'primary', font: GS.FONTS.SMALL_BOLD });
 
-        // columns
         const tx = x + 12, tw = w - 24;
         const swW = 70, arrowW = 26, chevW = 26, delW = 40;
         const avail = tw - swW - arrowW - chevW - delW;
@@ -526,7 +483,6 @@ class HCWNetworkField extends HCWPanelField {
             ry += rowH + gap;
         });
 
-        // default row — every universe no active route covers
         const defOn = settings.unrouted !== false;
         const active = on && defOn;
         const start = proto === 'sacn' ? (Number(settings.universeStart) || 1) : (Number(settings.universeStart) || 0);
@@ -549,7 +505,6 @@ class HCWNetworkField extends HCWPanelField {
         return n ? (n.longName || 'node') : null;
     }
 
-    /** Art-Net / sACN pages: the routes are edited on the Routing page — show what there is and a way there. */
     _routesSummary(ctx, x, y, w, d, proto) {
         const C = GS.FIELDS.PANEL;
         const settings = (proto === 'sacn' ? d.sacn : d.artnet) || {};
@@ -635,7 +590,6 @@ class HCWNetworkField extends HCWPanelField {
         const C = GS.FIELDS.PANEL;
         y = this._pageTitle(ctx, x, y, w, 'Art-Net Nodes', 'Found with ArtPoll every 3 seconds. Tap a node to set it up.');
 
-        // discovery
         const sp = d.sourcePort;
         const rows = [
             ['This computer', (d.interfaces || []).join(',  ') || '–', null],
@@ -686,7 +640,6 @@ class HCWNetworkField extends HCWPanelField {
         const caps = n.caps || {};
         const ref = { nodeId: n.id };
 
-        // header
         let h = 116;
         this._card(ctx, x, y, w, h);
         this._dot(ctx, x + 22, y + 26, n.online ? C.GOOD : C.ERROR, 7);
@@ -709,11 +662,10 @@ class HCWNetworkField extends HCWPanelField {
         buttons.forEach((b, k) => this._button(ctx, 'content', x + 16 + k * (bw + 8), btnY, bw, btnH, b.label, { intent: b.intent, data: ref, active: b.active, kind: b.kind }));
         y += h + 12;
 
-        // ports
         const twoCols = w >= 720 && n.ports.length > 1;
         const colW = twoCols ? (w - 12) / 2 : w;
         const portH = (p) => {
-            let rows = 1;                                              // protocol / merge rows below
+            let rows = 1;
             if (p.canOutput && caps.sacnSwitch) rows++;
             if (caps.directionSwitch) rows++;
             if (p.canOutput && caps.styleSwitch) rows++;
@@ -729,7 +681,6 @@ class HCWNetworkField extends HCWPanelField {
             y += rowH + 12;
         }
 
-        // IP
         const ip = n.ipProg;
         const rows = 3 + (caps.dhcpCapable ? 1 : 0);
         h = 32 + 30 + rows * R + 50;
@@ -761,7 +712,6 @@ class HCWNetworkField extends HCWPanelField {
         let by = this._card(ctx, x, y, w, h, `Port ${k + 1}  ·  ${p.protocol}${input ? ' in' : ' out'}`);
         this._button(ctx, 'content', x + w - 120, y + 2, 118, 22, `✎ ${p.shortName || 'Name'}`, { intent: 'port-rename', data: ref, font: GS.FONTS.SMALL_BOLD });
 
-        // universe — big, tappable
         const pa = HCWNetworkField.portAddress(p);
         const r = HCWNetworkField.portReceives(p, n.ip, a, s, this._patchedSet());
         const t = this._target('content', x + 16, by, w - 32, 60, { intent: 'port-addr', data: ref });
@@ -793,7 +743,6 @@ class HCWNetworkField extends HCWPanelField {
         ], { hold: 'failHold', zero: 'failZero', full: 'failFull', scene: 'failScene' }[p.failsafe] || 'failHold');
         if (p.canOutput && caps.rdmSwitch) seg('RDM', [{ label: 'Off', value: 'rdmDisable' }, { label: 'On', value: 'rdmEnable' }], p.output.rdmDisabled ? 'rdmDisable' : 'rdmEnable');
 
-        // status line
         const sy = y + h - 22;
         const flags = input
             ? [['DMX in', p.input.data, C.GOOD], ['Errors', p.input.errors, C.ERROR], ['Disabled', p.input.disabled, C.WARN]]

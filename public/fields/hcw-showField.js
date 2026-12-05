@@ -1,23 +1,8 @@
-/**
- * HCWShowField — the show loader: the running show (rename, save, save as,
- * download / upload) and the show files on the console server (open, delete,
- * new show). Built on HCWPanelField, same look as Output & Network.
- *
- *   ┌ Show ──────────────────────────────────────── saved 12:04 ─ ✕ ┐
- *   │ My Show                                                         │
- *   │ [Save] [Save as] [Rename] [New show] [Download] [Upload]        │
- *   │  Name        File            Changed            Size            │
- *   │  My Show     my_show.json    04.12.2026 12:04   340 KB    OPEN  │
- *   │  Club Night  club_night.json 01.12.2026 20:10   210 KB  [Open][X]│
- *   └─────────────────────────────────────────────────────────────────┘
- *
- * FGMShowLoader (public/fgm/fgm-show-loader.js) feeds it and runs the intents.
- *
- * data: {
- *   connected, info: { name, fileName, savedAt },
- *   files: [{ fileName, name, modified, size, current }], error
- * }
+/*
+ * HCWShowField: show loader panel. The running show (rename, save, save as,
+ * download / upload) and the show files on the console server as a table.
  */
+
 class HCWShowField extends HCWPanelField {
     constructor(label = 'Show') {
         super(label);
@@ -30,7 +15,6 @@ class HCWShowField extends HCWPanelField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.SHOW;
     }
 
-    /** DD.MM.YYYY HH:MM (24 h) */
     static time(ms) {
         if (!ms) return '—';
         const d = new Date(ms);
@@ -38,7 +22,6 @@ class HCWShowField extends HCWPanelField {
         return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
     }
 
-    /** "today 12:04", "yesterday 18:30" or the full date */
     static ago(ms) {
         if (!ms) return '—';
         const d = new Date(ms), now = new Date();
@@ -69,8 +52,6 @@ class HCWShowField extends HCWPanelField {
         return { text: info.savedAt ? `saved ${HCWShowField.ago(info.savedAt)}` : 'saved', color: GS.PALETTE.TEXT_SECONDARY };
     }
 
-    // ── one page: buttons + the show files as a table ────────────────────
-
     _renderPage(ctx, x, y, w, d) {
         const C = GS.FIELDS.PANEL;
         const B = GS.UI.BUTTON;
@@ -78,7 +59,6 @@ class HCWShowField extends HCWPanelField {
         const files = d.files || [];
         const off = !d.connected;
 
-        // current show (+ unsaved marker)
         const name = info.name || FGMShowHandler.getName();
         this._text(ctx, name, x, y + 12, { font: GS.FONTS.HEADER, maxW: w - 160 });
         if (info.dirty) {
@@ -103,7 +83,6 @@ class HCWShowField extends HCWPanelField {
         }));
         cy += bh + 14;
 
-        // table
         const actW = 150;
         const cols = [
             { title: 'Name', w: 0.36 },

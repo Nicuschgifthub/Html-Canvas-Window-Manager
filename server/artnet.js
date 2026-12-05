@@ -1,10 +1,8 @@
-/**
- * Art-Net sender — one UDP socket, ArtDmx packets.
- *
- * Sent FROM port 6454 (spec) — some nodes drop packets from any other source
- * port. If 6454 is taken (another lighting app running) it falls back to a
- * random port and says so.
+/*
+ * ArtNetSender: one UDP socket sending ArtDmx packets from port 6454, also
+ * receiving replies for node discovery.
  */
+
 const dgram = require('dgram');
 
 const ARTNET_PORT = 6454;
@@ -14,9 +12,9 @@ class ArtNetSender {
         this.socket = null;
         this.boundPort = null;
         this.stats = { packets: 0, errors: 0, lastError: null };
-        this._sequence = new Map();      // `${ip}/${portAddress}` → sequence
+        this._sequence = new Map();
         this._announced = new Set();
-        this.onPacket = null;            // (msg, rinfo) → ArtPollReply etc. (server/artnet-nodes.js)
+        this.onPacket = null;
         this._open(ARTNET_PORT);
     }
 
@@ -32,7 +30,7 @@ class ArtNetSender {
             }
         });
         sock.bind(port, () => {
-            sock.setBroadcast(true); // 255.255.255.255 / x.x.x.255 targets
+            sock.setBroadcast(true);
             sock.on('error', (err) => console.error('[Art-Net] UDP socket error:', err));
             sock.on('message', (msg, rinfo) => { if (this.onPacket) this.onPacket(msg, rinfo); });
             this.boundPort = sock.address().port;
@@ -42,29 +40,28 @@ class ArtNetSender {
     }
 
     static buildArtDmx(portAddress, data, sequence = 0) {
-        const length = Math.max(2, data.length + (data.length % 2)); // even, 2..512
+        const length = Math.max(2, data.length + (data.length % 2));
         const packet = Buffer.alloc(18 + length);
         packet.write('Art-Net', 0, 'ascii');
         packet[7] = 0;
-        packet[8] = 0x00; packet[9] = 0x50;          // OpDmx 0x5000, little endian
-        packet[10] = 0; packet[11] = 14;             // protocol version 14
+        packet[8] = 0x00; packet[9] = 0x50;
+        packet[10] = 0; packet[11] = 14;
         packet[12] = sequence & 0xff;
-        packet[13] = 0;                              // physical
-        packet[14] = portAddress & 0xff;             // SubUni
-        packet[15] = (portAddress >> 8) & 0x7f;      // Net
-        packet[16] = (length >> 8) & 0xff;           // length hi
-        packet[17] = length & 0xff;                  // length lo
+        packet[13] = 0;
+        packet[14] = portAddress & 0xff;
+        packet[15] = (portAddress >> 8) & 0x7f;
+        packet[16] = (length >> 8) & 0xff;
+        packet[17] = length & 0xff;
         packet.set(data.subarray(0, length), 18);
         return packet;
     }
 
-    /** One ArtDmx packet: port-address 0..32767 to ip:port (see OutputRouting.artnetDestinations). */
     sendTo(portAddress, data, ip, port = ARTNET_PORT, universe = null) {
         if (!this.socket || !ip) return;
         if (portAddress < 0 || portAddress > 0x7fff) return;
 
         const key = `${ip}/${portAddress}`;
-        const sequence = ((this._sequence.get(key) || 0) % 255) + 1;     // 1..255 per stream (0 = off)
+        const sequence = ((this._sequence.get(key) || 0) % 255) + 1;
         this._sequence.set(key, sequence);
         const packet = ArtNetSender.buildArtDmx(portAddress, data, sequence);
         port = Number(port) || ARTNET_PORT;

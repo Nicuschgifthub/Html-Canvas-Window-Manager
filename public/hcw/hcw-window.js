@@ -1,3 +1,9 @@
+/*
+ * HCWWindow: one window on the canvas (position, size, page, touch zones,
+ * context field) with collision resolving. HCWFactory rebuilds windows from
+ * JSON.
+ */
+
 class HCWWindow {
     constructor(obj = {}) {
         const defaults = {
@@ -186,10 +192,7 @@ class HCWWindow {
         const visible = HCW.windows.filter(w => !w.hidden);
         let result = HCWWindow._placeAround(activeWindow, visible, area);
 
-        // undo only when the dragged / resized window itself covers a window that has no room
-        // (old overlaps between other windows are fixed where possible, but never block a drag)
         if (start && result.failed.some(w => HCWWindow._overlaps(w, activeWindow))) {
-            // no room for the windows it covers — undo the drag / resize
             activeWindow.x = start.x; activeWindow.y = start.y;
             activeWindow.sx = start.sx; activeWindow.sy = start.sy;
             HCWWindow._recalc(activeWindow);
@@ -263,7 +266,6 @@ class HCWWindow {
                 for (let y = 0; y <= maxY; y += gy) {
                     const r = rect(w, x, y);
                     if (fixed.some(f => HCWWindow._overlaps(r, f))) continue;
-                    // distance from where it was; moving sideways is a little cheaper than up / down
                     const score = Math.hypot(x - w.x, (y - w.y) * 1.1);
                     if (!best || score < best.score) best = { x, y, score };
                 }
@@ -321,23 +323,19 @@ var HCWFactory = {
     },
 
     reconstruct(json) {
-        // 1. Convert string to object if needed
         let data = json;
         if (typeof json === 'string') {
             try { data = JSON.parse(json); } catch (e) { return json; }
         }
 
-        // 2. Handle Arrays (like a list of windows)
         if (Array.isArray(data)) {
             return data.map(item => this.reconstruct(item));
         }
 
-        // 3. If it's not a class-based object, return raw data
         if (!data || typeof data !== 'object' || !data.className) {
             return data;
         }
 
-        // 4. Create the real Instance
         const TargetClass = this.classList[data.className];
         if (!TargetClass) {
             console.warn(`Class ${data.className} missing from Factory.`);
@@ -345,7 +343,6 @@ var HCWFactory = {
         }
         const instance = new TargetClass();
 
-        // 5. Map properties carefully
         for (let key in data) {
             const value = data[key];
 
@@ -362,7 +359,6 @@ var HCWFactory = {
             }
         }
 
-        // 6. Post-Process Linking
         this._postLink(instance);
 
         return instance;

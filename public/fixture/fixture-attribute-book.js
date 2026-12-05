@@ -1,3 +1,9 @@
+/*
+ * FixtureAttributeBook (global `AttributeBook`): the GDTF attribute
+ * definitions, feature groups and physical units, with lookups for pretty
+ * names, groups and defaults.
+ */
+
 const FEATURE_GROUPS = {
     POSITION:  'Position',
     DIMMER:    'Dimmer',
@@ -505,7 +511,6 @@ const ATTRIBUTE_DEFINITIONS = [
 
 class FixtureAttributeBook {
     constructor() {
-
         this._book = {};
 
         this._groups = {};
@@ -521,31 +526,25 @@ class FixtureAttributeBook {
         this._groups[attr.featureGroup].push(attr.name);
     }
 
-
     get(name) {
         return this._book[name] || null;
     }
-
 
     has(name) {
         return !!this._book[name];
     }
 
-
     getGroup(featureGroup) {
         return this._groups[featureGroup] || [];
     }
-
 
     getFeatureGroups() {
         return Object.keys(this._groups);
     }
 
-
     getAll() {
         return Object.values(this._book);
     }
-
 
     resolve(gdtfAttrName) {
         if (!gdtfAttrName) return null;

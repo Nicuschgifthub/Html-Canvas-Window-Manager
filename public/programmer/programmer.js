@@ -1,28 +1,13 @@
-/**
- * FixtureProgrammer — fixture selection + programmer values.
- *
- * Runs on the console server (the real one) and on every webpage as a copy
- * that the server keeps up to date (hydrate). On the webpage the methods that
- * change something are forwarded to the server (see ConsoleLink.REMOTE).
- *
- * Values are stored per fixture and channel as the raw DMX value at the
- * channel's resolution, together with the attribute / channel function that
- * produced it. That keeps 16 bit channels exact and lets one DMX channel carry
- * different attributes (e.g. Color1 vs Color1WheelSpin on the same channel).
- *
- *   Programmer.select([101, 102])
- *   Programmer.setAttribute('Dimmer', 0.75)          // 0..1 inside the channel function
- *   Programmer.setAttributePhysical('Pan', -90)      // physical unit (degrees here)
- *   Programmer.setChannelSet('Gobo1', 'Gobo 3')
- *   Programmer.getAttributeState('Dimmer')            // consensus of the selection
- *
- * Events (Programmer.on(cb)): 'selection', 'values', 'highlight'.
+/*
+ * FixtureProgrammer (global `Programmer`): fixture selection plus programmer
+ * values. Runs on the console server and as a copy on every webpage.
  */
+
 class FixtureProgrammer {
     constructor(patchManager) {
         this.patch = patchManager;
-        this.selection = [];          // ordered list of FIDs
-        this._values = new Map();     // fid → Map(channelKey → { attribute, fnIndex, raw })
+        this.selection = [];
+        this._values = new Map();
         this.highlight = false;
         this._listeners = [];
 
@@ -32,11 +17,6 @@ class FixtureProgrammer {
         });
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Selection
-    // ─────────────────────────────────────────────────────────────────────
-
-    /** mode: 'replace' | 'add' | 'toggle' | 'remove' */
     select(fids, mode = 'replace') {
         const list = (Array.isArray(fids) ? fids : [fids]).map(Number).filter(fid => this.patch.getFixture(fid));
         let next = mode === 'replace' ? [] : [...this.selection];
@@ -65,7 +45,6 @@ class FixtureProgrammer {
         this._setSelection([]);
     }
 
-    /** Step the selection to the next / previous fixture in the patch. */
     step(direction = 1) {
         const all = this.patch.getAllFixtures().map(f => f.fid);
         if (!all.length) return;
@@ -90,16 +69,11 @@ class FixtureProgrammer {
         if (this.highlight) this._emit('values', { reason: 'highlight' });
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Values
-    // ─────────────────────────────────────────────────────────────────────
-
     _targets(fids) {
         if (fids === undefined || fids === null) return this.getSelectedFixtures();
         return fids.map(fid => this.patch.getFixture(fid)).filter(Boolean);
     }
 
-    /** Raw value a channel currently outputs from programmer or default. */
     resolveRaw(fixture, channel) {
         const entry = this._values.get(fixture.fid)?.get(channel.key);
         return entry ? entry.raw : channel.default;
@@ -115,10 +89,6 @@ class FixtureProgrammer {
         map.set(channel.key, { attribute: fn.attribute, fnIndex: fn.index, raw });
     }
 
-    /**
-     * Generic setter. `compute(fixture, channel, fn)` returns the raw value to store
-     * (or null to skip). Returns the number of channels touched.
-     */
     _apply(attribute, fids, compute, meta = {}) {
         let touched = 0;
         this._targets(fids).forEach(fixture => {
@@ -137,10 +107,6 @@ class FixtureProgrammer {
         return touched;
     }
 
-    /**
-     * A function that depends on another channel (ModeMaster) only works while
-     * that channel is inside ModeFrom..ModeTo — move the master there if needed.
-     */
     _activateModeMaster(fixture, fn, read) {
         if (!fn.modeMaster || fixture.isFunctionActive(fn, read)) return;
         const master = fixture.getChannelByName(fn.modeMaster.split('.')[0]);
@@ -150,17 +116,14 @@ class FixtureProgrammer {
         if (masterFn) this._store(fixture, master, masterFn, from);
     }
 
-    /** norm: 0..1 inside the attribute's channel function. */
     setAttribute(attribute, norm, fids = null, meta = {}) {
         return this._apply(attribute, fids, (f, ch, fn) => FixturePatch.normToRaw(fn, norm), meta);
     }
 
-    /** Value in the attribute's physical unit (degrees, %, Hz …) as described by the GDTF. */
     setAttributePhysical(attribute, physical, fids = null, meta = {}) {
         return this._apply(attribute, fids, (f, ch, fn) => FixturePatch.physicalToRaw(fn, physical), meta);
     }
 
-    /** Relative change (in 0..1 function space) — keeps differences between fixtures. */
     nudgeAttribute(attribute, delta, fids = null, meta = {}) {
         return this._apply(attribute, fids, (f, ch, fn) => {
             const raw = this.resolveRaw(f, ch);
@@ -169,7 +132,6 @@ class FixtureProgrammer {
         }, meta);
     }
 
-    /** Jump to a named channel set (e.g. a gobo or colour slot). */
     setChannelSet(attribute, setName, fids = null, meta = {}) {
         let touched = 0;
         this._targets(fids).forEach(fixture => {
@@ -184,7 +146,6 @@ class FixtureProgrammer {
         return touched;
     }
 
-    /** Remove an attribute from the programmer (fixtures fall back to default). */
     clearAttribute(attribute, fids = null) {
         let removed = 0;
         this._targets(fids).forEach(f => {
@@ -201,7 +162,6 @@ class FixtureProgrammer {
         this._emit('values', { cleared: true });
     }
 
-    /** Clear everything: values, then (MA style) selection on a second call. */
     clear() {
         if (this._values.size === 0) {
             this.clearSelection();
@@ -216,11 +176,6 @@ class FixtureProgrammer {
         return (this._values.get(Number(fid))?.size || 0) > 0;
     }
 
-    /**
-     * Programmer content as a flat list:
-     * [{ fid, channelKey, attribute, fnIndex, raw }]
-     * filter(fixture, channel, entry) → keep?
-     */
     getEntries(filter = null) {
         const out = [];
         this._values.forEach((map, fid) => {
@@ -236,7 +191,6 @@ class FixtureProgrammer {
         return out;
     }
 
-    /** A preset of `pool` moved: swap(oldSlot) → newSlot for every value that came from it. */
     relinkPreset(pool, swap) {
         let changed = false;
         this._values.forEach(map => map.forEach(e => {
@@ -247,11 +201,6 @@ class FixtureProgrammer {
         if (changed) this._emit('values', { reason: 'relink' });
     }
 
-    /**
-     * Load entries (as returned by getEntries) into the programmer — one 'values' event.
-     * meta.pool + meta.slot: the values come from that preset — they keep it as `src`
-     * until the channel is changed by hand (a cue stores them as a preset link).
-     */
     applyEntries(entries, meta = {}) {
         const src = meta.pool && meta.slot !== undefined ? { pool: meta.pool, slot: Number(meta.slot) } : null;
         let touched = 0;
@@ -275,7 +224,6 @@ class FixtureProgrammer {
         return !!this._values.get(Number(fid))?.has(channelKey);
     }
 
-    /** Is any channel of this attribute in the programmer for the given fixtures? */
     isAttributeProgrammed(attribute, fids = null) {
         return this._targets(fids).some(f => {
             const map = this._values.get(f.fid);
@@ -283,15 +231,6 @@ class FixtureProgrammer {
         });
     }
 
-    /**
-     * Consensus state of an attribute over fixtures (default: selection).
-     * norm is the average position inside the active channel function.
-     */
-    /**
-     * readRaw (optional): (fixture, channel) → raw — what to read instead of programmer / default,
-     * e.g. Sequences.resolveRaw so controls show what the fixtures output with running sequences.
-     * `programmed` always means "in the programmer".
-     */
     getAttributeState(attribute, fids = null, readRaw = null) {
         const targets = this._targets(fids).filter(f => f.hasAttribute(attribute));
         if (!targets.length) return null;
@@ -330,10 +269,6 @@ class FixtureProgrammer {
         };
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Highlight
-    // ─────────────────────────────────────────────────────────────────────
-
     setHighlight(on) {
         this.highlight = !!on;
         this._emit('highlight', { highlight: this.highlight });
@@ -344,11 +279,6 @@ class FixtureProgrammer {
         this.setHighlight(!this.highlight);
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Replication (server → webpage copies)
-    // ─────────────────────────────────────────────────────────────────────
-
-    /** Every programmer value as "fid\tchannelKey" → [fid, channelKey, attribute, fnIndex, raw]. */
     snapshotValues() {
         const out = new Map();
         this._values.forEach((map, fid) => {
@@ -359,10 +289,6 @@ class FixtureProgrammer {
         return out;
     }
 
-    /**
-     * Webpage copy only: apply what the server sent.
-     * { full?, set: [[fid, key, attribute, fnIndex, raw]], del: [[fid, key]], selection?, highlight? }
-     */
     hydrate({ full = false, set = [], del = [], selection, highlight } = {}) {
         let valuesChanged = full || set.length > 0 || del.length > 0;
         if (full) this._values.clear();
@@ -391,7 +317,6 @@ class FixtureProgrammer {
         if (valuesChanged) this._emit('values', { reason: 'server' });
     }
 
-    /** Programmer content for the show file (restored after a server restart). */
     toJSON() {
         return { values: [...this.snapshotValues().values()], selection: [...this.selection], highlight: this.highlight };
     }
@@ -415,12 +340,7 @@ class FixtureProgrammer {
         this._emit('values', { reason: 'load' });
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    //  Housekeeping / events
-    // ─────────────────────────────────────────────────────────────────────
-
     _dropMissingFixtures(data = {}) {
-        // carry programmer values / selection over when a fixture only changed its FID
         if (data.previousFid !== undefined && data.updated !== undefined && data.previousFid !== data.updated) {
             const vals = this._values.get(data.previousFid);
             this._values.delete(data.previousFid);

@@ -1,3 +1,7 @@
+/*
+ * HCWGridSnap: snaps window positions and sizes to the grid snap points.
+ */
+
 class HCWGridSnap {
     static _findClosestSnapPoint(x, y) {
         let closestPoint = null;

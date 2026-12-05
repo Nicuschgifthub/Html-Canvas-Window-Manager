@@ -1,19 +1,8 @@
-/**
- * FGMShowFile (FGMShowHandler) — the webpage's copy of the show file, plus the
- * windows that draw it.
- *
- * The console server owns the show. This copy is replaced / updated by
- * ConsoleLink whenever the server sends state. The page never writes the show
- * itself — changes go to the server (ConsoleLink.call / REMOTE_API).
- *
- * Window layout is shared: every few hundred ms the layout of the windows is
- * compared with what was last sent / received, and a change (window added,
- * moved, resized, renamed, deleted …) is sent to the server, which passes it to
- * every other remote (applyLayout).
- *
- * Not shared: the page this browser shows (sessionStorage, survives a reload)
- * and temporary dialog windows (pages EMPTY / INPUT_PAGE).
+/*
+ * FGMShowFile (FGMShowHandler): the webpage copy of the show file received from
+ * the server, plus building the windows and pages of the layout from it.
  */
+
 class FGMShowFile {
     static get PAGE_KEY() { return 'vt-dmx-console.page'; }
     static get LAYOUT_CHECK_MS() { return 300; }
@@ -22,19 +11,16 @@ class FGMShowFile {
         this.showFile = ShowDefaults.create();
         this.pageCursor = this._readPageCursor();
         this.HCWClass = null;
-        this._layoutSig = null;      // layout as the server has it
+        this._layoutSig = null;
         this._layoutTimer = null;
 
         this.loadShow();
     }
 
-    // ── show data (copy of the server's) ─────────────────────────────────
-
     getShowFile() {
         return this.showFile;
     }
 
-    /** ConsoleLink: the server sent a whole show. */
     setShowData(show) {
         const before = JSON.stringify(this.showFile.hcwSettings);
         this.showFile = ShowDefaults.normalise(show);
@@ -69,8 +55,6 @@ class FGMShowFile {
         return this.showFile.pages.content;
     }
 
-    // ── pages (this browser only) ────────────────────────────────────────
-
     _readPageCursor() {
         try {
             const v = Number(sessionStorage.getItem(FGMShowFile.PAGE_KEY));
@@ -96,7 +80,6 @@ class FGMShowFile {
         presetGroup.updatePreset(pageNumber, { color: GLOBAL_STYLES.FIELDS.PRESETS.HIGHLIGHT_COLOR });
     }
 
-    /** Page menu buttons show the show's page names (LABEL + tap a page). */
     applyPageNames() {
         const menu = HCWDB.getContextFieldByLocationId(GLOBAL_CORE.CONTEXT_FIELDS.PAGE_MENU.LOCATION_ID);
         if (!menu || !Array.isArray(menu.presets)) return;
@@ -110,21 +93,16 @@ class FGMShowFile {
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
     }
 
-    /** True while a temporary window (menu, keyboard, panel) is visible. */
     isModalOpen() {
         return HCWDB.getWindows().some(w => !w.getHiddenStatus() && !FGMShowFile.isPersistentWindow(w));
     }
 
     setPageCursor(pageNumber = this.pageCursor) {
         this.pageCursor = pageNumber;
-        try { sessionStorage.setItem(FGMShowFile.PAGE_KEY, String(pageNumber)); } catch (e) { /* private mode */ }
+        try { sessionStorage.setItem(FGMShowFile.PAGE_KEY, String(pageNumber)); } catch (e) {   }
 
         this.setPagePresetGroupHighlight(pageNumber);
 
-        // A modal (menu, keyboard, panel …) is on screen: keep the page hidden
-        // behind it. Otherwise something async (e.g. a layout update from another
-        // remote) would bring the page back while the menu is still open.
-        // Modal flows remove their window first and then call setPageCursor().
         if (this.isModalOpen()) {
             HCWDB.getWindows().forEach(window => {
                 if (FGMShowFile.isPersistentWindow(window) && !window.getHiddenStatus()) window.setHidden(true);
@@ -142,12 +120,9 @@ class FGMShowFile {
         });
     }
 
-    // ── layout (shared through the server) ───────────────────────────────
-
     static isPersistentWindow(window) {
         if (!window) return false;
         const page = window.getPageId();
-        // temporary dialogs (menus, keyboards, panels) are not part of the show
         return page !== GLOBAL_CORE.DEFS.PAGES.EMPTY && page !== GLOBAL_CORE.DEFS.PAGES.INPUT_PAGE;
     }
 
@@ -156,7 +131,6 @@ class FGMShowFile {
         return windows.filter(w => FGMShowFile.isPersistentWindow(w));
     }
 
-    /** { pageId: [serialized window] } of every window that belongs to the show. */
     serializeLayout() {
         const pages = {};
         this._persistentWindows().forEach(window => {
@@ -170,7 +144,6 @@ class FGMShowFile {
         return pages;
     }
 
-    /** What makes the layout: windows, where they are, what they show — not their values. */
     _windowSig(w) {
         const f = w.getContextField ? w.getContextField() : w.contextfield;
         return [
@@ -193,10 +166,9 @@ class FGMShowFile {
         return !!(p && (p.draggingWindow || p.rightResizeWindow || p.multiResizeWindow || p.downResizeWindow));
     }
 
-    /** Send the layout when it changed here (called on a timer). */
     checkLayout() {
         if (typeof ConsoleLink === 'undefined' || !ConsoleLink.ready || !ConsoleLink.connected) return;
-        if (this._userIsMovingWindows()) return; // the end position is enough
+        if (this._userIsMovingWindows()) return;
         const sig = this.layoutSignature();
         if (sig === this._layoutSig) return;
         this._layoutSig = sig;
@@ -210,12 +182,6 @@ class FGMShowFile {
         this._layoutTimer = setInterval(() => this.checkLayout(), FGMShowFile.LAYOUT_CHECK_MS);
     }
 
-    /**
-     * The server's layout → windows.
-     * full: replace every show window (new show / connect).
-     * otherwise: update windows in place by id (keeps scroll positions, a fader
-     * being dragged …), add new ones, drop removed ones.
-     */
     applyLayout(pages, full = false) {
         const incoming = [];
         Object.values(pages || {}).forEach(list => { if (Array.isArray(list)) incoming.push(...list); });
@@ -229,7 +195,6 @@ class FGMShowFile {
                 const w = HCWFactory.reconstruct(data);
                 if (w) windows.push(w);
             });
-            // a show without windows (new show) gets the page and config menus
             if (!incoming.length && typeof FGMWindowManager !== 'undefined') {
                 FGMWindowManager.buildDefaultSetup(true).forEach(w => windows.push(w));
             }
@@ -258,7 +223,7 @@ class FGMShowFile {
         HCWDB._syncIndexes();
         this.applyPageNames();
         this.setPageCursor();
-        this._layoutSig = full && !incoming.length ? null : this.layoutSignature(); // new show: send the default menus
+        this._layoutSig = full && !incoming.length ? null : this.layoutSignature();
         if (typeof FGMMapping !== 'undefined') FGMMapping.refreshAll(true);
         if (typeof FGMFixtureSheet !== 'undefined') FGMFixtureSheet.refreshAll();
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
@@ -277,9 +242,6 @@ class FGMShowFile {
         if (df.viewerOptions) field.viewerOptions = df.viewerOptions;
     }
 
-    // ── show files (on the server) ───────────────────────────────────────
-
-    /** Download the show as it is on the server. */
     async exportShowToFile(filename = null) {
         const jsonStr = await ConsoleLink.Show.export();
         const defaultName = (this.getName() || 'show').toLowerCase().replace(/\s+/g, '_');
@@ -297,7 +259,6 @@ class FGMShowFile {
         return jsonStr;
     }
 
-    /** A show file from this computer → the server loads it (every remote switches to it). */
     async importShowJSON(json) {
         const data = typeof json === 'string' ? JSON.parse(json) : json;
         if (!data || typeof data !== 'object' || !data.pages) throw new Error('Invalid show file structure');
@@ -315,8 +276,6 @@ class FGMShowFile {
             reader.readAsText(file);
         });
     }
-
-    // ── canvas ───────────────────────────────────────────────────────────
 
     loadShow() {
         const grid = this.getHCWSettings();

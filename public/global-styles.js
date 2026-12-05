@@ -1,26 +1,10 @@
-/**
- * GLOBAL_STYLES (alias GS) — every colour and font of the webpage.
- *
- * Sections, from generic to specific:
- *   FONTS          canvas font strings
- *   PALETTE        base swatches everything else is built from
- *   TEXT           text colours by importance
- *   STATUS / INFO  good / warning / error states
- *   UI             shared building blocks (title bars, displays, keys, tiles, buttons)
- *   MENU_BUTTONS   preset colours used in modal menus (confirm, danger, back …)
- *   HEADER, WINDOW, CANVAS, FIELDS_GLOBAL   window manager chrome
- *   FEATURE_GROUPS GDTF feature group colours (Dimmer, Position …)
- *   EFFECTS        effect / curve colours
- *   MAPPING        pool tiles, wheel slots, window tags
- *   FIELDS         one block per HCW field, sorted A–Z
- *
- * Files shared with the Node server (core/*, fixture/gdtf-parser.js) keep their
- * own defaults — this file is only loaded in the browser.
+/*
+ * GLOBAL_STYLES (alias GS): every colour and font of the webpage, from the base
+ * palette to field specific styles.
  */
+
 class GLOBAL_STYLES {
     static get VERSION() { return '0.0.2'; }
-
-    // ── fonts ────────────────────────────────────────────────────────────
 
     static get FONTS() {
         return {
@@ -37,21 +21,16 @@ class GLOBAL_STYLES {
         };
     }
 
-    // ── base palette ─────────────────────────────────────────────────────
-
     static get PALETTE() {
         return {
-            // backgrounds
             BG_PRIMARY: '#1b1717ff',
             BG_SECONDARY: '#000000',
             BG_DARK: '#0a0a0a',
 
-            // text
             TEXT_PRIMARY: '#ffffff',
             TEXT_SECONDARY: '#888888',
             TEXT_HIGHLIGHT: '#00ff95',
 
-            // accents
             ACCENT_GREEN: '#00ff95',
             ACCENT_GREEN_DARK: '#005b2f',
             ACCENT_GREEN_PRESSED: '#00773d',
@@ -62,11 +41,9 @@ class GLOBAL_STYLES {
             WHITE: '#ffffff',
             BLACK: '#000000',
 
-            // knobs
             KNOB_OUTER: '#574b4bff',
             KNOB_INNER: '#3d3434',
 
-            // keys
             KEY_DEFAULT: '#242424',
             KEY_ACTIVE: '#555555',
             KEY_SPECIAL: '#005500',
@@ -78,39 +55,34 @@ class GLOBAL_STYLES {
         };
     }
 
-    // ── text ─────────────────────────────────────────────────────────────
-
     static get TEXT() {
         const P = this.PALETTE;
         return {
-            PRIMARY: P.TEXT_PRIMARY,  // titles, values
-            BODY: '#e8e8e8',          // button labels
-            SOFT: '#d8d8d8',          // table text
-            SUB: '#b0b0b0',           // second line in cells
-            MUTED: '#9a9a9a',         // hints, names under ids
-            AXIS: '#8a8a8a',          // graph axes, unprogrammed values
+            PRIMARY: P.TEXT_PRIMARY,
+            BODY: '#e8e8e8',
+            SOFT: '#d8d8d8',
+            SUB: '#b0b0b0',
+            MUTED: '#9a9a9a',
+            AXIS: '#8a8a8a',
             SECONDARY: P.TEXT_SECONDARY,
-            HINT: '#7a7a7a',          // "nothing here yet" messages
-            DIM: '#6a6a6a',           // footers, empty states
+            HINT: '#7a7a7a',
+            DIM: '#6a6a6a',
             DISABLED: '#5a5a5a',
             ACCENT: P.ACCENT_GREEN,
-            ON: '#7fe0ad'             // "▶ ON", selection order numbers
+            ON: '#7fe0ad'
         };
     }
-
-    // ── states ───────────────────────────────────────────────────────────
 
     static get STATUS() {
         const P = this.PALETTE;
         return {
             GOOD: P.ACCENT_GREEN,
-            WARN: P.ACCENT_YELLOW,    // messages, programmed values
+            WARN: P.ACCENT_YELLOW,
             ERROR: P.ACCENT_RED,
-            OFFLINE: '#ff8a5c'        // console server not connected
+            OFFLINE: '#ff8a5c'
         };
     }
 
-    /** Kept for existing code — same as STATUS. */
     static get INFO() {
         const S = this.STATUS;
         return {
@@ -121,34 +93,26 @@ class GLOBAL_STYLES {
         };
     }
 
-    // ── shared building blocks ───────────────────────────────────────────
-
     static get UI() {
         const P = this.PALETTE;
         const T = this.TEXT;
         return {
-            // title bar on top of panels (with green line under it)
             TITLE_BAR_BG: '#141414',
             TITLE_BAR_LINE: P.ACCENT_GREEN,
 
-            // dark boxes showing a value (keyboards, number pad, settings values)
             DISPLAY_BORDER: '#282828',
             VALUE_BOX_BG: '#050505',
             VALUE_BOX_BORDER: '#222222',
 
-            // keyboard / keypad key borders
             KEY_BORDER: '#383838',
             KEY_BORDER_DELETE: '#880000',
             KEY_SHIFT_LOCKED: '#aaaaaa',
 
-            // small dark badges (encoder values …)
             BADGE_BG: '#111111',
 
-            // tiles / options in a row (presets, radios, 3D presets)
             TILE_BORDER: '#2a2a2a',
             TILE_SELECTED_BG: '#1b3b28',
 
-            // flat buttons inside fields (effect engine, curve editor)
             BUTTON: {
                 BG: '#262626',
                 ACTIVE_BG: '#1f4d33',
@@ -161,35 +125,30 @@ class GLOBAL_STYLES {
                 CREATE_BG: '#14532d'
             },
 
-            // modal backdrop / overlays
             SHADOW: '#00000066',
             OVERLAY_DARK: 'rgba(0,0,0,0.3)',
             PULSE: '#ffffffdd',
             GLASS_EDGE: '#ffffff44',
 
-            // scrollbars
             SCROLL_TRACK: '#1e1e1e',
             SCROLL_THUMB: P.ACCENT_GREEN + 'aa'
         };
     }
 
-    /** Preset colours for buttons in modal menus (FGMModal.choose, panels …). */
     static get MENU_BUTTONS() {
         return {
             DEFAULT: '#2b2b2b',
-            NONE: '#3a3a3a',          // "Nothing" / unassigned
-            FIXTURE: '#1f2a44',       // a fixture to pick
+            NONE: '#3a3a3a',
+            FIXTURE: '#1f2a44',
             SUBMENU: '#2c3e50',
             BACK: '#443333',
-            CONFIRM: '#006633',       // "Done"
-            CREATE: '#14532d',        // new / current item
-            ADD_ROW: '#006600',       // table "+ add" row
-            DANGER: '#5a1d1d',        // delete / clear
+            CONFIRM: '#006633',
+            CREATE: '#14532d',
+            ADD_ROW: '#006600',
+            DANGER: '#5a1d1d',
             DANGER_SOFT: '#4a1c1c'
         };
     }
-
-    // ── window manager chrome ────────────────────────────────────────────
 
     static get HEADER() {
         const U = this.UI;
@@ -207,7 +166,6 @@ class GLOBAL_STYLES {
             TOUCH_ZONE_HIGHLIGHT_COLOR: '#d6d6d6',
             DEFAULT_BORDER: P.BG_DARK,
 
-            // tag on the window frame (what a fader is assigned to …)
             TAG_BG: '#0b3d27',
             TAG_TEXT: P.ACCENT_GREEN,
             TAG_FONT: this.FONTS.TINY_BOLD
@@ -233,9 +191,6 @@ class GLOBAL_STYLES {
         };
     }
 
-    // ── fixtures ─────────────────────────────────────────────────────────
-
-    /** GDTF feature groups: bright (fixture sheet headers) and dark (buttons). */
     static get FEATURE_GROUPS() {
         return {
             COLORS: {
@@ -252,30 +207,22 @@ class GLOBAL_STYLES {
         };
     }
 
-    // ── effects ──────────────────────────────────────────────────────────
-
     static get EFFECTS() {
         return {
-            /** One colour per effect (list order), repeats. */
             COLORS: ['#4aa3ff', '#ff9f3d', '#c86bff', '#5fd07a', '#ff5f7a', '#e6d04a', '#3fd0c9', '#b08a5f'],
-            /** Curves of one effect group in the curve editor. */
             CURVE_COLORS: ['#4aa3ff', '#ff9f3d', '#c86bff', '#5fd07a']
         };
     }
-
-    // ── mapping / pools ──────────────────────────────────────────────────
 
     static get MAPPING() {
         return {
             POOL_EMPTY: '#202020',
             WHEEL_SLOT_EMPTY: '#444444',
             WHEEL_SLOT_DEFAULT: '#dddddd',
-            TAG_ARMED: '#7a1f1f',     // window tag while STORE / DELETE … is armed
+            TAG_ARMED: '#7a1f1f',
             TAG_NOTE: '#5a4a00'
         };
     }
-
-    // ── fields (A–Z) ─────────────────────────────────────────────────────
 
     static get FIELDS() {
         const P = this.PALETTE;
@@ -296,7 +243,6 @@ class GLOBAL_STYLES {
                 RED_SLIDER: P.ACCENT_RED,
                 GREEN_SLIDER: '#44ff44',
                 BLUE_SLIDER: P.ACCENT_BLUE,
-                /** white, warm white, amber, UV */
                 EXTRA_CHANNELS: ['#ffffff', '#e0e0e0', '#ffbf00', '#bb00ff'],
                 READOUT_BG: '#000000',
                 READOUT_BORDER: '#282828',
@@ -411,14 +357,14 @@ class GLOBAL_STYLES {
                 CARD_HEADER: '#181818',
                 FID: P.WHITE,
                 NAME: T.SUB,
-                STAGE_BG: '#050505',            // behind the beam
-                BEAM_RING: '#2a2a2a',           // outline of the beam area
-                BEAM_OFF: '#1a1a1a',            // shutter closed / dimmer at 0
-                GOBO_DARK: 'rgba(0,0,0,0.92)',  // a gobo without an image: drawn as a dark pattern
+                STAGE_BG: '#050505',
+                BEAM_RING: '#2a2a2a',
+                BEAM_OFF: '#1a1a1a',
+                GOBO_DARK: 'rgba(0,0,0,0.92)',
                 DIAL_BG: '#0f0f0f',
                 DIAL_RING: '#333333',
-                DIAL_PAN: P.ACCENT_GREEN,       // pan direction
-                DIAL_TILT: '#66a3ff',           // tilt (distance from the centre)
+                DIAL_PAN: P.ACCENT_GREEN,
+                DIAL_TILT: '#66a3ff',
                 CHIP_BG: '#1a1a1a',
                 CHIP_LABEL: T.DIM,
                 CHIP_VALUE: T.SOFT,
@@ -440,13 +386,12 @@ class GLOBAL_STYLES {
                 TEXT: T.SOFT,
                 TEXT_DIM: T.DIM,
                 TEXT_SUB: T.SUB,
-                // cell contents (FGMFixtureSheet)
                 FID: P.WHITE,
                 FID_PROGRAMMED: this.STATUS.WARN,
                 NAME: P.WHITE,
                 VALUE: T.AXIS,
                 VALUE_PROGRAMMED: this.STATUS.WARN,
-                VALUE_PLAYBACK: '#5cc8ff',    // the value comes from a running sequence
+                VALUE_PLAYBACK: '#5cc8ff',
                 NO_CHANNEL_BG: P.BG_DARK
             },
             KEYBOARD: {
@@ -471,7 +416,6 @@ class GLOBAL_STYLES {
                 SHIFT_KEY_ACTIVE: P.KEY_SHIFT_ACTIVE,
                 SHIFT_KEY_LOCKED: U.KEY_SHIFT_LOCKED
             },
-            // Panel fields with nav + cards (Output & Network, Show loader)
             PANEL: {
                 BACKGROUND: '#0c0c0c',
                 TITLE_BG: U.TITLE_BAR_BG,
@@ -564,20 +508,19 @@ class GLOBAL_STYLES {
                 NEXT_BAR: '#66a3ff',
                 TEXT: T.SOFT,
                 TEXT_DIM: T.DIM,
-                LINK_TEXT: '#8fc1ff',     // preset links in the content column
-                TRIG_AUTO: '#ffb35c',     // follow
-                UNUSED: '#4a4a4a',        // a Delay that does nothing (the next cue waits for Go)
+                LINK_TEXT: '#8fc1ff',
+                TRIG_AUTO: '#ffb35c',
+                UNUSED: '#4a4a4a',
                 PROGRESS_BG: '#1c1c1c',
                 PROGRESS_FILL: P.ACCENT_GREEN,
                 PROGRESS_DELAY: this.STATUS.WARN,
-                /** running bar colour per playback phase (editor, pool tiles) */
                 PHASE: {
-                    time: this.STATUS.WARN,       // waiting before the fade (Time)
-                    fade: P.ACCENT_GREEN,         // fading into the cue
-                    delay: '#66a3ff',             // after the fade, until the next (Follow) cue
-                    on: '#00a862',                // complete, waits for Go
+                    time: this.STATUS.WARN,
+                    fade: P.ACCENT_GREEN,
+                    delay: '#66a3ff',
+                    on: '#00a862',
                     paused: '#ffb35c',
-                    release: '#ff6b5c'            // Off: fading out
+                    release: '#ff6b5c'
                 },
                 BUTTON_GO: '#14532d',
                 BUTTON_BACK: '#1f2a44',
@@ -644,9 +587,7 @@ class GLOBAL_STYLES {
                 TRUSS_DIAGONAL: '#666666',
                 TRUSS_JOINT: '#555555',
                 CUBE_EDGE: '#ffffff33',
-                /** faces of the demo cube */
                 CUBE_FACES: ['#00ff95cc', '#00aa55cc', '#00dd77cc', '#006633cc', '#00ee88cc', '#008844cc'],
-                /** demo fixture beam colours, left to right */
                 DEMO_BEAMS: ['#00ff95', '#4499ff', '#ffffff', '#ff4499', '#ffaa00'],
                 DEFAULT_BEAM: P.ACCENT_GREEN,
                 TEXT: P.TEXT_PRIMARY,

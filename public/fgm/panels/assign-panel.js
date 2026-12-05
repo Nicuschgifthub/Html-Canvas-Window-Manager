@@ -1,11 +1,9 @@
-/**
- * Assign panel — overview of every assignable control (fader, encoder, pad,
- * colour picker, preset group) on every page and what it does.
- * Tap a row to change the assignment. The same chooser is used from a
- * window's own settings ("Function" row).
+/*
+ * FGMAssignPanel: overview of every assignable control on every page and the
+ * flow to assign one (choose function, attribute by feature group, …).
  */
-class FGMAssignPanel {
 
+class FGMAssignPanel {
     static async open() {
         while (true) {
             const controls = this.listControls();
@@ -42,7 +40,6 @@ class FGMAssignPanel {
             .sort((a, b) => String(a.locationId).localeCompare(String(b.locationId), undefined, { numeric: true }));
     }
 
-    /** Walk the user through assigning `field`. Returns the new assignment (or undefined when cancelled). */
     static async chooseFor(field) {
         const loc = field.getLocationId();
         const current = FGMMapping.get(loc);
@@ -110,16 +107,10 @@ class FGMAssignPanel {
         return assignment;
     }
 
-    // ── attribute picker ─────────────────────────────────────────────────
-
     static get FEATURE_COLORS() {
         return GS.FEATURE_GROUPS.DARK;
     }
 
-    /**
-     * Attributes available in the current patch (falls back to the common
-     * ones when nothing is patched yet), grouped by GDTF feature group.
-     */
     static collectAttributes(onlyWithSets = false, onlyWheels = false) {
         const out = new Map();
         PatchManager.getAllFixtures().forEach(f => {
@@ -156,7 +147,6 @@ class FGMAssignPanel {
 
         if (attrs.length <= 24) return FGMModal.choose({ title, options: attrs.map(toOption) });
 
-        // many attributes → choose the feature group first
         const groups = [...new Set(attrs.map(a => a.group))];
         while (true) {
             const group = await FGMModal.choose({

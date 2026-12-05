@@ -1,3 +1,8 @@
+/*
+ * GLOBAL_CORE (alias GC): global constants of the app, e.g. version, reserved
+ * window / location id ranges and the ids of built-in context windows.
+ */
+
 class GLOBAL_CORE {
     static get VERSION() { return '0.0.1'; }
 
