@@ -146,14 +146,6 @@ class HCWPanelField extends HCWBaseField {
         return !!(d && !d.moved && d.target && d.target.id === id);
     }
 
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (maxWidth <= 0) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
-    }
-
     _rr(ctx, x, y, w, h, r = 0) {
         ctx.beginPath();
         ctx.rect(x, y, w, h);

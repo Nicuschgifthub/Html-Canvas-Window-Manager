@@ -547,7 +547,7 @@ class HCW3DViewerField extends HCWBaseField {
         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = "left";
-        ctx.fillText(this.getLabel(), x + 10, y + 18);
+        ctx.fillText(this._fit(ctx, this.getLabel(), sx - 170), x + 10, y + 18);
 
         ctx.textAlign = "right";
         ctx.font = GS.FONTS.MONO_READOUT;
@@ -624,7 +624,7 @@ class HCW3DViewerField extends HCWBaseField {
             ctx.fillStyle = textColor;
             ctx.font = GS.FONTS.SMALL_BOLD;
             ctx.textAlign = 'center';
-            ctx.fillText(preset.label, bx + btnW / 2, btnY + btnH / 2 + 4);
+            ctx.fillText(this._fit(ctx, preset.label, btnW - 4), bx + btnW / 2, btnY + btnH / 2 + 4);
 
             this.renderProps.presetButtons.push({ preset, x: bx, y: btnY, w: btnW, h: btnH });
         });

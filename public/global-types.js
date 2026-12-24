@@ -48,6 +48,10 @@ class GLOBAL_TYPES {
                 return 'ACTION_FADER_VALUE_UPDATE';
             },
 
+            get FADER_BUTTON() {
+                return 'ACTION_FADER_BUTTON';
+            },
+
             get PRESET_PRESS() {
                 return 'ACTION_PRESET_PRESSED';
             },
@@ -248,6 +252,9 @@ class GLOBAL_TYPES {
             },
             get EFFECT_ENGINE() {
                 return 'CONTEXT_FIELD_EFFECT_ENGINE';
+            },
+            get COMMAND_LINE() {
+                return 'CONTEXT_FIELD_COMMAND_LINE';
             }
         }
     }

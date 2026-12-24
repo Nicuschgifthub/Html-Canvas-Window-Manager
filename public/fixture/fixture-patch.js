@@ -1,11 +1,20 @@
 /*
  * FixturePatch: one patched fixture (fixture type, DMX mode, FID, address).
  * Knows its channels, DMX footprint and how attributes map to DMX addresses.
+ *
+ * Fixtures with several heads / pixels have children ("cells"). A cell is a view
+ * on the fixture that only shows its own channels, so everything that works on a
+ * fixture (programmer, effects …) works on a cell too. Selections, groups and
+ * effects store a ref: 101 is the whole fixture, "101.3" its third cell. The ref
+ * of a cell is a string because 101.1 and 101.10 are the same number.
  */
 
 class FixturePatch {
     constructor({ fid, name, typeKey, type, modeName, universe, address, invertPan = false, invertTilt = false }) {
         this.fid = fid;
+        this.ref = fid;
+        this.parent = null;
+        this.cellIndex = null;
         this.name = name;
         this.typeKey = typeKey;
         this.type = type;
@@ -23,25 +32,222 @@ class FixturePatch {
     }
 
     _buildIndex() {
-        this.channels = this.mode ? this.mode.channels : [];
+        const info = FixturePatch._modeInfo(this.type, this.mode);
+        this.channels = info.channels;
+        this.virtualDimmers = info.dimmers;
+        this.masterDimmers = info.masters;
         this._channelByKey = {};
         this._channelByName = {};
-        this._byAttribute = {};
+        this._byAttribute = FixturePatch._indexAttributes(this.channels);
+        /* Under a real master dimmer the whole fixture dims with that one only. */
+        const covered = new Set(info.dimmers.filter(d => d.covered).map(d => d.channel));
+        if (covered.size) this._byAttribute.Dimmer = this._byAttribute.Dimmer.filter(ch => !covered.has(ch));
+        this._cells = null;
+        this._shared = null;
 
         this.channels.forEach(ch => {
             this._channelByKey[ch.key] = ch;
             if (!this._channelByName[ch.name]) this._channelByName[ch.name] = ch;
+        });
+    }
+
+    static _indexAttributes(channels) {
+        const out = {};
+        channels.forEach(ch => {
             const seen = new Set();
             ch.functions.forEach(fn => {
                 if (seen.has(fn.attribute)) return;
                 seen.add(fn.attribute);
-                (this._byAttribute[fn.attribute] = this._byAttribute[fn.attribute] || []).push(ch);
+                (out[fn.attribute] = out[fn.attribute] || []).push(ch);
             });
         });
+        return out;
+    }
+
+    static parseRef(ref) {
+        const m = /^(\d+)(?:\.(\d+))?$/.exec(String(ref ?? '').trim());
+        return m ? { fid: Number(m[1]), cell: m[2] === undefined ? null : Number(m[2]) } : null;
+    }
+
+    static cleanRef(ref) {
+        const r = FixturePatch.parseRef(ref);
+        if (!r) return null;
+        return r.cell === null ? r.fid : `${r.fid}.${r.cell}`;
+    }
+
+    static fidOf(ref) {
+        return FixturePatch.parseRef(ref)?.fid ?? null;
+    }
+
+    static fidsOf(refs) {
+        return [...new Set((refs || []).map(FixturePatch.fidOf).filter(fid => fid !== null))];
+    }
+
+    static renameRef(ref, oldFid, newFid) {
+        const r = FixturePatch.parseRef(ref);
+        if (!r || r.fid !== oldFid) return ref;
+        return r.cell === null ? newFid : `${newFid}.${r.cell}`;
+    }
+
+    /* The whole fixture, also when this is one of its cells. */
+    get root() {
+        return this.parent || this;
+    }
+
+    get cells() {
+        if (this.parent) return [];
+        if (!this._cells) this._cells = FixturePatch._modeInfo(this.type, this.mode).cells.map((c, i) => this._createCell(c.channels, i + 1));
+        return this._cells;
+    }
+
+    getCell(index) {
+        return this.cells[index - 1] || null;
+    }
+
+    /* { cols, rows, items: [{ x, y }] }: where the cells sit on the fixture, 1 = one cell wide. */
+    get cellLayout() {
+        return FixturePatch._modeInfo(this.type, this.mode).layout;
+    }
+
+    /* Channels that belong to no cell, e.g. a master dimmer. */
+    get sharedChannels() {
+        const root = this.root;
+        if (!root._shared) {
+            const own = new Set(root.cells.flatMap(c => c.channels));
+            root._shared = root.channels.filter(ch => !own.has(ch));
+        }
+        return root._shared;
+    }
+
+    _createCell(channels, index) {
+        const cell = Object.create(this);
+        cell.parent = this;
+        cell.cellIndex = index;
+        cell.ref = `${this.fid}.${index}`;
+        cell.channels = channels;
+        cell._byAttribute = FixturePatch._indexAttributes(channels);
+        return cell;
+    }
+
+    static _modeCache = new WeakMap();
+
+    /* Everything derived from a mode: channels with virtual dimmers, cells and their layout. */
+    static _modeInfo(type, mode) {
+        if (!mode) return { channels: [], cells: [], dimmers: [], masters: [], layout: null };
+        let info = FixturePatch._modeCache.get(mode);
+        if (!info) {
+            const found = FixturePatch._findCells(type, mode.channels.filter(ch => ch.offsets.length || ch.attribute !== 'Dimmer'));
+            info = {
+                ...VirtualDimmer.build(type, mode, found),
+                layout: found.length ? FixturePatch._layoutCells(type, found.map(c => c.geometry)) : null
+            };
+            FixturePatch._modeCache.set(mode, info);
+        }
+        return info;
+    }
+
+    /*
+     * GDTF describes repeated heads / pixels with geometry references (the parser
+     * sets ch.instance). Files without them repeat the attribute on several
+     * geometries: there the n-th geometry of an attribute is cell n, together
+     * with everything mounted on it.
+     */
+    static _findCells(type, channels) {
+        const byInstance = new Map();
+        channels.forEach(ch => {
+            if (!ch.instance) return;
+            if (!byInstance.has(ch.instance)) byInstance.set(ch.instance, []);
+            byInstance.get(ch.instance).push(ch);
+        });
+        if (byInstance.size) {
+            const uses = new Map();
+            const part = (ch) => `${ch.templateGeometry}|${ch.attribute}`;
+            byInstance.forEach(list => new Set(list.map(part)).forEach(k => uses.set(k, (uses.get(k) || 0) + 1)));
+            return [...byInstance]
+                .filter(([, list]) => list.some(ch => uses.get(part(ch)) > 1))
+                .map(([geometry, list]) => ({ geometry, channels: list }));
+        }
+
+        const geometries = new Map();
+        channels.forEach(ch => {
+            if (!ch.geometry || ch.attribute === 'NoFeature') return;
+            if (!geometries.has(ch.attribute)) geometries.set(ch.attribute, new Set());
+            geometries.get(ch.attribute).add(ch.geometry);
+        });
+        const counts = new Map();
+        geometries.forEach(set => { if (set.size > 1) counts.set(set.size, (counts.get(set.size) || 0) + 1); });
+        if (!counts.size) return [];
+        const count = [...counts].sort((a, b) => (b[1] - a[1]) || (b[0] - a[0]))[0][0];
+
+        const cellOf = new Map();
+        geometries.forEach(set => {
+            if (set.size === count) [...set].forEach((g, i) => { if (!cellOf.has(g)) cellOf.set(g, i); });
+        });
+        const parentOf = VirtualDimmer.parentsOf(type);
+        const cellIndexOf = (geometry) => {
+            for (let g = geometry, steps = 0; g && steps < 64; g = parentOf.get(g), steps++) {
+                if (cellOf.has(g)) return cellOf.get(g);
+            }
+            return undefined;
+        };
+
+        const out = Array.from({ length: count }, () => ({ geometry: null, channels: [] }));
+        channels.forEach(ch => {
+            const i = cellIndexOf(ch.geometry);
+            if (i === undefined) return;
+            out[i].channels.push(ch);
+            out[i].geometry = out[i].geometry || ch.geometry;
+        });
+        return out.every(c => c.channels.length) ? out : [];
+    }
+
+    static _layoutCells(type, names) {
+        const n = names.length;
+        const positions = new Map();
+        const visit = (node) => {
+            if (node.pos && !positions.has(node.name)) positions.set(node.name, node.pos);
+            (node.children || []).forEach(visit);
+        };
+        (type.geometry || []).forEach(visit);
+
+        const pos = names.map(name => positions.get(name));
+        return (pos.every(Boolean) && FixturePatch._layoutFromPositions(pos)) || FixturePatch._defaultLayout(n);
+    }
+
+    static _defaultLayout(n) {
+        const cols = n <= 12 ? n : Math.ceil(Math.sqrt(n));
+        return { cols, rows: Math.ceil(n / cols), items: Array.from({ length: n }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols) })) };
+    }
+
+    static _layoutFromPositions(pos) {
+        const extent = (axis) => Math.max(...pos.map(p => p[axis])) - Math.min(...pos.map(p => p[axis]));
+        const up = extent(2) > extent(1) ? 2 : 1;
+        const points = pos.map(p => ({ x: p[0], y: -p[up] }));
+
+        let pitch = Infinity;
+        points.forEach((a, i) => points.slice(i + 1).forEach(b => { pitch = Math.min(pitch, Math.hypot(a.x - b.x, a.y - b.y)); }));
+        if (!(pitch > 0.001) || !Number.isFinite(pitch)) return null;
+
+        const lines = (key) => {
+            const out = [];
+            [...points].sort((a, b) => a[key] - b[key]).forEach(p => {
+                if (!out.length || p[key] - out[out.length - 1] > pitch * 0.25) out.push(p[key]);
+            });
+            return out;
+        };
+        const xs = lines('x'), ys = lines('y');
+        if (xs.length * ys.length <= points.length * 1.5) {
+            const nearest = (list, v) => list.reduce((best, l, i) => (Math.abs(l - v) < Math.abs(list[best] - v) ? i : best), 0);
+            return { cols: xs.length, rows: ys.length, items: points.map(p => ({ x: nearest(xs, p.x), y: nearest(ys, p.y) })) };
+        }
+
+        const minX = Math.min(...points.map(p => p.x)), minY = Math.min(...points.map(p => p.y));
+        const items = points.map(p => ({ x: (p.x - minX) / pitch, y: (p.y - minY) / pitch }));
+        return { cols: Math.max(...items.map(i => i.x)) + 1, rows: Math.max(...items.map(i => i.y)) + 1, items };
     }
 
     get label() {
-        return `${this.fid} ${this.name}`;
+        return `${this.ref} ${this.name}`;
     }
 
     get footprint() {

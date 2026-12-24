@@ -1,6 +1,7 @@
 /*
  * HCWFixtureViewerField: 2D picture of what each fixture does right now, one
- * card per fixture (selection or all), fed by FGMFixtureViewer.
+ * card per fixture (selection or all), fed by FGMFixtureViewer. Fixtures with
+ * children show each child with its own colour and level.
  */
 
 class HCWFixtureViewerField extends HCWBaseField {
@@ -79,14 +80,6 @@ class HCWFixtureViewerField extends HCWBaseField {
     _clamp(v) {
         const view = (this.renderProps.viewHeight || 0);
         return Math.min(0, Math.max(Math.min(0, view - this.renderProps.contentHeight), v));
-    }
-
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (maxWidth <= 4) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
     }
 
     render(w) {
@@ -194,10 +187,51 @@ class HCWFixtureViewerField extends HCWBaseField {
         const beamCx = x + (w - dialR * 2 - 12) / 2;
         const beamCy = stageY + stageH / 2;
         const maxR = Math.min((w - dialR * 2 - 24) / 2, stageH / 2) - 2;
-        this._drawBeam(ctx, s, beamCx, beamCy, maxR, now);
+        if (s.children) this._drawChildren(ctx, s, x + 8, stageY, w - dialR * 2 - 26, stageH, now);
+        else this._drawBeam(ctx, s, beamCx, beamCy, maxR, now);
         this._drawDial(ctx, s, x + w - dialR - 10, stageY + dialR + 4, dialR);
 
         this._drawChips(ctx, s.chips, x + 6, stageY + stageH + 8, w - 12, y + h - 6);
+    }
+
+    /* Is the light out of the shutter right now (closed / strobing)? */
+    _shutterOpen(s, now) {
+        if (s.shutter !== 'strobe') return s.shutter !== 'closed';
+        this._animating = true;
+        const period = 1000 / Math.max(0.5, s.strobeHz);
+        return (now % period) < period * 0.35;
+    }
+
+    _drawChildren(ctx, s, x, y, w, h, now) {
+        const S = GS.FIELDS.FIXTURE_VIEWER;
+        const { cols, rows, items } = s.childLayout;
+        const on = this._shutterOpen(s, now);
+        const unit = Math.min((w - 6) / cols, (h - 6) / rows, 40);
+        const left = x + (w - unit * cols) / 2;
+        const top = y + (h - unit * rows) / 2;
+
+        ctx.fillStyle = S.STAGE_BG;
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = S.BEAM_RING;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+        s.children.forEach((child, i) => {
+            const px = left + (items[i].x + 0.5) * unit;
+            const py = top + (items[i].y + 0.5) * unit;
+            const r = Math.max(1.5, unit / 2 - 1.5);
+            const level = on ? child.level : 0;
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            if (level > 0.002) {
+                ctx.globalAlpha = 0.15 + 0.85 * level;
+                ctx.fillStyle = child.color;
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+            ctx.strokeStyle = child.selected ? S.CARD_SELECTED : S.BEAM_RING;
+            ctx.stroke();
+        });
     }
 
     _drawBeam(ctx, s, cx, cy, maxR, now) {
@@ -210,13 +244,7 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        let on = s.shutter !== 'closed';
-        if (s.shutter === 'strobe') {
-            this._animating = true;
-            const period = 1000 / Math.max(0.5, s.strobeHz);
-            on = (now % period) < period * 0.35;
-        }
-        const level = on ? s.dimmer : 0;
+        const level = this._shutterOpen(s, now) ? s.dimmer : 0;
         const r = maxR * (0.35 + 0.6 * s.zoom);
 
         const drawSpot = (px, py, radius) => {
@@ -337,6 +365,7 @@ class HCWFixtureViewerField extends HCWBaseField {
         const rowH = 18;
         let cx = x;
         let cy = y;
+        let rowEnd = x;
         ctx.textAlign = 'left';
         for (const chip of chips) {
             ctx.font = GS.FONTS.TINY_BOLD;
@@ -349,7 +378,7 @@ class HCWFixtureViewerField extends HCWBaseField {
             if (cy + rowH > bottom) {
                 ctx.fillStyle = S.CHIP_LABEL;
                 ctx.font = GS.FONTS.TINY_BOLD;
-                ctx.fillText('…', cx, cy - 10);
+                ctx.fillText('…', rowEnd, cy - 10);
                 break;
             }
             ctx.fillStyle = S.CHIP_BG;
@@ -361,6 +390,7 @@ class HCWFixtureViewerField extends HCWBaseField {
             ctx.fillStyle = chip.programmed ? S.CHIP_PROGRAMMED : S.CHIP_VALUE;
             ctx.fillText(value, cx + lw + 9, cy + rowH / 2 + 1);
             cx += cw + 4;
+            rowEnd = cx;
         }
     }
 }

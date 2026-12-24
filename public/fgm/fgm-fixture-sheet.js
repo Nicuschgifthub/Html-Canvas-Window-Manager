@@ -91,7 +91,7 @@ class FGMFixtureSheet {
         const fixtures = PatchManager.getAllFixtures();
 
         const columns = [
-            { label: 'FID', width: 46 },
+            { label: 'FID', width: field.getSheetOptions().children ? 58 : 46 },
             { label: 'Name', width: 120 },
             ...attrColumns.map(c => ({
                 label: c.pretty,
@@ -102,16 +102,18 @@ class FGMFixtureSheet {
         ];
 
         let programmedFixtures = 0;
-        const rows = fixtures.map(f => {
-            const selected = Programmer.isSelected(f.fid);
-            const hasValues = Programmer.hasValues(f.fid);
-            if (hasValues) programmedFixtures++;
+        const showCells = !!field.getSheetOptions().children;
+        const units = showCells ? fixtures.flatMap(f => [f, ...f.cells]) : fixtures;
+        const rows = units.map(f => {
+            const hasValues = Programmer.hasValues(f.ref);
+            if (hasValues && !f.parent) programmedFixtures++;
+            const played = f.parent ? f.channels.some(ch => Sequences.outputOf(f.fid, ch.key)) : Sequences.hasOutput(f.fid);
             return {
-                id: f.fid,
-                selected,
+                id: f.ref,
+                selected: Programmer.isSelected(f.ref) || (!f.parent && !showCells && Programmer.hasSelectedCells(f.fid)),
                 cells: [
-                    { text: String(f.fid), color: hasValues ? GS.FIELDS.FIXTURE_SHEET.FID_PROGRAMMED : Sequences.hasOutput(f.fid) ? GS.FIELDS.FIXTURE_SHEET.VALUE_PLAYBACK : GS.FIELDS.FIXTURE_SHEET.FID },
-                    { text: f.name, color: GS.FIELDS.FIXTURE_SHEET.NAME },
+                    { text: String(f.ref), color: hasValues ? GS.FIELDS.FIXTURE_SHEET.FID_PROGRAMMED : played ? GS.FIELDS.FIXTURE_SHEET.VALUE_PLAYBACK : GS.FIELDS.FIXTURE_SHEET.FID },
+                    { text: f.parent ? `   └ ${f.cellIndex}` : f.name, color: GS.FIELDS.FIXTURE_SHEET.NAME },
                     ...attrColumns.map(c => this._cell(f, c.attribute, display))
                 ]
             };
@@ -127,7 +129,8 @@ class FGMFixtureSheet {
     }
 
     static _cell(fixture, attribute, display) {
-        const channels = fixture.channels.filter(ch => ch.attribute === attribute);
+        const used = fixture.getChannelsForAttribute(attribute);
+        const channels = fixture.channels.filter(ch => ch.attribute === attribute && (!ch.virtual || used.includes(ch)));
         if (!channels.length) return { text: '', bg: GS.FIELDS.FIXTURE_SHEET.NO_CHANNEL_BG };
 
         const read = (ch) => Sequences.resolveRaw(fixture, ch);
@@ -198,6 +201,15 @@ class FGMFixtureSheet {
             field.setSheetOptions({ groups: picked });
             this.refreshField(field);
         }
+    }
+
+    static hasChildren() {
+        return PatchManager.getAllFixtures().some(f => f.cells.length > 0);
+    }
+
+    static toggleChildren(field) {
+        field.setSheetOptions({ children: !field.getSheetOptions().children });
+        this.refreshField(field);
     }
 
     static async chooseDisplay(field) {

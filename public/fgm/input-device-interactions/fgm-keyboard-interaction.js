@@ -75,7 +75,8 @@ class FGMKeyboardInteraction {
         const height = settings.sizeY || sy;
 
         this.keyboardField = new HCWKeyboardField(settings.label)
-            .setValue(settings.initialValue);
+            .setValue(settings.initialValue)
+            .selectAll();
 
         this.keyboardWindow = new HCWWindow()
             .setTouchZoneColor(GLOBAL_STYLES.FIELDS_GLOBAL.TEMP_INPUT_FIELD_TOUCH_ZONE_COLOR)

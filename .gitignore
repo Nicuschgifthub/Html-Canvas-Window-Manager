@@ -6,3 +6,6 @@ we-need.txt
 shows/
 WORKFLOW-SERVER.md
 WORKFLOW.md
+
+# GDTF fixture files stay local
+gdtf/*.gdtf

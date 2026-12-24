@@ -13,7 +13,7 @@ class SequencesCore {
     }
 
     static get DEFAULT_SETTINGS() {
-        return { tracking: true, wrap: true, offFade: 2 };
+        return { tracking: true, wrap: true, offFade: 2, faderStart: true, faderStop: false };
     }
 
     static get TRIGGERS() {
@@ -88,6 +88,7 @@ class SequencesCore {
     remove(slot) {
         if (typeof Playback !== 'undefined') Playback.release(slot);
         delete this._all()[String(slot)];
+        Masters.removeSequence(slot);
         this._changed();
         return true;
     }
@@ -98,6 +99,7 @@ class SequencesCore {
         if (!a) return false;
         all[String(to)] = a;
         if (b) all[String(from)] = b; else delete all[String(from)];
+        Masters.swapSequences(from, to);
         this._changed();
         return true;
     }
@@ -155,7 +157,8 @@ class SequencesCore {
     storeCue(slot, no = null, mode = 'ask') {
         slot = Number(slot);
         const entries = Programmer.getEntries();
-        if (!entries.length) return this._fail('Store cue: the programmer is empty');
+        const effects = SequencesCore.programmerEffects();
+        if (!entries.length && !effects.length) return this._fail('Store cue: the programmer is empty');
 
         const seq = this.get(slot) || this.create(slot);
         const cueNo = no === null || no === undefined ? this.nextCueNo(slot) : SequencesCore.cleanNo(no);
@@ -167,11 +170,12 @@ class SequencesCore {
             return 'ask';
         }
 
-        const content = this._contentFromEntries(entries);
+        const content = { ...this._contentFromEntries(entries), effects };
         if (existing && mode === 'merge') {
+            const merged = this._mergeEffects(existing, content);
             const map = this._channelMap(existing);
             this._channelMap(content).forEach((v, k) => map.set(k, v));
-            Object.assign(existing, this._fromChannelMap(map));
+            Object.assign(existing, this._fromChannelMap(map), { effects: merged });
         } else if (existing) {
             Object.assign(existing, content);
         } else {
@@ -179,7 +183,7 @@ class SequencesCore {
             this._sort(seq);
         }
         this._changed();
-        if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
+        if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { stored: cueNo });
         return cueNo;
     }
 
@@ -187,6 +191,7 @@ class SequencesCore {
         const seq = this.get(slot);
         const cue = this.getCue(slot, no);
         if (!seq || !cue) throw new Error(`Cue ${no} does not exist`);
+        const oldNo = cue.no;
 
         if (changes.no !== undefined) {
             const n = SequencesCore.cleanNo(changes.no);
@@ -206,7 +211,7 @@ class SequencesCore {
         if (changes.trig !== undefined && SequencesCore.TRIGGERS.some(t => t.key === changes.trig)) cue.trig = changes.trig;
 
         this._changed();
-        if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
+        if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { renumbered: cue.no !== oldNo ? { from: oldNo, to: cue.no } : null });
         return cue;
     }
 
@@ -239,10 +244,88 @@ class SequencesCore {
         return true;
     }
 
+    removeEffect(slot, no, effectId) {
+        const cue = this.getCue(slot, no);
+        if (!cue) return false;
+        cue.effects = (cue.effects || []).filter(e => e.id !== effectId);
+        this._changed();
+        if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
+        return true;
+    }
+
+    /*
+     * The effects running in the programmer as a cue stores them: which lights in
+     * which order, plus a copy of the effect. The copy is only used when the
+     * effect was deleted, otherwise a cue plays the effect as it is now.
+     */
+    static programmerEffects() {
+        return Effects.list().filter(e => e.running && e.fids.length).map(e => {
+            const { id, fids, slots, direction, running, group, ...def } = e;
+            return { id, fids: [...fids], slots: slots ? [...slots] : null, direction: direction || 'selection', def: JSON.parse(JSON.stringify(def)) };
+        });
+    }
+
+    static _withFixtures(cueEffect, refs) {
+        const { fids, slots } = FixtureGrid.order(refs, cueEffect.direction || 'selection');
+        return { ...cueEffect, fids, slots };
+    }
+
+    /*
+     * Merge into a cue: the same effect gets the new lights added. A new effect or
+     * a new value for the same lights and attribute takes the old effect off them.
+     */
+    _mergeEffects(cue, content) {
+        const written = this._channelMap(content);
+        const out = [];
+        (cue.effects || []).forEach(old => {
+            const same = content.effects.find(e => e.id === old.id);
+            if (same) return;
+            const attribute = SequencesCore.effectOf(old).attribute;
+            const taken = old.fids.filter(ref => {
+                const target = PatchManager.getTarget(ref);
+                if (!target) return false;
+                const channels = target.getChannelsForAttribute(attribute);
+                return channels.length > 0 && channels.every(ch => written.has(`${target.fid}\t${ch.key}`));
+            });
+            const replaced = content.effects.filter(e => SequencesCore.effectOf(e).attribute === attribute).flatMap(e => e.fids);
+            const gone = [...taken, ...replaced];
+            const fids = gone.length ? PatchManager.combineRefs(old.fids, gone, 'remove') : old.fids;
+            if (fids.length) out.push(fids.length === old.fids.length ? old : SequencesCore._withFixtures(old, fids));
+        });
+        content.effects.forEach(e => {
+            const old = (cue.effects || []).find(o => o.id === e.id);
+            out.push(old ? SequencesCore._withFixtures(e, PatchManager.combineRefs(old.fids, e.fids, 'add')) : e);
+        });
+        return out;
+    }
+
+    /* The effect a cue refers to: the live one, or the stored copy when it was deleted. */
+    static effectOf(cueEffect) {
+        return Effects.get(cueEffect.id) || cueEffect.def || {};
+    }
+
+    /* Every channel the effects of a cue move: [{ key, fid, channelKey, attribute, fnIndex, fx }]. */
+    static cueEffectChannels(cue) {
+        const out = [];
+        (cue.effects || []).forEach(cueEffect => {
+            const { attribute } = SequencesCore.effectOf(cueEffect);
+            cueEffect.fids.forEach((ref, index) => {
+                const target = PatchManager.getTarget(ref);
+                if (!target) return;
+                target.getChannelsForAttribute(attribute).forEach(ch => {
+                    const fn = target.pickFunction(ch, attribute);
+                    if (fn) out.push({ key: `${target.fid}\t${ch.key}`, fid: target.fid, channelKey: ch.key, attribute, fnIndex: fn.index, fx: { cueEffect, index } });
+                });
+            });
+        });
+        return out;
+    }
+
     renameFid(oldFid, newFid) {
         Object.values(this._all()).forEach(seq => (seq.cues || []).forEach(cue => {
             (cue.values || []).forEach(v => { if (v.fid === oldFid) v.fid = newFid; });
             (cue.links || []).forEach(l => { if (l.fid === oldFid) l.fid = newFid; });
+            (cue.effects || []).forEach(e => { e.fids = e.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid)); });
         }));
     }
 
@@ -307,6 +390,11 @@ class SequencesCore {
         return out;
     }
 
+    /*
+     * What a sequence does on this cue, as Map "fid\tchannelKey" → entry. An entry
+     * has a value (`raw`), an effect (`fx`) that moves it, or both. An effect runs
+     * on in later cues until one has a value or an effect for that channel.
+     */
     trackedState(slot, index) {
         const seq = this.get(slot);
         const out = new Map();
@@ -315,6 +403,11 @@ class SequencesCore {
         for (let i = from; i <= index; i++) {
             const cue = seq.cues[i];
             this.resolveCue(cue).forEach((v, k) => out.set(k, { ...v, cueNo: cue.no }));
+            SequencesCore.cueEffectChannels(cue).forEach(({ key, fx, ...e }) => {
+                const base = out.get(key);
+                const fnIndex = base && base.attribute === e.attribute ? base.fnIndex : e.fnIndex;
+                out.set(key, { cueNo: cue.no, ...base, ...e, fnIndex, fx });
+            });
         }
         return out;
     }

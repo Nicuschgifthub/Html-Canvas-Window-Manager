@@ -135,6 +135,13 @@ class FGMWindowManager {
                 windowBuildValues.minSizeY = 400;
                 return new HCWEffectEngineField('Effect Engine').setLocationId(locationId);
             },
+            commandLine() {
+                windowBuildValues.sx = 600;
+                windowBuildValues.sy = 400;
+                windowBuildValues.minSizeX = 200;
+                windowBuildValues.minSizeY = 100;
+                return new HCWCommandLineField('Command Line').setLocationId(locationId);
+            },
             pageMenu() {
                 return FGMWindowManager._getPageMenu();
             },

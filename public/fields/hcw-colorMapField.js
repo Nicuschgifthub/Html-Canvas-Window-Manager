@@ -24,6 +24,8 @@ class HCWColorMapField extends HCWBaseField {
         this.mouseDownOnceCalculated = true;
         this._clickStartX = 0;
         this._clickStartY = 0;
+        this._dragging = false;
+        this._edited = HCWColorMapField.RGB;
         this._initialValues = { h: 0, s: 0, v: 0, r: 0, g: 0, b: 0, extra: 0 };
 
         this.renderProps = {
@@ -45,6 +47,9 @@ class HCWColorMapField extends HCWBaseField {
             }
         };
     }
+
+    static get RGB() { return ['r', 'g', 'b']; }
+    static get EXTRAS() { return ['white', 'amber', 'uv']; }
 
     getType() {
         return GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT;
@@ -84,8 +89,20 @@ class HCWColorMapField extends HCWBaseField {
         if (colorDmx.amber !== undefined) this.extra.amber = Math.max(0, Math.min(255, colorDmx.amber));
         if (colorDmx.uv !== undefined) this.extra.uv = Math.max(0, Math.min(255, colorDmx.uv));
 
+        const given = (keys) => keys.filter(k => colorDmx[k] !== undefined);
+        this._edited = [
+            ...(given(HCWColorMapField.RGB).length ? HCWColorMapField.RGB : []),
+            ...given(HCWColorMapField.EXTRAS)
+        ];
+
         this.updateFrame();
         return this;
+    }
+
+    /* The channels the last edit changed. The others are left alone on the fixtures. */
+    getEditedColors() {
+        const c = this.getColors();
+        return Object.fromEntries(this._edited.map(k => [k, c[k]]));
     }
 
     _rgbToHsv(r, g, b) {
@@ -170,17 +187,22 @@ class HCWColorMapField extends HCWBaseField {
                     extra: this.renderProps.active.key ? this.extra[this.renderProps.active.key] : 0
                 };
                 this.mouseDownOnceCalculated = false;
+                this._dragging = false;
             }
         }
 
         if (i.type === 'mousemove' && this.renderProps.active) {
             const a = this.renderProps.active;
+            if (!this._dragging && Math.hypot(mouseX - this._clickStartX, mouseY - this._clickStartY) < 5) return;
+            this._dragging = true;
+            this._edited = HCWColorMapField.EXTRAS.includes(a.key) ? [a.key] : HCWColorMapField.RGB;
             const dx = mouseX - this._clickStartX;
             const dy = this._clickStartY - mouseY;
 
             if (a.type === 'map') {
                 this.h = Math.max(0, Math.min(1, this._initialValues.h + (dx / this.renderProps.map.w)));
                 this.s = Math.max(0, Math.min(1, this._initialValues.s + (dy / this.renderProps.map.h)));
+                if (this._initialValues.v === 0) this.v = 1;
             } else if (a.type === 'value') {
                 this.v = Math.max(0, Math.min(1, this._initialValues.v + (dy / this.renderProps.valueFader.h)));
             } else if (a.type === 'slider') {
@@ -199,9 +221,23 @@ class HCWColorMapField extends HCWBaseField {
         }
 
         if (i.type === 'mouseup') {
+            if (this.renderProps.active && this.renderProps.active.type === 'map' && !this._dragging) {
+                this._pickAt(this._clickStartX, this._clickStartY);
+            }
+            this._dragging = false;
             this.renderProps.active = null;
             this.mouseDownOnceCalculated = true;
         }
+    }
+
+    /* A tap takes the colour under the finger (a drag moves relative to the current colour). */
+    _pickAt(x, y) {
+        const map = this.renderProps.map;
+        this.h = Math.max(0, Math.min(1, (x - map.x) / map.w));
+        this.s = Math.max(0, Math.min(1, 1 - (y - map.y) / map.h));
+        if (this.v === 0) this.v = 1;
+        this._edited = HCWColorMapField.RGB;
+        this._trigger();
     }
 
     checkMouseLocation(mouseX, mouseY) {
@@ -245,7 +281,7 @@ class HCWColorMapField extends HCWBaseField {
         ctx.fillStyle = GS.FIELDS.COLOR_MAP.TEXT;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = "left";
-        ctx.fillText(this.getLabel(), w.x + pad, w.y + 17);
+        ctx.fillText(this._fit(ctx, this.getLabel(), innerW), w.x + pad, w.y + 17);
 
         const topY = w.y + headerH + pad;
         const previewH = 34;
@@ -270,11 +306,11 @@ class HCWColorMapField extends HCWBaseField {
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
         ctx.font = GS.FONTS.MONO_READOUT;
         ctx.textAlign = 'left';
-        ctx.fillText(`${hexStr}  ${rgbText}`, w.x + pad + 8, topY + 15);
+        ctx.fillText(this._fit(ctx, `${hexStr}  ${rgbText}`, readoutW - 12), w.x + pad + 8, topY + 15);
 
         ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
         ctx.font = GS.FONTS.SMALL;
-        ctx.fillText(ledText, w.x + pad + 8, topY + 28);
+        ctx.fillText(this._fit(ctx, ledText, readoutW - 12), w.x + pad + 8, topY + 28);
 
         const previewX = w.x + pad + readoutW + pad;
         ctx.fillStyle = `rgb(${finalR}, ${finalG}, ${finalB})`;

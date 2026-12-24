@@ -19,8 +19,9 @@ const REMOTE_API = {
         'setLabel', 'arm', 'disarm', 'slotPressed', 'store',
         'setPresetValue', 'removePresetValue', 'presetToGlobal', 'presetToSelective', 'addPresetFixtures'
     ],
-    Sequences: ['create', 'remove', 'update', 'storeCue', 'updateCue', 'removeCue', 'removeLink', 'removeValues'],
+    Sequences: ['create', 'remove', 'update', 'storeCue', 'updateCue', 'removeCue', 'removeLink', 'removeValues', 'removeEffect'],
     ArtNetNodes: ['list', 'poll', 'setNames', 'setPortAddress', 'command', 'locate', 'ipQuery', 'ipProgram'],
+    Console: ['run'],
     Show: ['setLayout', 'setArtnet', 'setSacn', 'setSettings', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'remove', 'upload', 'export']
 };
 

@@ -121,14 +121,6 @@ class HCWPresetEditorField extends HCWBaseField {
         }
     }
 
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (maxWidth <= 4) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
-    }
-
     _button(ctx, b) {
         const pressed = this._drag && this._drag.button && this._drag.button.key === b.key;
         ctx.fillStyle = pressed ? GS.UI.BUTTON.PRESSED_BG : (b.bg || GS.UI.BUTTON.BG);

@@ -43,7 +43,7 @@ class FGMFixtureViewer {
     static fixturesFor(field) {
         const all = PatchManager.getAllFixtures().slice().sort((a, b) => a.fid - b.fid);
         if (field.getViewerOptions().show === 'all') return all;
-        const sel = Programmer.getSelectedFixtures();
+        const sel = [...new Set(Programmer.getSelectedFixtures().map(f => f.root))];
         return sel.length ? sel : all;
     }
 
@@ -62,15 +62,28 @@ class FGMFixtureViewer {
     static reader(fixture) {
         const universe = (ch) => fixture.getBreakStart(ch.dmxBreak).universe;
         return (ch) => {
-            if (DMXOutput.connected && DMXOutput.universes.has(universe(ch))) {
+            if (ch.offsets.length && DMXOutput.connected && DMXOutput.universes.has(universe(ch))) {
                 return fixture.outputRaw(ch, DMXOutput.readChannel(fixture, ch).raw);
             }
             return typeof Sequences !== 'undefined' ? Sequences.resolveRaw(fixture, ch) : Programmer.resolveRaw(fixture, ch);
         };
     }
 
-    static _attr(fixture, read, attribute) {
-        for (const ch of fixture.getChannelsForAttribute(attribute)) {
+    static isLive(fixture) {
+        return DMXOutput.connected && DMXOutput.universes.has(fixture.universe);
+    }
+
+    /* Level of the dimmer channels. The live colour already contains a virtual dimmer. */
+    static _level(fixture, read, channels) {
+        const live = this.isLive(fixture);
+        const used = channels.filter(ch => !(live && ch.virtual));
+        if (!used.length) return 1;
+        const a = this._attr(fixture, read, 'Dimmer', used);
+        return a ? a.norm : 0;
+    }
+
+    static _attr(fixture, read, attribute, channels = fixture.getChannelsForAttribute(attribute)) {
+        for (const ch of channels) {
             const raw = read(ch);
             const { fn, set } = fixture.decodeValue(ch, raw, read);
             if (fn && fn.attribute === attribute) {
@@ -104,13 +117,9 @@ class FGMFixtureViewer {
         return fixture.type.wheels[a.fn.wheel]?.slots[a.set.wheelSlotIndex - 1] || null;
     }
 
-    static stateOf(fixture) {
-        const read = this.reader(fixture);
+    static _rgbOf(fixture, read) {
         const has = (attr) => fixture.hasAttribute(attr);
         const A = (attr) => this._attr(fixture, read, attr);
-
-        const dim = A('Dimmer');
-        const dimmer = has('Dimmer') ? (dim ? dim.norm : 0) : 1;
 
         let rgb = [1, 1, 1];
         if (has('ColorAdd_R') || has('ColorAdd_G') || has('ColorAdd_B')) {
@@ -132,6 +141,34 @@ class FGMFixtureViewer {
                 rgb = rgb.map((v, i) => v * f[i]);
             }
         });
+        return rgb;
+    }
+
+    /* Colour and level of every child, null for fixtures without children. */
+    static _childStates(fixture, read) {
+        if (!fixture.cells.length) return null;
+        const shared = new Set(fixture.sharedChannels);
+        const master = this._level(fixture, read, fixture.getChannelsForAttribute('Dimmer').filter(ch => shared.has(ch)));
+        const colored = (cell) => cell.attributes.some(a => /^Color(Add|Sub)_|^Color\d$/.test(a));
+        let common = null;
+        return fixture.cells.map(cell => {
+            const rgb = colored(cell) ? this._rgbOf(cell, read) : (common = common || this._rgbOf(fixture, read));
+            return {
+                index: cell.cellIndex,
+                color: this._rgbToHex(rgb),
+                level: master * this._level(cell, read, cell.getChannelsForAttribute('Dimmer')),
+                selected: Programmer.isSelected(cell.ref)
+            };
+        });
+    }
+
+    static stateOf(fixture) {
+        const read = this.reader(fixture);
+        const has = (attr) => fixture.hasAttribute(attr);
+        const A = (attr) => this._attr(fixture, read, attr);
+
+        const dimmer = this._level(fixture, read, fixture.getChannelsForAttribute('Dimmer'));
+        const rgb = this._rgbOf(fixture, read);
 
         let shutter = 'open';
         let strobeHz = 0;
@@ -183,7 +220,9 @@ class FGMFixtureViewer {
 
         return {
             fixture,
-            selected: Programmer.isSelected(fixture.fid),
+            selected: Programmer.isSelected(fixture.fid) || Programmer.hasSelectedCells(fixture.fid),
+            children: this._childStates(fixture, read),
+            childLayout: fixture.cellLayout,
             programmed: Programmer.hasValues(fixture.fid),
             live: DMXOutput.connected && DMXOutput.universes.size > 0,
             dimmer,
@@ -205,6 +244,10 @@ class FGMFixtureViewer {
     static _chips(fixture, read) {
         const out = [];
         const seen = new Set();
+        /* Children repeat the same attributes: one chip for all, "*" when they differ. */
+        const inChild = new Set(fixture.cells.flatMap(c => c.channels));
+        const childChips = new Map();
+        const covered = new Set(fixture.virtualDimmers.filter(d => d.covered).map(d => d.channel));
         fixture.channels.forEach(ch => {
             const { fn, set } = fixture.decodeValue(ch, read(ch), read);
             const attribute = ch.functions[0]?.attribute;
@@ -212,17 +255,23 @@ class FGMFixtureViewer {
             seen.add(ch.key);
             const meta = fixture.type.attributes[attribute] || {};
             if (!meta.featureGroup || meta.featureGroup === 'Control') return;
+            /* Pixels under a master dimmer are full until somebody dims them. */
+            if (covered.has(ch) && read(ch) === ch.default) return;
             const label = typeof FGMFixtureSheet !== 'undefined' ? FGMFixtureSheet.columnLabel(attribute, meta.pretty) : (meta.pretty || attribute);
             let value = fn ? FGMFixtureSheet._format(fixture, fn, read(ch), 'auto') : String(read(ch));
             if (set && set.name) value = set.name;
             else if (fn && fn.attribute !== attribute && fn.attribute !== 'NoFeature') value = `${fn.name} ${value}`;
             if (value === label) return;
-            out.push({
-                group: meta.featureGroup || 'Control',
-                label,
-                value,
-                programmed: Programmer.isChannelProgrammed(fixture.fid, ch.key)
-            });
+            const programmed = Programmer.isChannelProgrammed(fixture.fid, ch.key);
+            const same = inChild.has(ch) ? childChips.get(attribute) : null;
+            if (same) {
+                if (same.value.replace(/\*$/, '') !== value) same.value = `${same.value.replace(/\*$/, '')}*`;
+                same.programmed = same.programmed || programmed;
+                return;
+            }
+            const chip = { group: meta.featureGroup || 'Control', label, value, programmed };
+            if (inChild.has(ch)) childChips.set(attribute, chip);
+            out.push(chip);
         });
         const order = FGMFixtureSheet.GROUP_ORDER;
         return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));

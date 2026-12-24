@@ -180,12 +180,6 @@ class HCWCustomEncoderField extends HCWBaseField {
         return this;
     }
 
-    _fitText(ctx, text, maxWidth) {
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
-    }
-
     setCenterImage(src) {
         this.centerImage = src;
         if (src) {
@@ -224,7 +218,7 @@ class HCWCustomEncoderField extends HCWBaseField {
             ctx.fillStyle = colors.text;
             ctx.font = GS.FONTS.TITLE;
             ctx.textAlign = "center";
-            ctx.fillText(this.getLabel(), cx, y + 20);
+            this._drawTitle(ctx, this.getLabel(), cx, y + 18, sx - 8);
         }
 
         const startRad = (135 * Math.PI) / 180;
@@ -350,7 +344,7 @@ class HCWCustomEncoderField extends HCWBaseField {
             ctx.fillStyle = colors.indicator;
             ctx.font = GS.FONTS.MONO_READOUT;
             ctx.textAlign = "center";
-            ctx.fillText(this._fitText(ctx, v1Str, badgeW - 6), x + 10 + badgeW / 2, badgeY + badgeH / 2 + 4);
+            ctx.fillText(this._fit(ctx, v1Str, badgeW - 6), x + 10 + badgeW / 2, badgeY + badgeH / 2 + 4);
 
             ctx.fillStyle = GS.FIELDS.CUSTOM_ENCODER.BADGE_BG;
             ctx.fillRect(x + 20 + badgeW, badgeY, badgeW, badgeH);
@@ -361,7 +355,7 @@ class HCWCustomEncoderField extends HCWBaseField {
             ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
             ctx.font = GS.FONTS.MONO_READOUT;
             ctx.textAlign = "center";
-            ctx.fillText(v2Str, x + 20 + badgeW + badgeW / 2, badgeY + badgeH / 2 + 4);
+            ctx.fillText(this._fit(ctx, v2Str, badgeW - 6), x + 20 + badgeW + badgeW / 2, badgeY + badgeH / 2 + 4);
         }
 
         ctx.textAlign = "start";

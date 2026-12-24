@@ -1,6 +1,6 @@
 /*
  * EffectEngine: effect layer of the server output loop. Evaluates running
- * effects per fixture every frame.
+ * effects per fixture (or cell of a fixture) every frame.
  */
 
 const EffectCurve = require('../public/programmer/effect-curve.js');
@@ -36,7 +36,7 @@ class EffectEngine {
             id: String(e.id),
             name: String(e.name || ''),
             attribute: String(e.attribute || 'Dimmer'),
-            fids: Array.isArray(e.fids) ? e.fids.map(Number).filter(Number.isFinite) : [],
+            fids: Array.isArray(e.fids) ? e.fids.map(globalThis.FixturePatch.cleanRef).filter(ref => ref !== null) : [],
             slots: Array.isArray(e.slots) && Array.isArray(e.fids) && e.slots.length === e.fids.length
                 ? e.slots.map(v => Math.max(0, Math.round(Number(v) || 0))) : null,
             wave: EffectCurve.WAVES.includes(e.wave) ? e.wave : 'sine',
@@ -53,6 +53,11 @@ class EffectEngine {
             wings: Math.round(num(e.wings, 1, 1, 64)),
             running: !!e.running
         };
+    }
+
+    /* When a running effect was started, undefined when it is not running. */
+    startOf(id) {
+        return this._startedAt.get(id);
     }
 
     hasRunning() {
@@ -76,13 +81,13 @@ class EffectEngine {
         return EffectCurve.valueAt(effect, index, this.cyclesFor(effect, now));
     }
 
-    apply(patchByFid, readRaw, writeRaw, now = Date.now()) {
+    apply(getTarget, readRaw, writeRaw, now = Date.now()) {
         const FixturePatch = globalThis.FixturePatch;
         this.effects.forEach(effect => {
             if (!effect.running) return;
             effect.fids.forEach((fid, index) => {
-                const fixture = patchByFid.get(fid);
-                if (!fixture || !fixture.hasAttribute(effect.attribute)) return;
+                const fixture = getTarget(fid);
+                if (!fixture) return;
                 const w = this.valueFor(effect, index, now);
                 const read = (ch) => readRaw(fixture, ch);
 

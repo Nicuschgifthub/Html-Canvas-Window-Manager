@@ -98,14 +98,6 @@ class HCWSequenceEditorField extends HCWBaseField {
         return Math.min(0, Math.max(Math.min(0, l.h - content), v));
     }
 
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (maxWidth <= 4) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
-    }
-
     _button(ctx, b) {
         const S = GS.FIELDS.SEQUENCE_EDITOR;
         const pressed = this._drag && this._drag.button && this._drag.button.key === b.key;

@@ -180,7 +180,7 @@ class HCWNumberField extends HCWBaseField {
         ctx.fillStyle = this.renderProps.colors.headerText;
         ctx.font = GS.FONTS.HEADER;
         ctx.textAlign = "center";
-        ctx.fillText(this.getLabel(), x + (sx / 2), y + 18);
+        this._drawTitle(ctx, this.getLabel(), x + sx / 2, y + 18, sx - 8);
         ctx.textAlign = "start";
 
         const displayY = y + this.headerHeight + 4;

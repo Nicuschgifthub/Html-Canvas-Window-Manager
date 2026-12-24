@@ -225,9 +225,25 @@ class GDTFParser {
         };
     }
 
+    /* 4x4 matrix "{…}{…}{…}{…}", translation in the 4th column (some files use the 4th row). */
+    static _parseMatrix(str) {
+        const rows = (String(str || '').match(/\{[^}]*\}/g) || []).map(r => r.slice(1, -1).split(',').map(Number));
+        const valid = rows.length === 4 && rows.every(r => r.length === 4 && r.every(Number.isFinite));
+        if (!valid) return [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+        const inRow = [0, 1, 2].every(i => rows[i][3] === 0) && [0, 1, 2].some(i => rows[3][i] !== 0);
+        return inRow ? rows.map((_, r) => rows.map(row => row[r])) : rows;
+    }
+
+    static _multiply(a, b) {
+        return a.map(row => [0, 1, 2, 3].map(c => row.reduce((n, v, k) => n + v * b[k][c], 0)));
+    }
+
     static _parseGeometries(geomEl) {
-        const walk = (el) => {
+        const walk = (el, parentMatrix = null) => {
             const node = { type: el.tag, name: el.attr.Name || '', model: el.attr.Model || null, children: [] };
+            const local = GDTFParser._parseMatrix(el.attr.Position);
+            const matrix = parentMatrix ? GDTFParser._multiply(parentMatrix, local) : local;
+            node.pos = [0, 1, 2].map(i => Math.round(matrix[i][3] * 10000) / 10000);
             if (el.tag === 'GeometryReference') {
                 node.geometry = el.attr.Geometry || null;
                 node.breaks = GDTFXml.childrenOf(el, 'Break').map(b => ({
@@ -245,10 +261,10 @@ class GDTFParser {
                     colorTemperature: el.attr.ColorTemperature ? Number(el.attr.ColorTemperature) : null
                 };
             }
-            node.children = el.children.filter(c => c.attr.Name !== undefined && c.tag !== 'Break').map(walk);
+            node.children = el.children.filter(c => c.attr.Name !== undefined && c.tag !== 'Break').map(c => walk(c, matrix));
             return node;
         };
-        return geomEl ? geomEl.children.map(walk) : [];
+        return geomEl ? geomEl.children.map(el => walk(el)) : [];
     }
 
     static _indexGeometries(roots) {

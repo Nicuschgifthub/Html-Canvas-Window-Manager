@@ -55,6 +55,11 @@ class FGMEvents {
             return;
         }
 
+        if (type === GLOBAL_TYPES.ACTIONS.FADER_BUTTON) {
+            FGMMapping.faderButton(data.fieldClass, data.key, data.down);
+            return;
+        }
+
         const field = data.fieldClass;
         const keyword = field.getKeyword();
         const location = field.getLocationId();

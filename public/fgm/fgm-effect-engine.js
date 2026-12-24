@@ -67,6 +67,13 @@ class FGMEffectEngine {
         return e.wave;
     }
 
+    static countLabel(refs) {
+        const children = refs.filter(ref => typeof ref === 'string').length;
+        const fixtures = refs.length - children;
+        const part = (n, one, many) => (n ? `${n} ${n === 1 ? one : many}` : null);
+        return [part(fixtures, 'fixture', 'fixtures'), part(children, 'child', 'children')].filter(Boolean).join(' + ') || 'no fixtures';
+    }
+
     static rangeLabel(e) {
         if (e.mode === 'relative') return `± ${Math.round((e.size ?? 0) * 50)}%`;
         return `${Math.round((e.low ?? 0) * 100)}–${Math.round((e.high ?? 1) * 100)}%`;
@@ -140,7 +147,7 @@ class FGMEffectEngine {
         const sel = pts && editor.selected !== null ? pts[editor.selected] : null;
         const transition = sel ? sel.curve : (pts && pts.every(p => p.curve === pts[0].curve) ? pts[0].curve : 'mixed');
         editor.label = `Curve — ${selected.name}`;
-        editor.subtitle = `${this.prettyAttribute(selected.attribute)} · ${selected.fids.length} fixtures · ${EffectCurve.slotCount(selected)} phase steps`;
+        editor.subtitle = `${this.prettyAttribute(selected.attribute)} · ${this.countLabel(selected.fids)} · ${EffectCurve.slotCount(selected)} phase steps`;
         editor.toolbar = [
             ...(group.length > 1 ? group.map((g, i) => ({ key: `tab:${g.id}`, label: this.prettyAttribute(g.attribute), active: g.id === selected.id, color: this.CURVE_COLORS[i % 4] })) : []),
             { key: 'template', label: 'Template ▾' },
@@ -174,7 +181,8 @@ class FGMEffectEngine {
     }
 
     static _gridMove(field, { fid, dx, dy, cx, cy }) {
-        const sel = Programmer.selection;
+        const sel = FixturePatch.fidsOf(Programmer.selection);
+        fid = FixturePatch.fidOf(fid);
         if (sel.includes(fid) && sel.length > 1) {
             FixtureGrid.moveGroup(sel, dx, dy);
         } else if (cx >= 0 && cy >= 0) {
@@ -206,14 +214,18 @@ class FGMEffectEngine {
             case 'close': GlobalInterrupter.resolveEvent('ACTION_EFFECT_ENGINE_CLOSE', {}); return;
             case 'mode-select': field.gridMode = 'select'; field.updateFrame(); return;
             case 'mode-move': field.gridMode = 'move'; field.updateFrame(); return;
-            case 'select-all': Programmer.selectAll(); return;
+            case 'children': field.showChildren = !field.showChildren; field.updateFrame(); return;
+            case 'select-all':
+                if (field.splitsChildren()) Programmer.select(PatchManager.getAllUnits().map(u => u.ref));
+                else Programmer.selectAll();
+                return;
             case 'select-none': Programmer.clearSelection(); return;
             case 'select-effect': if (e) Programmer.select(e.fids); return;
             case 'stop-all': Effects.stopAll(); return;
             case 'arrange': {
                 const cols = await this._sub(field, () => FGMModal.choose({
                     title: 'Arrange the grid in patch order',
-                    options: [4, 6, 8, 10, 12, 16].map(n => ({ label: `${n} per row`, value: n }))
+                    options: [1, 2, 3, 4, 6, 8, 10, 12, 16].map(n => ({ label: `${n} per row`, value: n }))
                 }));
                 if (cols) { FixtureGrid.arrange(cols); field.gridScrollX = 0; field.gridScrollY = 0; }
                 return;
@@ -276,7 +288,7 @@ class FGMEffectEngine {
                 const sel = [...Programmer.selection];
                 if (!sel.length) { field.flash('⚠ select fixtures in the grid first'); return; }
                 await Effects.setFixtures(e.id, sel);
-                field.flash(`✓ ${e.name} now runs on ${sel.length} fixtures`);
+                field.flash(`✓ ${e.name} now runs on ${this.countLabel(sel)}`);
                 return;
             }
             case 'rename': {
@@ -303,7 +315,7 @@ class FGMEffectEngine {
         field.selectedEffectId = created.id;
         field._curveSig = null;
         field.flash(fids.length
-            ? `✓ Effect ${slot} "${created.name}" running on ${fids.length} fixtures`
+            ? `✓ Effect ${slot} "${created.name}" running on ${this.countLabel(fids)}`
             : `✓ Effect ${slot} "${created.name}" made — select fixtures and tap it in the Effects pool`);
     }
 
@@ -311,7 +323,7 @@ class FGMEffectEngine {
         const scope = fids.length ? fids : PatchManager.getAllFixtures().map(f => f.fid);
         const templates = EffectsStore.TEMPLATES.filter(t => {
             if (!t.build) return true;
-            return t.build().every(d => scope.some(fid => PatchManager.getFixture(fid)?.hasAttribute(d.attribute)));
+            return t.build().every(d => scope.some(ref => PatchManager.getTarget(ref)?.hasAttribute(d.attribute)));
         });
         const key = await FGMModal.choose({
             title: `Make effect ${slot} — template`,
@@ -336,7 +348,7 @@ class FGMEffectEngine {
     static async chooseAttribute(fids, current = null) {
         const seen = new Map();
         fids.forEach(fid => {
-            const f = PatchManager.getFixture(fid);
+            const f = PatchManager.getTarget(fid);
             if (!f) return;
             f.attributes.forEach(a => {
                 if (a === 'NoFeature' || seen.has(a)) return;

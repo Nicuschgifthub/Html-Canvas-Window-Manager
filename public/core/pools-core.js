@@ -87,7 +87,7 @@ class PoolsCore {
     renameFid(oldFid, newFid) {
         Object.values(this._pools()).forEach(pool => {
             Object.values(pool).forEach(item => {
-                if (item.fids) item.fids = item.fids.map(f => f === oldFid ? newFid : f);
+                if (item.fids) item.fids = item.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid));
                 if (item.values) item.values.forEach(v => { if (v.fid === oldFid) v.fid = newFid; });
                 if (item.types) Object.keys(item.types).forEach(k => { if (item.types[k] === oldFid) item.types[k] = newFid; });
             });
@@ -159,7 +159,7 @@ class PoolsCore {
             return true;
         }
         const result = Effects.applyToSelection(slot, Programmer.selection);
-        const skipped = Programmer.selection.filter(fid => !Effects.presetEffects(slot).some(e => PatchManager.getFixture(fid)?.hasAttribute(e.attribute)));
+        const skipped = Programmer.selection.filter(fid => !Effects.presetEffects(slot).some(e => PatchManager.getTarget(fid)?.hasAttribute(e.attribute)));
         if (result === 'added' && skipped.length) this._fail(`${lead.name}: ${skipped.length} selected fixture${skipped.length === 1 ? ' has' : 's have'} no ${lead.attribute}`);
         return !!result;
     }
@@ -187,7 +187,7 @@ class PoolsCore {
             if (!Programmer.selection.length) return this._fail('Store group: nothing selected');
             if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing);
             const fids = merge
-                ? [...existing.fids, ...Programmer.selection.filter(f => !existing.fids.includes(f))]
+                ? PatchManager.combineRefs(existing.fids, Programmer.selection, 'add')
                 : [...Programmer.selection];
             pool[String(slot)] = { name: existing?.name || this._groupName(fids), fids };
             this.lastRecalled[poolType] = slot;
@@ -329,7 +329,7 @@ class PoolsCore {
         const item = this._editable(poolType, slot);
         const global = item.global && item.global[typeId];
         if (!global) throw new Error('No global values for this fixture type');
-        const targets = (fids && fids.length ? fids.map(Number) : PatchManager.getAllFixtures().map(f => f.fid))
+        const targets = (fids && fids.length ? FixturePatch.fidsOf(fids) : PatchManager.getAllFixtures().map(f => f.fid))
             .filter(fid => PoolsCore.typeId(PatchManager.getFixture(fid)) === typeId);
         if (!targets.length) throw new Error('No patched fixture of this type to take the values');
         targets.forEach(fid => global.forEach(g => {
@@ -346,7 +346,7 @@ class PoolsCore {
     addPresetFixtures(poolType, slot, fids) {
         const item = this._editable(poolType, slot);
         let added = 0;
-        (fids || []).map(Number).forEach(fid => {
+        FixturePatch.fidsOf(fids).forEach(fid => {
             if (item.values.some(v => v.fid === fid)) return;
             const resolved = this.resolveValues(item, [fid]);
             resolved.forEach(v => item.values.push({ fid, channelKey: v.channelKey, attribute: v.attribute, fnIndex: v.fnIndex, raw: v.raw }));
@@ -390,6 +390,8 @@ class PoolsCore {
         }
         if (this.isSequencePool(poolType)) {
             if (Sequences.playbackOf(from) || Sequences.playbackOf(to)) return this._fail('Move: switch the sequence off first');
+            const swapped = !!Sequences.get(to);
+            Mapping.relinkSequence((s) => (s === from ? to : s === to && swapped ? from : s));
             return Sequences.move(from, to);
         }
 
@@ -459,19 +461,21 @@ class PoolsCore {
         });
 
         const out = [];
-        fids.forEach(fid => {
-            const f = PatchManager.getFixture(fid);
+        fids.forEach(ref => {
+            const f = PatchManager.getTarget(ref);
+            const fid = FixturePatch.fidOf(ref);
             const typeId = PoolsCore.typeId(f);
             const own = byFid.get(fid) || [];
             const global = (item.global && typeId && item.global[typeId]) || [];
             let base = global;
             if (!global.length && !own.length) {
-                const ref = item.types && typeId ? item.types[typeId] : undefined;
-                base = ref !== undefined ? (byFid.get(ref) || []) : [];
+                const donor = item.types && typeId ? item.types[typeId] : undefined;
+                base = donor !== undefined ? (byFid.get(donor) || []) : [];
             }
             const merged = new Map(base.map(v => [v.channelKey, v]));
             own.forEach(v => merged.set(v.channelKey, v));
-            merged.forEach(v => out.push({ ...v, fid }));
+            const mine = f && f.parent ? new Set(f.channels.map(ch => ch.key)) : null;
+            merged.forEach(v => { if (!mine || mine.has(v.channelKey)) out.push({ ...v, fid }); });
         });
         return out;
     }
@@ -489,7 +493,7 @@ class PoolsCore {
     }
 
     _groupName(fids) {
-        const fixtures = fids.map(fid => PatchManager.getFixture(fid)).filter(Boolean);
+        const fixtures = fids.map(ref => PatchManager.getTarget(ref)).filter(Boolean);
         const types = [...new Set(fixtures.map(f => f.type.shortName || f.type.name))];
         const range = fids.length > 1 ? `${fids[0]}-${fids[fids.length - 1]}` : String(fids[0]);
         return types.length === 1 ? `${types[0]} ${range}` : `Mixed ${range}`;
@@ -519,6 +523,16 @@ class PoolsCore {
 
     fail(message) {
         return this._fail(message);
+    }
+
+    /* Shows a message that is not an error, e.g. what Undo took back. */
+    info(message) {
+        this.message = { text: message, until: Date.now() + 4000 };
+        this._changed();
+    }
+
+    notify() {
+        this._changed();
     }
 
     currentMessage() {

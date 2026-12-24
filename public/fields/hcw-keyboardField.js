@@ -59,6 +59,7 @@ class HCWKeyboardField extends HCWBaseField {
 
         this._pressedKey = null;
         this._dragLastY = null;
+        this._allSelected = false;
     }
 
     getType() {
@@ -141,8 +142,24 @@ class HCWKeyboardField extends HCWBaseField {
     setValue(val) {
         this.value = String(val);
         this.cursorPos = this.value.length;
+        this._allSelected = false;
         this.updateFrame();
         return this;
+    }
+
+    /* Marks the whole value: the next character replaces it, an arrow key or a tap into the text keeps it. */
+    selectAll() {
+        this._allSelected = this.value.length > 0;
+        this.updateFrame();
+        return this;
+    }
+
+    _dropSelected() {
+        if (!this._allSelected) return false;
+        this._allSelected = false;
+        this.value = '';
+        this.cursorPos = 0;
+        return true;
     }
 
     _handleInput(key, physical = null) {
@@ -153,20 +170,22 @@ class HCWKeyboardField extends HCWBaseField {
             actionTriggered = KBD_ACTIONS.ENTER_PRESSED;
         } else if (key === 'BACKSPACE' || key === 'Backspace') {
             actionTriggered = KBD_ACTIONS.BACKSPACE_PRESSED;
-            if (this.cursorPos > 0) {
+            if (!this._dropSelected() && this.cursorPos > 0) {
                 this.value = this.value.slice(0, this.cursorPos - 1) + this.value.slice(this.cursorPos);
                 this.cursorPos--;
             }
         } else if (key === 'CLEAR') {
             actionTriggered = KBD_ACTIONS.DELETE_ALL_PRESSED;
+            this._allSelected = false;
             this.value = "";
             this.cursorPos = 0;
         } else if (key === 'Delete' || key === 'entf') {
-            if (this.cursorPos < this.value.length) {
+            if (!this._dropSelected() && this.cursorPos < this.value.length) {
                 this.value = this.value.slice(0, this.cursorPos) + this.value.slice(this.cursorPos + 1);
             }
         } else if (key === 'SPACE' || key === ' ') {
             actionTriggered = KBD_ACTIONS.SPACE_PRESSED;
+            this._dropSelected();
             this.value = this.value.slice(0, this.cursorPos) + " " + this.value.slice(this.cursorPos);
             this.cursorPos++;
         } else if (key === 'SHIFT' || key === 'SHIFT_R') {
@@ -180,10 +199,12 @@ class HCWKeyboardField extends HCWBaseField {
             return;
         } else if (key === 'ArrowLeft' || key === 'LEFT') {
             actionTriggered = KBD_ACTIONS.ARROW_LEFT_PRESSED;
-            this.cursorPos = Math.max(0, this.cursorPos - 1);
+            this.cursorPos = this._allSelected ? 0 : Math.max(0, this.cursorPos - 1);
+            this._allSelected = false;
         } else if (key === 'ArrowRight' || key === 'RIGHT') {
             actionTriggered = KBD_ACTIONS.ARROW_RIGHT_PRESSED;
             this.cursorPos = Math.min(this.value.length, this.cursorPos + 1);
+            this._allSelected = false;
         } else if ([...key].length === 1) {
             if (physical && (physical.metaKey || (physical.ctrlKey && !physical.altKey))) return;
             let char = key;
@@ -199,7 +220,10 @@ class HCWKeyboardField extends HCWBaseField {
             } else {
                 char = this._charFor(key);
             }
-            if (char) this._insert(char);
+            if (char) {
+                this._dropSelected();
+                this._insert(char);
+            }
             this._consumeModifiers();
         }
 
@@ -219,6 +243,7 @@ class HCWKeyboardField extends HCWBaseField {
 
             const da = this.renderProps.displayArea;
             if (da && mouseX >= da.x && mouseX <= da.x + da.w && mouseY >= da.y && mouseY <= da.y + da.h) {
+                this._allSelected = false;
                 this._setCursorByClick(mouseX);
                 this.updateFrame();
                 return;
@@ -321,7 +346,7 @@ class HCWKeyboardField extends HCWBaseField {
         ctx.fillStyle = this.renderProps.colors.headerText;
         ctx.font = GS.FONTS.HEADER;
         ctx.textAlign = "center";
-        ctx.fillText(this.getLabel(), x + (sx / 2), y + 18);
+        this._drawTitle(ctx, this.getLabel(), x + sx / 2, y + 18, sx - 8);
         ctx.textAlign = "start";
 
         const displayY = y + this.headerHeight + 4;
@@ -345,6 +370,14 @@ class HCWKeyboardField extends HCWBaseField {
         const metrics = ctx.measureText(textToDraw);
         const textY = displayY + 28;
         let cursorX;
+
+        if (this._allSelected) {
+            const markW = Math.min(metrics.width, daW - 12);
+            const markX = metrics.width > sx - 25 ? x + sx - 12 - markW : x + 12;
+            ctx.fillStyle = GS.FIELDS.KEYBOARD.SELECTION_BG;
+            ctx.fillRect(markX - 2, displayY + 6, markW + 4, daH - 12);
+            ctx.fillStyle = this.renderProps.colors.displayText;
+        }
 
         if (metrics.width > sx - 25) {
             ctx.textAlign = "right";
@@ -450,7 +483,7 @@ class HCWKeyboardField extends HCWBaseField {
             const label = special !== undefined ? special : key;
             ctx.fillStyle = this.renderProps.colors.keyText;
             ctx.font = label.length > 1 ? GS.FONTS.SMALL_BOLD : GS.FONTS.LABEL;
-            ctx.fillText(label, cx, cy);
+            ctx.fillText(this._fit(ctx, label, r.w - 2), cx, cy);
             ctx.textAlign = 'start';
             return;
         }
@@ -459,6 +492,9 @@ class HCWKeyboardField extends HCWBaseField {
         ctx.fillStyle = now ? this.renderProps.colors.keyText : GS.PALETTE.TEXT_SECONDARY;
         ctx.font = GS.FONTS.LABEL;
         ctx.fillText(now || key, cx, cy);
+
+        /* On a small key the corner characters would sit on the main one. */
+        if (r.w < 34 && r.h < 44) { ctx.textAlign = 'start'; return; }
 
         ctx.font = GS.FONTS.TINY_BOLD;
         const shifted = HCWKeyboardField.SHIFT_MAP[key];
@@ -503,7 +539,8 @@ class HCWKeyboardField extends HCWBaseField {
         ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
         ctx.font = GS.FONTS.SMALL_BOLD;
         ctx.textAlign = 'center';
-        ctx.fillText(HCWKeyboardField.SPECIAL_LABELS.ENTER, top.x + top.w / 2, top.y + top.h / 2 + 5);
+        const label = HCWKeyboardField.SPECIAL_LABELS.ENTER;
+        ctx.fillText(ctx.measureText(label).width > top.w - 4 ? '↵' : label, top.x + top.w / 2, top.y + top.h / 2 + 5);
         ctx.textAlign = 'start';
     }
 }

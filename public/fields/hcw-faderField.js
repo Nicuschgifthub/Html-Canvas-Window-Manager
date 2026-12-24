@@ -1,5 +1,7 @@
 /*
- * HCWFaderField: vertical fader field with track, knob and value readout.
+ * HCWFaderField: vertical fader field with track, knob and value readout. An
+ * executor or grand master also gets a title, a status line and buttons, see
+ * setControls().
  */
 
 class HCWFaderField extends HCWBaseField {
@@ -28,6 +30,23 @@ class HCWFaderField extends HCWBaseField {
         this._isDragging = false;
         this._clickStartY = 0;
         this._initialValue = 0;
+
+        this.controls = null;
+        this._held = null;
+    }
+
+    getExcludedJSONKeys() {
+        return [...super.getExcludedJSONKeys(), 'controls', '_held', 'renderProps'];
+    }
+
+    /*
+     * { title, status, statusColor, progress, buttons: [{ key, label, color, active,
+     * disabled, main, wide }] } or null for a plain fader. When there is no room
+     * only the `main` buttons are shown.
+     */
+    setControls(controls) {
+        this.controls = controls || null;
+        return this;
     }
 
     getType() {
@@ -82,11 +101,16 @@ class HCWFaderField extends HCWBaseField {
     }
 
     _interaction(interaction) {
-        const headerH = 26;
-        const readoutH = 38;
-        const trackH = Math.max(1, (this.renderProps.sy || 1) - headerH - readoutH);
+        const trackH = Math.max(1, this.renderProps.trackH || (this.renderProps.sy || 1) - 64);
 
         if (interaction.type === 'mousedown') {
+            const button = this._buttonAt(interaction.mouseX, interaction.mouseY);
+            if (button) {
+                this._held = button.key;
+                if (!button.disabled) this._emitButton(button.key, true);
+                this.updateFrame();
+                return;
+            }
             this._isDragging = true;
             this._clickStartY = interaction.mouseY;
             this._initialValue = this.value;
@@ -98,12 +122,92 @@ class HCWFaderField extends HCWBaseField {
         }
         else if (interaction.type === 'mouseup' || interaction.type === 'mouseleave') {
             this._isDragging = false;
+            if (this._held !== null) {
+                const key = this._held;
+                this._held = null;
+                this._emitButton(key, false);
+                this.updateFrame();
+            }
         }
         else if (interaction.type === 'scroll') {
             const step = 0.04;
             const direction = interaction.deltaY > 0 ? -1 : 1;
             this.setFloat(this.value + (step * direction));
         }
+    }
+
+    _emitButton(key, down) {
+        this.emitAction(GLOBAL_TYPES.ACTIONS.FADER_BUTTON, { key, down });
+    }
+
+    _buttonAt(x, y) {
+        return (this.renderProps.buttons || []).find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || null;
+    }
+
+    /* Rows of buttons for this window size, bottom up. */
+    _buttonRows(sx, sy) {
+        const all = this.controls ? this.controls.buttons : [];
+        if (!all.length || sy < 130) return [];
+        if (sx >= all.length * 52) return [all];
+        const list = sy < 260 ? all.filter(b => b.main) : all;
+        const rows = [];
+        let row = [];
+        list.forEach(b => {
+            if (b.wide && row.length) { rows.push(row); row = []; }
+            row.push(b);
+            if (b.wide || row.length === 2) { rows.push(row); row = []; }
+        });
+        if (row.length) rows.push(row);
+        return rows;
+    }
+
+    /* Draws the buttons at the bottom and returns how much height they take. */
+    _drawButtons(ctx, { x, y, sx, sy }) {
+        const F = GS.FIELDS.FADER;
+        const rows = this._buttonRows(sx, sy);
+        this.renderProps.buttons = [];
+        if (!rows.length) return 0;
+        const gap = 4;
+        const h = Math.max(26, Math.min(44, sy * 0.1));
+        const total = rows.length * (h + gap) + 2;
+        ctx.textBaseline = 'middle';
+        rows.forEach((row, r) => {
+            const w = (sx - 12 - gap * (row.length - 1)) / row.length;
+            row.forEach((b, i) => {
+                const rect = { x: x + 6 + i * (w + gap), y: y + sy - total + r * (h + gap), w, h };
+                ctx.fillStyle = this._held === b.key && !b.disabled ? GS.UI.BUTTON.PRESSED_BG : b.active ? (b.activeColor || GS.UI.BUTTON.ACTIVE_BG) : b.color;
+                ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+                ctx.strokeStyle = b.active ? GS.PALETTE.WHITE : F.TRACK_BORDER;
+                ctx.lineWidth = 1;
+                ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1);
+                ctx.fillStyle = b.disabled ? GS.UI.BUTTON.TEXT_DISABLED : GS.UI.BUTTON.TEXT;
+                ctx.font = GS.FONTS.SMALL_BOLD;
+                ctx.textAlign = 'center';
+                const label = b.short && ctx.measureText(b.label).width > rect.w - 4 ? b.short : b.label;
+                ctx.fillText(this._fit(ctx, label, rect.w - 4), rect.x + rect.w / 2, rect.y + rect.h / 2 + 1);
+                this.renderProps.buttons.push({ ...rect, key: b.key, disabled: !!b.disabled });
+            });
+        });
+        ctx.textBaseline = 'alphabetic';
+        return total;
+    }
+
+    _drawStatus(ctx, { x, y, sx }) {
+        const { status, statusColor, progress } = this.controls;
+        const h = 18;
+        ctx.fillStyle = GS.FIELDS.FADER.READOUT_BG;
+        ctx.fillRect(x + 6, y, sx - 12, h);
+        if (progress > 0) {
+            ctx.save();
+            ctx.globalAlpha = 0.35;
+            ctx.fillStyle = statusColor || GS.PALETTE.ACCENT_GREEN;
+            ctx.fillRect(x + 6, y, (sx - 12) * Math.min(1, progress), h);
+            ctx.restore();
+        }
+        ctx.fillStyle = statusColor || GS.TEXT.MUTED;
+        ctx.font = GS.FONTS.SMALL;
+        ctx.fillText(this._fit(ctx, status, sx - 18), x + sx / 2, y + 13);
+        this.renderProps.buttons.push({ x, y: y - 24, w: sx, h: h + 24, key: 'title', disabled: false });
     }
 
     render(contextwindow) {
@@ -119,16 +223,20 @@ class HCWFaderField extends HCWBaseField {
         ctx.fillStyle = colors.background;
         ctx.fillRect(x, y, sx, sy);
 
-        const headerH = 26;
+        const bottom = this._drawButtons(ctx, contextwindow);
+        const headerH = this.controls ? 46 : 26;
         ctx.fillStyle = colors.text;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = "center";
-        ctx.fillText(this.getLabel(), x + (sx / 2), y + 18);
+        const title = this.controls && this.controls.title && !this.labelCustom ? this.controls.title : this.getLabel();
+        this._drawTitle(ctx, title, x + sx / 2, y + 18, sx - 8);
+        if (this.controls) this._drawStatus(ctx, { x, y: y + 26, sx });
 
         const trackMarginX = Math.max(12, sx * 0.3);
         const trackW = sx - (trackMarginX * 2);
         const trackY = y + headerH + 10;
-        const trackH = sy - headerH - 45;
+        const trackH = Math.max(8, sy - headerH - 45 - bottom);
+        this.renderProps.trackH = trackH;
 
         ctx.fillStyle = GS.FIELDS.FADER.TRACK_BG;
         ctx.fillRect(x + trackMarginX, trackY, trackW, trackH);
@@ -189,7 +297,7 @@ class HCWFaderField extends HCWBaseField {
         ctx.fillStyle = GS.FIELDS.FADER.CAP_GRIP;
         ctx.fillRect(capX + 4, capY + (capH / 2) - 1, capW - 8, 2);
 
-        const badgeY = y + sy - 28;
+        const badgeY = y + sy - 28 - bottom;
         const badgeH = 20;
         const badgeW = sx - 16;
         const badgeX = x + 8;
@@ -205,7 +313,8 @@ class HCWFaderField extends HCWBaseField {
         ctx.textAlign = "center";
         const pct = Math.round(this.value * 100);
         const dmx = Math.round(this.value * 255);
-        ctx.fillText(`${pct}% (${dmx})`, x + (sx / 2), badgeY + (badgeH / 2) + 4);
+        const text = `${pct}% (${dmx})`;
+        ctx.fillText(ctx.measureText(text).width > badgeW - 4 ? `${pct}%` : text, x + (sx / 2), badgeY + (badgeH / 2) + 4);
 
         ctx.textAlign = "start";
     }

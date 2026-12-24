@@ -75,6 +75,34 @@ class HCWBaseField {
         return this.tag || null;
     }
 
+    /* Shortens a text to maxWidth, ends in … when it does not fit. */
+    _fit(ctx, text, maxWidth) {
+        text = String(text ?? '');
+        if (maxWidth <= 4) return '';
+        if (ctx.measureText(text).width <= maxWidth) return text;
+        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
+        return text + '…';
+    }
+
+    /* Centred window title that stays inside maxWidth: smaller, then on two lines, then shortened. */
+    _drawTitle(ctx, text, cx, y, maxWidth) {
+        text = String(text ?? '');
+        const fits = (t) => ctx.measureText(t).width <= maxWidth;
+        const font = ctx.font;
+        const words = text.split(' ').filter(Boolean);
+        if (!fits(text)) ctx.font = GS.FONTS.SMALL_BOLD;
+        if (fits(text) || words.length < 2) {
+            ctx.fillText(this._fit(ctx, text, maxWidth), cx, y);
+        } else {
+            ctx.font = GS.FONTS.TINY_BOLD;
+            let n = 1;
+            while (n < words.length - 1 && fits(words.slice(0, n + 1).join(' '))) n++;
+            ctx.fillText(this._fit(ctx, words.slice(0, n).join(' '), maxWidth), cx, y - 6);
+            ctx.fillText(this._fit(ctx, words.slice(n).join(' '), maxWidth), cx, y + 5);
+        }
+        ctx.font = font;
+    }
+
     updateFrame() {
         if (typeof HCWRender !== 'undefined') {
             HCWRender.updateFrame();

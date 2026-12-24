@@ -50,11 +50,19 @@ class EffectCurve {
         return Array.isArray(s) && s.length === (effect.fids || []).length ? (Number(s[index]) || 0) : index;
     }
 
+    static _slotCounts = new WeakMap();
+
+    /* Asked for every fixture in every frame. Slot lists are replaced, never edited, so the result is kept. */
     static slotCount(effect) {
         const s = effect.slots;
         const n = (effect.fids || []).length;
         if (!Array.isArray(s) || s.length !== n || !n) return n;
-        return Math.max(...s.map(v => Number(v) || 0)) + 1;
+        let count = EffectCurve._slotCounts.get(s);
+        if (count === undefined) {
+            count = s.reduce((max, v) => Math.max(max, Number(v) || 0), 0) + 1;
+            EffectCurve._slotCounts.set(s, count);
+        }
+        return count;
     }
 
     static phaseOf(effect, index, cycles) {

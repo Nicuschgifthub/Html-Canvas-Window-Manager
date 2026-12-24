@@ -164,7 +164,7 @@ class FGMPresetEditor {
             if (!byFid.has(v.fid)) byFid.set(v.fid, []);
             byFid.get(v.fid).push(v);
         });
-        const selection = new Set(Programmer.selection);
+        const selection = new Set(FixturePatch.fidsOf(Programmer.selection));
         const selectiveRows = [...byFid.keys()].sort((a, b) => a - b).map(fid => {
             const fixture = PatchManager.getFixture(fid);
             const typeId = PoolsCore.typeId(fixture);
@@ -242,7 +242,7 @@ class FGMPresetEditor {
                 field.setStatus('Recalled into the programmer');
                 return;
             case 'add': {
-                const fids = [...Programmer.selection];
+                const fids = FixturePatch.fidsOf(Programmer.selection);
                 if (!fids.length) { field.setStatus('Select fixtures first — they get the values of their type', false); return; }
                 const item = this._item(field);
                 const already = fids.filter(fid => item && item.values.some(v => v.fid === fid)).length;
@@ -343,7 +343,7 @@ class FGMPresetEditor {
         }
 
         const { name } = this._typeLabel(row.typeId);
-        const selected = Programmer.selection.filter(fid => PoolsCore.typeId(PatchManager.getFixture(fid)) === row.typeId);
+        const selected = FixturePatch.fidsOf(Programmer.selection).filter(fid => PoolsCore.typeId(PatchManager.getFixture(fid)) === row.typeId);
         await this._sub(field, async () => {
             const pick = await FGMModal.choose({
                 title: `${name} — global values (own values = per fixture, they win over global)`,

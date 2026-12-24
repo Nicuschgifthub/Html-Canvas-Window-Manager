@@ -133,19 +133,20 @@ class FGMModal {
         const { x, y, sx, sy } = this._focusRect();
         const field = new HCWPresetField(title).setLocationId(FGMModal.MENU.LOCATION_ID);
         const chosen = new Set(selected);
+        const longest = Math.max(0, ...options.map(o => String(o.label).length));
+        field.itemMinWidth = longest > 40 ? 240 : longest > 16 ? 160 : field.itemMinWidth;
 
         const rebuild = () => {
             field.clearAllPresets();
-            options.forEach((opt, i) => {
+            const presets = options.map((opt, i) => {
                 const p = new HCWPreset(opt.label)
                     .setDefaultColor(opt.color || GS.FIELDS.PRESETS.DEFAULT_COLOR)
                     .setData({ _modalIndex: i });
                 if (multi ? chosen.has(opt.value) : opt.selected) p.setSelected(true);
-                field.addPresets(p);
+                return p;
             });
-            if (multi) {
-                field.addPresets(new HCWPreset(doneLabel).setDefaultColor(GS.MENU_BUTTONS.CONFIRM).setData({ _modalDone: true }));
-            }
+            if (multi) presets.push(new HCWPreset(doneLabel).setDefaultColor(GS.MENU_BUTTONS.CONFIRM).setData({ _modalDone: true }));
+            field.addPresets(...presets);
             HCWRender.updateFrame();
         };
 

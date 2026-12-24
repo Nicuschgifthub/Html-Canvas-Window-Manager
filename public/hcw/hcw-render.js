@@ -76,7 +76,17 @@ class HCWRender {
         const contextField = window.getContextField();
 
         this.calculateRenderProps(contextField, window.contextwindow);
-        contextField.render(window.contextwindow);
+
+        const { x, y, sx, sy } = window.contextwindow;
+        HCW.ctx.save();
+        HCW.ctx.beginPath();
+        HCW.ctx.rect(x, y, sx, sy);
+        HCW.ctx.clip();
+        try {
+            contextField.render(window.contextwindow);
+        } finally {
+            HCW.ctx.restore();
+        }
     }
 
     static drawWindow(window) {

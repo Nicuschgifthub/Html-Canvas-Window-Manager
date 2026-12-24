@@ -9,6 +9,7 @@ require('./console-core.js');
 const ShowStore = require('./show-store.js');
 const ConsoleEngine = require('./console-engine.js');
 const CommandEngine = require('./command-engine.js');
+const UndoHistory = require('./undo-history.js');
 
 const FLUSH_MS = 15;
 const PLAYBACK_UPDATE_MS = 100;
@@ -30,13 +31,17 @@ class ConsoleServer {
         this.api = {
             PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences,
             Show: this._showApi(),
-            ArtNetNodes: this.engine.nodes
+            ArtNetNodes: this.engine.nodes,
+            Console: { run: (line) => this._run(line) }
         };
 
         this._typesVersion = 0;
         this._last = null;
         this._pagesFrom = null;
         this._flushTimer = null;
+        this.history = new UndoHistory((step, side) => this._restoreStep(step, side));
+        this._action = null;
+        this._restoring = false;
 
         this._wire();
         this.store.startup();
@@ -58,7 +63,16 @@ class ConsoleServer {
             this._changed();
         });
         Programmer.on(() => { this.engine.invalidate(); this._changed(); });
-        Effects.on(() => { this.engine.setEffects(Effects.list()); this._changed(); });
+        Effects.on(() => {
+            this.engine.setEffects(Effects.list());
+            if (this.engine.playback.hasEffects()) this.engine.playback.presetsChanged();
+            this._changed();
+        });
+        Masters.on((event, data) => {
+            if (event === 'sequence') this.engine.playback.masterChanged(data.slot, data.before, data.level);
+            this.engine.invalidate();
+            this._changed();
+        });
         FixtureGrid.on(() => this._changed());
         Mapping.on(() => this._changed());
         Pools.on((event) => {
@@ -76,6 +90,7 @@ class ConsoleServer {
             this.engine.playback.releaseAll();
             this._syncEngine();
             this._pagesFrom = null;
+            this.history.clear();
             this._last = this._snapshot();
             this.clients.forEach((_, ws) => this._send(ws, this._fullState()));
             this.engine.monitorDirty();
@@ -118,6 +133,7 @@ class ConsoleServer {
         ws.on('close', () => {
             this.clients.delete(ws);
             if (this._pagesFrom === ws) this._pagesFrom = null;
+            this.engine.playback.releaseFlashes(client.id);
             console.log(`[Console] remote #${client.id} disconnected — ${this.clients.size} connected, output keeps running`);
         });
 
@@ -128,11 +144,39 @@ class ConsoleServer {
         this.engine.sendStatus();
     }
 
+    /* Changes are collected for a moment. A new kind of action closes the ones before, so each is a step for Undo. */
+    _beginAction(msg) {
+        const action = UndoHistory.actionOf(msg);
+        if (this._flushTimer && this._action && this._action.key !== action.key) this._flush();
+        this._action = action;
+    }
+
+    _run(line) {
+        return CommandEngine.run(line, { client: this.clients.get(this._current)?.id, history: this.history });
+    }
+
+    /* Takes a step back (side 0) or forward again (side 1). */
+    _restoreStep(step, side) {
+        const show = this.store.getShowFile();
+        if (step.patch) PatchManager.restorePatch(JSON.parse(step.patch[side]));
+        Object.entries(step.memory).forEach(([k, pair]) => { show.memory[k] = pair[side] === undefined ? {} : JSON.parse(pair[side]); });
+        Programmer.restore([...step.values].map(([key, pair]) => [key, pair[side]]), JSON.parse(step.selection[side]));
+        if (step.memory.fixtureGrid) FixtureGrid.notify();
+        if (step.memory.effects) Effects.notify();
+        if (step.memory.pools) Pools.notify();
+        if (step.memory.sequences) Sequences.notify();
+        this.engine.playback.refresh();
+        this._restoring = true;
+        this._flush();
+        this._restoring = false;
+    }
+
     handle(ws, msg) {
+        if (msg.type === 'cmd' || msg.type === 'call') this._beginAction(msg);
         switch (msg.type) {
             case 'cmd': {
                 this._count(ws, 'cmds');
-                const result = CommandEngine.run(msg.line);
+                const result = this._run(msg.line);
                 if (!result.ok) console.warn(`[Console] "${msg.line}": ${result.error}`);
                 this._changed();
                 return;
@@ -260,6 +304,7 @@ class ConsoleServer {
             highlight: Programmer.highlight,
             runtime: JSON.stringify({ armed: rt.armed, lastRecalled: rt.lastRecalled, message: Pools.message }),
             playback: JSON.stringify(this.engine.playback.runtimeJSON()),
+            masters: JSON.stringify(Masters),
             playbackValues: this.engine.playback.snapshotValues(),
             show: sigs,
             memory,
@@ -284,12 +329,20 @@ class ConsoleServer {
 
         const set = [];
         const del = [];
+        const changed = [];
         const sig = (v) => `${v[2]}|${v[3]}|${v[4]}`;
         now.values.forEach((v, k) => {
             const before = last.values.get(k);
-            if (!before || sig(before) !== sig(v)) set.push(v);
+            if (before && sig(before) === sig(v)) return;
+            set.push(v);
+            changed.push([k, before || null, v]);
         });
-        last.values.forEach((v, k) => { if (!now.values.has(k)) del.push([v[0], v[1]]); });
+        last.values.forEach((v, k) => {
+            if (now.values.has(k)) return;
+            del.push([v[0], v[1]]);
+            changed.push([k, v, null]);
+        });
+        if (!this._restoring) this.history.record(last, now, changed, this._action);
         const programmer = {};
         if (set.length) programmer.set = set;
         if (del.length) programmer.del = del;
@@ -299,6 +352,7 @@ class ConsoleServer {
 
         if (now.runtime !== last.runtime) msg.runtime = Pools.runtimeJSON();
         if (now.playback !== last.playback) msg.playback = JSON.parse(now.playback);
+        if (now.masters !== last.masters) msg.masters = Masters.toJSON();
 
         const pvSet = [];
         const pvDel = [];
@@ -354,6 +408,7 @@ class ConsoleServer {
             },
             runtime: Pools.runtimeJSON(),
             playback: this.engine.playback.runtimeJSON(),
+            masters: Masters.toJSON(),
             playbackValues: { full: true, set: [...this.engine.playback.snapshotValues().values()] },
             file: this.store.info()
         };

@@ -1,6 +1,8 @@
 /*
  * FixtureProgrammer (global `Programmer`): fixture selection plus programmer
- * values. Runs on the console server and as a copy on every webpage.
+ * values. Runs on the console server and as a copy on every webpage. The
+ * selection holds refs (whole fixtures or cells, see FixturePatch), values are
+ * always stored per fixture and channel.
  */
 
 class FixtureProgrammer {
@@ -18,19 +20,7 @@ class FixtureProgrammer {
     }
 
     select(fids, mode = 'replace') {
-        const list = (Array.isArray(fids) ? fids : [fids]).map(Number).filter(fid => this.patch.getFixture(fid));
-        let next = mode === 'replace' ? [] : [...this.selection];
-
-        list.forEach(fid => {
-            const idx = next.indexOf(fid);
-            if (mode === 'remove' || (mode === 'toggle' && idx > -1)) {
-                if (idx > -1) next.splice(idx, 1);
-            } else if (idx === -1) {
-                next.push(fid);
-            }
-        });
-
-        this._setSelection(next);
+        this._setSelection(this.patch.combineRefs(this.selection, fids, mode));
     }
 
     toggle(fid) {
@@ -46,19 +36,27 @@ class FixtureProgrammer {
     }
 
     step(direction = 1) {
-        const all = this.patch.getAllFixtures().map(f => f.fid);
+        const last = this.selection.length ? this.patch.getTarget(this.selection[this.selection.length - 1]) : null;
+        const all = (last && last.parent ? this.patch.getAllUnits() : this.patch.getAllFixtures()).map(f => f.ref);
         if (!all.length) return;
-        const current = this.selection.length ? all.indexOf(this.selection[this.selection.length - 1]) : -1;
+        const current = last ? all.indexOf(last.ref) : -1;
         const next = (current + direction + all.length) % all.length;
         this._setSelection([all[next]]);
     }
 
-    isSelected(fid) {
-        return this.selection.includes(Number(fid));
+    /* A cell counts as selected when its whole fixture is, a fixture when all of its cells are. */
+    isSelected(ref) {
+        const target = this.patch.getTarget(ref);
+        return !!target && this.patch.refsCover(this.selection, target);
     }
 
+    hasSelectedCells(fid) {
+        return this.selection.some(ref => typeof ref === 'string' && FixturePatch.fidOf(ref) === Number(fid));
+    }
+
+    /* The selected fixtures and cells (a cell looks like a fixture, see FixturePatch). */
     getSelectedFixtures() {
-        return this.selection.map(fid => this.patch.getFixture(fid)).filter(Boolean);
+        return this.selection.map(ref => this.patch.getTarget(ref)).filter(Boolean);
     }
 
     _setSelection(list) {
@@ -71,7 +69,7 @@ class FixtureProgrammer {
 
     _targets(fids) {
         if (fids === undefined || fids === null) return this.getSelectedFixtures();
-        return fids.map(fid => this.patch.getFixture(fid)).filter(Boolean);
+        return fids.map(ref => this.patch.getTarget(ref)).filter(Boolean);
     }
 
     resolveRaw(fixture, channel) {
@@ -132,6 +130,11 @@ class FixtureProgrammer {
         }, meta);
     }
 
+    /* `compute(fixture, channel, fn)` gives the raw value of every channel. */
+    setComputed(attribute, fids, compute) {
+        return this._apply(attribute, fids, compute);
+    }
+
     setChannelSet(attribute, setName, fids = null, meta = {}) {
         let touched = 0;
         this._targets(fids).forEach(fixture => {
@@ -158,7 +161,11 @@ class FixtureProgrammer {
     }
 
     clearFixtures(fids = null) {
-        this._targets(fids).forEach(f => this._values.delete(f.fid));
+        this._targets(fids).forEach(f => {
+            const map = this._values.get(f.fid);
+            if (map && f.parent) f.channels.forEach(ch => map.delete(ch.key));
+            if (!f.parent || (map && !map.size)) this._values.delete(f.fid);
+        });
         this._emit('values', { cleared: true });
     }
 
@@ -171,9 +178,12 @@ class FixtureProgrammer {
         this._emit('values', { cleared: true });
     }
 
-    hasValues(fid = null) {
-        if (fid === null) return this._values.size > 0;
-        return (this._values.get(Number(fid))?.size || 0) > 0;
+    hasValues(ref = null) {
+        if (ref === null) return this._values.size > 0;
+        const target = this.patch.getTarget(ref);
+        const map = target && this._values.get(target.fid);
+        if (!map) return false;
+        return target.parent ? target.channels.some(ch => map.has(ch.key)) : map.size > 0;
     }
 
     getEntries(filter = null) {
@@ -317,6 +327,25 @@ class FixtureProgrammer {
         if (valuesChanged) this._emit('values', { reason: 'server' });
     }
 
+    /* Undo / Redo: `values` is a list of [key, value of snapshotValues() or null]. */
+    restore(values, selection) {
+        values.forEach(([key, v]) => {
+            const tab = key.indexOf('\t');
+            const fid = Number(key.slice(0, tab)), channelKey = key.slice(tab + 1);
+            let map = this._values.get(fid);
+            if (!v) {
+                if (map && map.delete(channelKey) && !map.size) this._values.delete(fid);
+                return;
+            }
+            if (!this.patch.getFixture(fid)?.getChannel(channelKey)) return;
+            if (!map) { map = new Map(); this._values.set(fid, map); }
+            const [, , attribute, fnIndex, raw, src] = v;
+            map.set(channelKey, src ? { attribute, fnIndex, raw, src } : { attribute, fnIndex, raw });
+        });
+        this._setSelection(this.patch.combineRefs([], selection));
+        this._emit('values', { reason: 'undo' });
+    }
+
     toJSON() {
         return { values: [...this.snapshotValues().values()], selection: [...this.selection], highlight: this.highlight };
     }
@@ -334,7 +363,7 @@ class FixtureProgrammer {
                 map.set(key, src ? { attribute, fnIndex, raw, src } : { attribute, fnIndex, raw });
             });
         }
-        if (data && Array.isArray(data.selection)) this.selection = data.selection.filter(fid => this.patch.getFixture(fid));
+        if (data && Array.isArray(data.selection)) this.selection = this.patch.combineRefs([], data.selection);
         if (data && data.highlight) this.highlight = true;
         this._emit('selection', { selection: [...this.selection] });
         this._emit('values', { reason: 'load' });
@@ -345,7 +374,7 @@ class FixtureProgrammer {
             const vals = this._values.get(data.previousFid);
             this._values.delete(data.previousFid);
             if (vals) this._values.set(data.updated, vals);
-            this.selection = this.selection.map(fid => fid === data.previousFid ? data.updated : fid);
+            this.selection = this.selection.map(ref => FixturePatch.renameRef(ref, data.previousFid, data.updated));
         }
 
         let changed = false;
@@ -355,7 +384,7 @@ class FixtureProgrammer {
             const map = this._values.get(fid);
             [...map.keys()].forEach(key => { if (!f.getChannel(key)) { map.delete(key); changed = true; } });
         });
-        const sel = this.selection.filter(fid => this.patch.getFixture(fid));
+        const sel = this.selection.filter(ref => this.patch.getTarget(ref));
         if (sel.length !== this.selection.length) this._setSelection(sel);
         if (changed) this._emit('values', { reason: 'patch' });
     }

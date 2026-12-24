@@ -60,6 +60,13 @@ _DEFS_STORE.add('window-settings', (input) => {
             onPress: () => FGMFixtureSheet.chooseDisplay(targetContext)
         },
         {
+            label: "Children",
+            _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.FIXTURE_SHEET,
+            _onlyIf: () => FGMFixtureSheet.hasChildren(),
+            getValue: () => (targetContext.getSheetOptions().children ? 'Shown (101.1, 101.2 …)' : 'Hidden'),
+            onPress: () => FGMFixtureSheet.toggleChildren(targetContext)
+        },
+        {
             label: "Fader Value",
             _isNumeric: true,
             _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.FADER,

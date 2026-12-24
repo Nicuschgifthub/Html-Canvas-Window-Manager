@@ -162,14 +162,6 @@ class HCWSettingsField extends HCWBaseField {
         return this;
     }
 
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (maxWidth <= 0) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
-    }
-
     _interaction(interaction) {
         if (interaction.type === 'mousedown') {
             this._isDraggingScroll = true;
@@ -305,7 +297,7 @@ class HCWSettingsField extends HCWBaseField {
 
                         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
                         ctx.font = GS.FONTS.LABEL;
-                        ctx.fillText(item.title || item.label || 'Folder', itemX + 28, drawY + 20);
+                        ctx.fillText(this._fit(ctx, item.title || item.label || 'Folder', itemW - 100), itemX + 28, drawY + 20);
 
                         if (item.items && item.items.length > 0) {
                             ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
@@ -352,7 +344,7 @@ class HCWSettingsField extends HCWBaseField {
                         ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
                         ctx.font = GS.FONTS.SMALL_BOLD;
                         ctx.textAlign = 'left';
-                        ctx.fillText(item.label || item.id, itemX, drawY + 13);
+                        ctx.fillText(this._fit(ctx, item.label || item.id, itemW), itemX, drawY + 13);
 
                         const optGap = 4;
                         const optW = (itemW - optGap * (options.length - 1)) / Math.max(1, options.length);
@@ -376,7 +368,7 @@ class HCWSettingsField extends HCWBaseField {
                             ctx.fillStyle = isSelected ? GS.PALETTE.ACCENT_GREEN : GS.PALETTE.TEXT_PRIMARY;
                             ctx.font = GS.FONTS.SMALL_BOLD;
                             ctx.textAlign = 'center';
-                            ctx.fillText(String(optLabel), bx + optW / 2, optY + 16);
+                            ctx.fillText(this._fit(ctx, optLabel, optW - 4), bx + optW / 2, optY + 16);
 
                             this.renderProps.hitTargets.push({
                                 targetType: 'radioOption',
@@ -435,7 +427,7 @@ class HCWSettingsField extends HCWBaseField {
                         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
                         ctx.font = GS.FONTS.LABEL;
                         ctx.textAlign = 'left';
-                        ctx.fillText(item.label || item.id, itemX, drawY + 16);
+                        ctx.fillText(this._fit(ctx, item.label || item.id, itemW - 52), itemX, drawY + 16);
 
                         const switchW = 44;
                         const switchH = 20;

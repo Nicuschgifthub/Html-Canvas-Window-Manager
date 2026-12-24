@@ -115,7 +115,7 @@ class ConsoleLinkClient {
                 });
             });
         });
-        ['Show', 'ArtNetNodes'].forEach(target => {
+        ['Show', 'ArtNetNodes', 'Console'].forEach(target => {
             this[target] = {};
             (REMOTE_API[target] || []).forEach(method => {
                 this[target][method] = (...args) => this.call(target, method, args);
@@ -178,6 +178,7 @@ class ConsoleLinkClient {
         if (msg.runtime) Pools.hydrateRuntime(msg.runtime);
         if (msg.playback) Sequences.hydrateRuntime(msg.playback);
         if (msg.playbackValues) Sequences.hydrateValues(msg.playbackValues);
+        if (msg.masters || (msg.memory && msg.memory.executor)) Masters.hydrate(msg.masters);
 
         const mem = msg.full ? null : (msg.memory || {});
         if (msg.full || 'effects' in mem) Effects.notify();

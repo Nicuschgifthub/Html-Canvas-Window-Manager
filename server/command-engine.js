@@ -1,7 +1,10 @@
 /*
  * CommandEngine: runs the command lines remotes send (Select, Seq Go / Back,
- * Store, control values …) on the console state.
+ * Store, control values …) on the console state. Everything it does not know is
+ * read as typed by a person, see CommandLine.
  */
+
+const CommandLine = require('./command-line.js');
 
 class CommandEngine {
     static tokenize(line) {
@@ -28,7 +31,8 @@ class CommandEngine {
         };
     }
 
-    static run(line) {
+    /* `client` is the remote that sent the line, `history` the UndoHistory. */
+    static run(line, { client = '', history = null } = {}) {
         const tokens = CommandEngine.tokenize(line);
         if (!tokens.length) return { ok: false, error: 'empty command' };
         const head = tokens[0].toLowerCase();
@@ -49,10 +53,8 @@ class CommandEngine {
         switch (head) {
             case 'select': return CommandEngine._select(rest);
             case 'key':
+                if (rest[0] === 'undo' || rest[0] === 'redo') return CommandEngine._typed(rest[0], history);
                 return Mapping.programmerKey(rest[0]) ? { ok: true } : { ok: false, error: `unknown key "${rest[0]}"` };
-            case 'clear':
-                Mapping.programmerKey('clear');
-                return { ok: true };
             case 'pool': {
                 const [poolType, slot] = rest;
                 if (!Pools.getType(poolType) || !Number.isFinite(Number(slot))) return { ok: false, error: 'Pool <poolType> <slot>' };
@@ -80,9 +82,7 @@ class CommandEngine {
                 return { ok: true };
             case 'seq':
             case 'sequence':
-                return CommandEngine._sequence(rest);
-            case 'store':
-                return CommandEngine._store(rest);
+                return CommandEngine._sequence(rest, client);
             case 'highlight': {
                 const mode = (rest[0] || 'toggle').toLowerCase();
                 if (mode === 'on') Programmer.setHighlight(true);
@@ -91,14 +91,21 @@ class CommandEngine {
                 return { ok: true };
             }
             default:
-                return { ok: false, error: `unknown command "${tokens[0]}"` };
+                return CommandEngine._typed(line, history);
         }
     }
 
-    static _sequence(rest) {
+    static _typed(line, history) {
+        const result = CommandLine.run(line, { history });
+        if (!result.ok) Pools.fail(result.error);
+        else if (/^\s*(undo|oops|redo)\b/i.test(line)) Pools.info(result.message);
+        return result;
+    }
+
+    static _sequence(rest, client) {
         const slot = Number(rest[0]);
         const action = (rest[1] || 'go').toLowerCase();
-        if (!Number.isInteger(slot) || slot < 1) return { ok: false, error: 'Seq <slot> Go | Back | Pause | Off | Release | Goto <cue>' };
+        if (!Number.isInteger(slot) || slot < 1) return { ok: false, error: 'Seq <slot> Go | Back | Pause | Off | Release | Goto <cue> | At <0-100> | Flash on | off' };
         switch (action) {
             case 'go': Playback.go(slot); return { ok: true };
             case 'back': Playback.back(slot); return { ok: true };
@@ -111,28 +118,27 @@ class CommandEngine {
                 Playback.goto(slot, no);
                 return { ok: true };
             }
+            case 'flash': Playback.flash(slot, (rest[2] || 'on').toLowerCase() !== 'off', client); return { ok: true };
+            case 'at':
+            case 'master': {
+                const level = (rest[2] || '').toLowerCase() === 'full' ? 100 : Number(rest[2]);
+                if (!Number.isFinite(level)) return { ok: false, error: 'Seq <slot> At <0-100>' };
+                Masters.setSequence(slot, level / 100);
+                return { ok: true };
+            }
             default:
                 return { ok: false, error: `Seq: unknown action "${rest[1]}"` };
         }
     }
 
-    static _store(rest) {
-        const words = rest.map(t => t.toLowerCase());
-        if (words[0] !== 'seq' && words[0] !== 'sequence') return { ok: false, error: 'Store Seq <slot> [Cue <no>] [merge | overwrite]' };
-        const slot = Number(rest[1]);
-        if (!Number.isInteger(slot) || slot < 1) return { ok: false, error: 'Store Seq <slot>' };
-        const cueAt = words.indexOf('cue');
-        const no = cueAt > -1 ? Number(rest[cueAt + 1]) : null;
-        if (cueAt > -1 && !Number.isFinite(no)) return { ok: false, error: 'Store Seq <slot> Cue <no>' };
-        const mode = words.includes('merge') ? 'merge' : words.includes('overwrite') ? 'overwrite' : 'ask';
-        Pools.disarm();
-        Sequences.storeCue(slot, no, mode);
-        return { ok: true };
+    /* 101 = fixture, 101.3 = its third cell. */
+    static _refs(tokens) {
+        return tokens.map(FixturePatch.cleanRef).filter(ref => ref !== null);
     }
 
     static _select(rest) {
         const mode = (rest[0] || '').toLowerCase();
-        const fids = rest.slice(1).map(Number).filter(Number.isFinite);
+        const fids = CommandEngine._refs(rest.slice(1));
         switch (mode) {
             case 'all': Programmer.selectAll(); return { ok: true };
             case 'none':
@@ -147,7 +153,7 @@ class CommandEngine {
                 Programmer.select(fids, mode);
                 return { ok: true };
             default: {
-                const direct = rest.map(Number).filter(Number.isFinite);
+                const direct = CommandEngine._refs(rest);
                 if (direct.length) { Programmer.select(direct, 'replace'); return { ok: true }; }
                 return { ok: false, error: 'Select toggle|add|remove|replace <fid …> | all | none | next | prev' };
             }

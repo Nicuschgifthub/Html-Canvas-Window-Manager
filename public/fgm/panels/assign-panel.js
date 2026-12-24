@@ -98,6 +98,10 @@ class FGMAssignPanel {
             const attribute = await this.chooseAttribute({ title: `${field.getLabel()} → sets of…`, onlyWithSets: true, current: current?.attribute });
             if (!attribute) return undefined;
             assignment = { type, attribute };
+        } else if (type === T.EXECUTOR) {
+            const slot = await FGMSequences.pickSequence(current?.slot);
+            if (!slot) return undefined;
+            assignment = { type, slot };
         } else if (type !== T.NONE) {
             assignment = { type };
         }

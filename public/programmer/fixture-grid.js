@@ -1,6 +1,8 @@
 /*
  * FixtureGrid: where every fixture sits in the Effect Engine's selection grid
- * (place, move, swap, re-arrange). One layout per show.
+ * (place, move, swap, re-arrange). One layout per show. The cells of a fixture
+ * have no stored place: they sit inside the tile of their fixture the way they
+ * sit on the fixture, so moving the fixture moves them along.
  */
 
 class FixtureGridStore {
@@ -49,6 +51,18 @@ class FixtureGridStore {
         return this.positions()[fid] || null;
     }
 
+    /* Centre of a fixture or cell in tiles; the centre of a fixture tile is its whole number. */
+    positionOf(ref, positions = this.positions()) {
+        const target = PatchManager.getTarget(ref);
+        const p = target && positions[target.fid];
+        if (!p) return null;
+        if (!target.parent) return p;
+        const { cols, rows, items } = target.cellLayout;
+        const item = items[target.cellIndex - 1];
+        const round = (v) => Math.round(v * 10000) / 10000;
+        return { x: round(p.x + (item.x + 0.5) / cols - 0.5), y: round(p.y + (item.y + 0.5) / rows - 0.5) };
+    }
+
     fidAt(x, y) {
         const pos = this.positions();
         const hit = Object.entries(pos).find(([, p]) => p.x === x && p.y === y);
@@ -69,8 +83,9 @@ class FixtureGridStore {
 
     moveGroup(fids, dx, dy) {
         if (!dx && !dy) return;
+        fids = FixturePatch.fidsOf(fids);
         const store = this._store();
-        const set = new Set(fids.map(Number));
+        const set = new Set(fids);
         const moving = fids.filter(fid => store[fid]).map(fid => ({ fid, x: store[fid][0] + dx, y: store[fid][1] + dy }));
         if (moving.some(m => m.x < 0 || m.y < 0)) return;
         const targets = new Set(moving.map(m => `${m.x},${m.y}`));
@@ -116,9 +131,13 @@ class FixtureGridStore {
 
     order(fids, direction) {
         if (direction === 'selection' || !direction) return { fids: [...fids], slots: null };
-        const pos = this.positions();
-        const list = fids.filter(fid => pos[fid]).map(fid => ({ fid, ...pos[fid] }));
+        const positions = this.positions();
+        const list = fids.map(fid => ({ fid, ...this.positionOf(fid, positions) })).filter(p => p.x !== undefined);
         if (!list.length) return { fids: [...fids], slots: null };
+
+        const finest = Math.max(1, ...fids.map(ref => PatchManager.getTarget(ref)).filter(t => t && t.parent)
+            .map(t => Math.max(t.cellLayout.cols, t.cellLayout.rows)));
+        const ring = (p) => Math.round(Math.hypot(p.x - cx, p.y - cy) * 2 * finest) / (2 * finest);
 
         const cx = (Math.min(...list.map(p => p.x)) + Math.max(...list.map(p => p.x))) / 2;
         const cy = (Math.min(...list.map(p => p.y)) + Math.max(...list.map(p => p.y))) / 2;
@@ -127,8 +146,8 @@ class FixtureGridStore {
                 case 'left': return -p.x;
                 case 'down': return p.y;
                 case 'up': return -p.y;
-                case 'out': return Math.round(Math.hypot(p.x - cx, p.y - cy) * 2) / 2;
-                case 'in': return -Math.round(Math.hypot(p.x - cx, p.y - cy) * 2) / 2;
+                case 'out': return ring(p);
+                case 'in': return -ring(p);
                 case 'right':
                 default: return p.x;
             }

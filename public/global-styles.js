@@ -402,6 +402,7 @@ class GLOBAL_STYLES {
                 DISPLAY_BORDER: U.DISPLAY_BORDER,
                 DISPLAY_TEXT: P.ACCENT_GREEN,
                 CURSOR_COLOR: P.ACCENT_GREEN,
+                SELECTION_BG: 'rgba(0, 255, 149, 0.28)',
                 KEY_DEFAULT: P.KEY_DEFAULT,
                 KEY_ACTIVE: P.KEY_ACTIVE,
                 KEY_TEXT: P.TEXT_PRIMARY,
@@ -518,6 +519,26 @@ class GLOBAL_STYLES {
                 STATUS_GOOD: this.STATUS.GOOD,
                 STATUS_ERROR: this.STATUS.ERROR
             },
+            COMMAND_LINE: {
+                BACKGROUND: '#0e0e0e',
+                TITLE_BG: U.TITLE_BAR_BG,
+                INPUT_BG: '#141414',
+                INPUT_BORDER: P.ACCENT_GREEN,
+                TEXT: T.SOFT,
+                HINT: T.HINT,
+                RESULT: T.MUTED,
+                ERROR: this.STATUS.ERROR,
+                CURSOR: P.ACCENT_GREEN,
+                KEY: '#262626',
+                KEY_NUMBER: '#333333',
+                KEY_OBJECT: '#1f2a44',
+                KEY_ACTION: '#3d2a2a',
+                KEY_HISTORY: '#3d3420',
+                KEY_PLAYBACK: '#14532d',
+                KEY_ENTER: '#0b5c3a',
+                KEY_TEXT: P.TEXT_PRIMARY,
+                KEY_BORDER: '#3a3a3a'
+            },
             SEQUENCE_EDITOR: {
                 BACKGROUND: '#0e0e0e',
                 TITLE_BG: U.TITLE_BAR_BG,
@@ -552,6 +573,7 @@ class GLOBAL_STYLES {
                 BUTTON_PAUSE: '#5a4a00',
                 BUTTON_OFF: '#5a1d1d',
                 BUTTON_STORE: '#6b1a1a',
+                BUTTON_FLASH: '#5a3a14',
                 EMPTY_TEXT: T.HINT
             },
             SETTINGS: {

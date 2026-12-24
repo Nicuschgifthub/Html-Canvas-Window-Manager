@@ -103,14 +103,11 @@ class EffectsStore {
     applyToSelection(slot, selection) {
         const lead = this.preset(slot);
         if (!lead || !selection.length) return null;
-        const inside = selection.every(fid => lead.fids.includes(fid));
-        let fids;
-        if (inside) {
-            const out = new Set(selection);
-            fids = lead.fids.filter(fid => !out.has(fid));
-        } else {
-            fids = [...lead.fids, ...selection.filter(fid => !lead.fids.includes(fid))];
-        }
+        const inside = selection.every(ref => {
+            const target = PatchManager.getTarget(ref);
+            return !!target && PatchManager.refsCover(lead.fids, target);
+        });
+        const fids = PatchManager.combineRefs(lead.fids, selection, inside ? 'remove' : 'add');
         this.setFixtures(lead.id, fids);
         this.update(lead.id, { running: fids.length > 0 });
         return inside ? 'removed' : 'added';
@@ -119,8 +116,8 @@ class EffectsStore {
     renameFid(oldFid, newFid) {
         let changed = false;
         this.list().forEach(e => {
-            if (!e.fids.includes(oldFid)) return;
-            e.fids = e.fids.map(f => f === oldFid ? newFid : f);
+            if (!e.fids.some(ref => FixturePatch.fidOf(ref) === oldFid)) return;
+            e.fids = e.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid));
             changed = true;
         });
         if (changed) this._changed();

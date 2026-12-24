@@ -150,12 +150,16 @@ class HCWXYPadField extends HCWBaseField {
         ctx.fillStyle = colors.text;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = 'left';
-        ctx.fillText(this.getLabel(), x + 10, y + 22);
+        const readout = `P:${this.getPanAngle()}° (${this.getPanDMX()}) T:${this.getTiltAngle()}° (${this.getTiltDMX()})`;
+        ctx.font = GS.FONTS.MONO_READOUT;
+        const readoutW = ctx.measureText(readout).width;
+        ctx.font = GS.FONTS.TITLE;
+        ctx.fillText(this._fit(ctx, this.getLabel(), sx - readoutW - 32), x + 10, y + 22);
 
         ctx.textAlign = 'right';
         ctx.font = GS.FONTS.MONO_READOUT;
         ctx.fillStyle = colors.target;
-        ctx.fillText(`P:${this.getPanAngle()}° (${this.getPanDMX()}) T:${this.getTiltAngle()}° (${this.getTiltDMX()})`, x + sx - 10, y + 22);
+        ctx.fillText(readout, x + sx - 10, y + 22);
 
         const padX = x + 10;
         const padY = y + this.headerHeight;
@@ -242,7 +246,7 @@ class HCWXYPadField extends HCWBaseField {
             ctx.fillStyle = colors.presetText;
             ctx.font = GS.FONTS.SMALL_BOLD;
             ctx.textAlign = 'center';
-            ctx.fillText(preset.label, bx + btnW / 2, btnY + btnH / 2 + 4);
+            ctx.fillText(this._fit(ctx, preset.label, btnW - 4), bx + btnW / 2, btnY + btnH / 2 + 4);
 
             this.renderProps.presetButtons.push({
                 preset: preset,

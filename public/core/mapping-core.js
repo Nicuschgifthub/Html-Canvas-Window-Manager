@@ -20,7 +20,9 @@ class MappingCore {
             FIXTURES: 'fixtures',
             PROGRAMMER_KEYS: 'programmerKeys',
             POOL: 'pool',
-            CHANNEL_SETS: 'channelSets'
+            CHANNEL_SETS: 'channelSets',
+            EXECUTOR: 'executor',
+            GRAND_MASTER: 'grandMaster'
         };
     }
 
@@ -39,7 +41,10 @@ class MappingCore {
             { key: 'clear', label: 'Clear Programmer' },
             { key: 'highlight', label: 'Highlight' },
             { key: 'prev', label: '< Prev' },
-            { key: 'next', label: 'Next >' }
+            { key: 'next', label: 'Next >' },
+            { key: 'undo', label: 'Undo', color: '#3d3420' },
+            { key: 'redo', label: 'Redo', color: '#3d3420' },
+            { key: 'blackout', label: 'Blackout', color: '#4a1212' }
         ];
     }
 
@@ -92,9 +97,21 @@ class MappingCore {
         this._emit('mapping', { locationId });
     }
 
+    /* A sequence got another slot: its executor faders go with it. */
+    relinkSequence(swap) {
+        let changed = false;
+        Object.values(this._controls()).forEach(a => {
+            if (a.type !== MappingCore.TYPES.EXECUTOR) return;
+            const next = swap(a.slot);
+            if (next !== a.slot) { a.slot = next; changed = true; }
+        });
+        if (changed) this._emit('mapping', {});
+    }
+
     applyControl(keyword, locationId, values) {
         if (!locationId) return false;
-        this.controlValues()[String(locationId)] = { k: keyword, v: values };
+        const before = this.controlValues()[String(locationId)];
+        this.controlValues()[String(locationId)] = { k: keyword, v: before && before.k === keyword ? { ...before.v, ...values } : values };
 
         const a = this.get(locationId);
         if (!a) return false;
@@ -106,6 +123,14 @@ class MappingCore {
                 if (values.value === undefined) return false;
                 Programmer.setAttribute(a.attribute, clamp(values.value), a.fids && a.fids.length ? a.fids : null);
                 return true;
+            case T.EXECUTOR:
+                if (values.value === undefined) return false;
+                Masters.setSequence(a.slot, clamp(values.value));
+                return true;
+            case T.GRAND_MASTER:
+                if (values.value === undefined) return false;
+                Masters.setGrandMaster(clamp(values.value));
+                return true;
             case T.WHEEL:
                 if (values.value === undefined) return false;
                 Programmer.setAttribute(a.attribute, clamp(values.value));
@@ -115,34 +140,35 @@ class MappingCore {
                 if (values.tilt !== undefined) Programmer.setAttribute('Tilt', clamp(values.tilt));
                 return true;
             case T.COLOR:
-                this._applyColor(values);
+                this._applyColor(values, this.controlValues()[String(locationId)].v);
                 return true;
             default:
                 return false;
         }
     }
 
-    _applyColor(c) {
+    /*
+     * Only the channels in `c` are written, e.g. { w } leaves red, green and blue
+     * alone. A colour wheel needs the whole colour (`full`) to find the nearest slot.
+     */
+    _applyColor(c, full = c) {
         const norm = (v) => Math.max(0, Math.min(255, Number(v) || 0)) / 255;
+        const hasRgb = c.r !== undefined || c.g !== undefined || c.b !== undefined;
 
         Programmer.getSelectedFixtures().forEach(f => {
-            const fids = [f.fid];
+            const fids = [f.ref];
             if (f.hasAttribute('ColorAdd_R') || f.hasAttribute('ColorAdd_G') || f.hasAttribute('ColorAdd_B')) {
-                Programmer.setAttribute('ColorAdd_R', norm(c.r), fids);
-                Programmer.setAttribute('ColorAdd_G', norm(c.g), fids);
-                Programmer.setAttribute('ColorAdd_B', norm(c.b), fids);
-                Programmer.setAttribute('ColorAdd_W', norm(c.w), fids);
-                Programmer.setAttribute('ColorAdd_A', norm(c.a), fids);
-                Programmer.setAttribute('ColorAdd_UV', norm(c.u), fids);
+                [['ColorAdd_R', c.r], ['ColorAdd_G', c.g], ['ColorAdd_B', c.b], ['ColorAdd_W', c.w], ['ColorAdd_A', c.a], ['ColorAdd_UV', c.u]]
+                    .forEach(([attribute, v]) => { if (v !== undefined) Programmer.setAttribute(attribute, norm(v), fids); });
                 return;
             }
             if (f.hasAttribute('ColorSub_C') || f.hasAttribute('ColorSub_M') || f.hasAttribute('ColorSub_Y')) {
-                Programmer.setAttribute('ColorSub_C', 1 - norm(c.r), fids);
-                Programmer.setAttribute('ColorSub_M', 1 - norm(c.g), fids);
-                Programmer.setAttribute('ColorSub_Y', 1 - norm(c.b), fids);
+                [['ColorSub_C', c.r], ['ColorSub_M', c.g], ['ColorSub_Y', c.b]]
+                    .forEach(([attribute, v]) => { if (v !== undefined) Programmer.setAttribute(attribute, 1 - norm(v), fids); });
                 return;
             }
-            const wheelPick = this._nearestWheelSet(f, c);
+            if (!hasRgb) return;
+            const wheelPick = this._nearestWheelSet(f, { r: full.r || 0, g: full.g || 0, b: full.b || 0 });
             if (wheelPick) Programmer.setChannelSet(wheelPick.attribute, wheelPick.set, fids);
         });
     }
@@ -179,6 +205,7 @@ class MappingCore {
                 break;
             }
             case 'highlight': Programmer.toggleHighlight(); break;
+            case 'blackout': Masters.setBlackout(); break;
             case 'next': Programmer.step(1); break;
             case 'prev': Programmer.step(-1); break;
             case 'store':

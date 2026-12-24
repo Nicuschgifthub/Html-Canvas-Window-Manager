@@ -15,6 +15,7 @@ _DEFS_STORE.add('window-add-menu', () => {
         { label: "Fixture Sheet", key: "fixtureSheet" },
         { label: "Fixture Viewer", key: "fixtureViewer" },
         { label: "Effect Engine", key: "effectEngine" },
+        { label: "Command Line", key: "commandLine" },
         { label: "Page Menu", key: "pageMenu" },
         { label: "Settings Generator", key: "settings" },
         { label: "Settings Menu", key: "settingsMenu", internalOnly: true },

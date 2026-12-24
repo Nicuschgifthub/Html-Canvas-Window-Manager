@@ -1,6 +1,7 @@
 /*
- * HCWEffectEngineField: the Effect Engine window. Draws fixture selection grid,
- * effect list, parameters and an embedded curve editor and reports touches to
+ * HCWEffectEngineField: the Effect Engine window. Draws fixture selection grid
+ * (fixtures with children are split into one tile per child), effect list,
+ * parameters and an embedded curve editor and reports touches to
  * FGMEffectEngine.
  */
 
@@ -12,6 +13,7 @@ class HCWEffectEngineField extends HCWBaseField {
 
         this.selectedEffectId = null;
         this.gridMode = 'select';
+        this.showChildren = true;
         this.gridScrollX = 0;
         this.gridScrollY = 0;
 
@@ -26,8 +28,9 @@ class HCWEffectEngineField extends HCWBaseField {
         this.titleHeight = 28;
         this.barHeight = 40;
         this.rowHeight = 32;
+        this.childHeader = 16;
 
-        this.renderProps = { zones: {}, buttons: [], tiles: [], rows: [], cell: 48, gridOrigin: null };
+        this.renderProps = { zones: {}, buttons: [], tiles: [], rows: [], tracks: null, gridOrigin: null };
     }
 
     getType() {
@@ -83,10 +86,163 @@ class HCWEffectEngineField extends HCWBaseField {
     }
 
     _cellAt(x, y) {
-        const o = this.renderProps.gridOrigin;
-        const c = this.renderProps.cell;
-        if (!o) return null;
-        return { cx: Math.floor((x - o.x) / c), cy: Math.floor((y - o.y) / c) };
+        const { gridOrigin: o, tracks: t } = this.renderProps;
+        if (!o || !t) return null;
+        return { cx: this._trackAt(t.cols, t.size, x - o.x), cy: this._trackAt(t.rows, t.size, y - o.y) };
+    }
+
+    splitsChildren(fixtures = PatchManager.getAllFixtures()) {
+        return this.showChildren && fixtures.some(f => f.cells.length > 0);
+    }
+
+    /*
+     * Column widths and row heights of the grid. Without children all tiles are
+     * equal squares. With children a column / row is as big as its fixtures need,
+     * children as large as the panel allows but always big enough to tap.
+     */
+    _tracks(fixtures, positions, bounds, gw, gh, split) {
+        const total = (sizes) => sizes.reduce((n, v) => n + v, 0);
+        const uniform = (size) => ({
+            size,
+            cols: Array(bounds.maxX + 1).fill(size),
+            rows: Array(bounds.maxY + 1).fill(size)
+        });
+        if (!split) return uniform(Math.max(38, Math.min(84, Math.floor(Math.min(gw / (bounds.maxX + 2), gh / (bounds.maxY + 2))))));
+
+        let tracks = null;
+        for (let unit = 44; unit >= 24; unit -= 2) {
+            tracks = uniform(58);
+            fixtures.forEach(f => {
+                const p = positions[f.fid];
+                if (!p || !f.cells.length) return;
+                const { cols, rows } = f.cellLayout;
+                tracks.cols[p.x] = Math.max(tracks.cols[p.x], Math.ceil(cols * unit) + 10);
+                tracks.rows[p.y] = Math.max(tracks.rows[p.y], Math.ceil(rows * unit) + 10 + this.childHeader);
+            });
+            if (total(tracks.cols) <= gw - 8 && total(tracks.rows) <= gh - 8) break;
+        }
+        return tracks;
+    }
+
+    /* Tile number ↔ pixels along one axis; tiles outside the used ones have the standard size. */
+    _trackStart(sizes, size, index) {
+        let at = 0;
+        for (let i = 0; i < index; i++) at += sizes[i] ?? size;
+        return at;
+    }
+
+    _trackAt(sizes, size, px) {
+        if (px < 0) return Math.floor(px / size);
+        let i = 0;
+        while (px >= (sizes[i] ?? size)) px -= sizes[i++] ?? size;
+        return i;
+    }
+
+    _childRects(fixture, tile) {
+        const { cols, rows, items } = fixture.cellLayout;
+        const areaY = tile.y + this.childHeader;
+        const areaW = tile.w - 6, areaH = tile.h - this.childHeader - 3;
+        const unit = Math.min(areaW / cols, areaH / rows);
+        const left = tile.x + 3 + (areaW - unit * cols) / 2;
+        const top = areaY + (areaH - unit * rows) / 2;
+        return items.map(i => ({ x: left + i.x * unit + 1, y: top + i.y * unit + 1, w: unit - 2, h: unit - 2 }));
+    }
+
+    /* Selection order, running effects and the open effect, looked up per fixture or child. */
+    _gridState(effects, selected) {
+        const selection = typeof Programmer !== 'undefined' ? Programmer.selection : [];
+        const running = new Map();
+        effects.forEach((e, i) => {
+            if (!e.running) return;
+            e.fids.forEach(ref => {
+                if (!PatchManager.getTarget(ref)?.hasAttribute(e.attribute)) return;
+                [ref, FixturePatch.fidOf(ref)].forEach(key => {
+                    if (!running.has(key)) running.set(key, HCWEffectEngineField.effectColor(i));
+                });
+            });
+        });
+        return {
+            selected,
+            running,
+            order: new Map(selection.map((ref, i) => [ref, i])),
+            phase: new Map((selected ? selected.fids : []).map((ref, i) => [ref, i])),
+            color: selected ? HCWEffectEngineField.effectColor(effects.indexOf(selected)) : null,
+            cycles: selected && typeof FGMEffectEngine !== 'undefined' ? FGMEffectEngine.cyclesOf(selected) : null
+        };
+    }
+
+    /* One tile: a fixture, a child, or (header) the frame of a fixture around its children. */
+    _drawTile(ctx, unit, { x, y, w, h }, state, { alpha = 1, header = false } = {}) {
+        const S = GS.FIELDS.EFFECT_ENGINE;
+        const { selected, order, phase, color } = state;
+        const lookup = (map) => map.get(unit.ref) ?? (unit.parent ? map.get(unit.parent.ref) : undefined);
+
+        const picked = unit.cells.filter(c => order.has(c.ref)).length;
+        const orderIndex = lookup(order);
+        const isSel = orderIndex !== undefined || (picked > 0 && picked === unit.cells.length);
+        const inEffect = unit.cells.filter(c => phase.has(c.ref)).length;
+        const phaseIndex = lookup(phase);
+        const outlined = phaseIndex !== undefined || inEffect > 0;
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = isSel ? S.TILE_SELECTED_BG : S.TILE_BG;
+        ctx.fillRect(x, y, w, h);
+
+        const target = phase.has(unit.ref) ? unit : unit.parent;
+        if (!header && phaseIndex !== undefined && target.hasAttribute(selected.attribute) && state.cycles !== null && selected.wave !== 'random') {
+            const v = EffectCurve.valueAt(selected, phaseIndex, state.cycles);
+            ctx.fillStyle = color;
+            ctx.globalAlpha = alpha * 0.35;
+            ctx.fillRect(x, y + h * (1 - v), w, h * v);
+            ctx.globalAlpha = alpha;
+        }
+
+        ctx.lineWidth = outlined ? 2 : 1;
+        ctx.strokeStyle = outlined ? color : (isSel || picked ? GS.PALETTE.ACCENT_GREEN : S.TILE_BORDER);
+        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+        if (header) {
+            ctx.textAlign = 'left';
+            ctx.font = GS.FONTS.SMALL_BOLD;
+            ctx.fillStyle = S.TILE_TEXT;
+            ctx.fillText(String(unit.fid), x + 5, y + this.childHeader / 2 + 1);
+            const fidW = ctx.measureText(String(unit.fid)).width;
+            ctx.font = GS.FONTS.SMALL;
+            ctx.fillStyle = picked ? S.SELECT_ORDER : S.TILE_SUB;
+            ctx.fillText(this._fit(ctx, picked ? `${picked}/${unit.cells.length} selected` : unit.name, w - fidW - 16), x + 11 + fidW, y + this.childHeader / 2 + 1);
+            return;
+        }
+
+        const big = !unit.parent && w >= 48;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = S.TILE_TEXT;
+        ctx.font = big ? GS.FONTS.LABEL : GS.FONTS.SMALL_BOLD;
+        ctx.fillText(String(unit.parent ? unit.cellIndex : unit.fid), x + w / 2, y + h / 2 - (big ? 6 : 0) + (unit.parent ? 1 : 0));
+        if (big) {
+            ctx.font = GS.FONTS.SMALL;
+            ctx.fillStyle = picked ? S.SELECT_ORDER : S.TILE_SUB;
+            ctx.fillText(this._fit(ctx, picked ? `${picked}/${unit.cells.length}` : unit.name, w - 6), x + w / 2, y + h / 2 + 10);
+        }
+
+        if (w < 34) return;
+        ctx.font = GS.FONTS.SMALL;
+        if (orderIndex !== undefined && order.has(unit.ref)) {
+            ctx.textAlign = 'left';
+            ctx.fillStyle = S.SELECT_ORDER;
+            ctx.fillText(String(orderIndex + 1), x + 3, y + 8);
+        }
+        if (phaseIndex !== undefined) {
+            ctx.textAlign = 'right';
+            ctx.fillStyle = color;
+            ctx.fillText(String(EffectCurve.slotOf(selected, phaseIndex) + 1), x + w - 3, y + 8);
+        }
+        const run = lookup(state.running);
+        if (run) {
+            ctx.beginPath();
+            ctx.arc(x + 6, y + h - 6, 3, 0, Math.PI * 2);
+            ctx.fillStyle = run;
+            ctx.fill();
+        }
     }
 
     _interaction(interaction) {
@@ -94,7 +250,10 @@ class HCWEffectEngineField extends HCWBaseField {
         if (type === 'scroll') {
             const z = this._zoneAt(this._lastX ?? 0, this._lastY ?? 0);
             if (z === 'list') this._listScroll = Math.max(0, this._listScroll + interaction.deltaY / 2);
-            else if (z === 'grid') this.gridScrollY = Math.min(0, this.gridScrollY - interaction.deltaY / 2);
+            else if (z === 'grid') {
+                this.gridScrollX -= (interaction.deltaX || 0) / 2;
+                this.gridScrollY -= interaction.deltaY / 2;
+            }
             this.updateFrame();
             return;
         }
@@ -175,7 +334,7 @@ class HCWEffectEngineField extends HCWBaseField {
                 } else if (this.gridMode === 'select') {
                     const x0 = Math.min(d.x, x), x1 = Math.max(d.x, x), y0 = Math.min(d.y, y), y1 = Math.max(d.y, y);
                     const fids = this.renderProps.tiles
-                        .filter(t => t.x + t.w >= x0 && t.x <= x1 && t.y + t.h >= y0 && t.y <= y1)
+                        .filter(t => !t.hasChildren && t.x + t.w >= x0 && t.x <= x1 && t.y + t.h >= y0 && t.y <= y1)
                         .map(t => t.fid);
                     if (fids.length) this._report('select-box', { fids });
                 } else if (d.tile) {
@@ -186,14 +345,6 @@ class HCWEffectEngineField extends HCWBaseField {
                 this.updateFrame();
             }
         }
-    }
-
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (maxWidth <= 4) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
     }
 
     _button(ctx, b) {
@@ -287,6 +438,7 @@ class HCWEffectEngineField extends HCWBaseField {
         this._buttonRow(ctx, x + pad, y + pad, w - pad * 2, this.barHeight - pad, [
             { key: 'mode-select', label: 'Select', active: this.gridMode === 'select' },
             { key: 'mode-move', label: 'Move', active: this.gridMode === 'move' },
+            ...(PatchManager.getAllFixtures().some(f => f.cells.length) ? [{ key: 'children', label: 'Children', active: this.showChildren }] : []),
             { key: 'select-all', label: 'All' },
             { key: 'select-none', label: 'None' },
             { key: 'select-effect', label: 'FX fixtures', disabled: !selected },
@@ -314,9 +466,14 @@ class HCWEffectEngineField extends HCWBaseField {
 
         const pos = FixtureGrid.positions();
         const b = FixtureGrid.bounds();
-        const cols = b.maxX + 2, rows = b.maxY + 2;
-        const cell = Math.max(38, Math.min(84, Math.floor(Math.min(gw / cols, gh / rows))));
-        this.renderProps.cell = cell;
+        const split = this.splitsChildren(fixtures);
+        const tracks = this._tracks(fixtures, pos, b, gw, gh, split);
+        this.renderProps.tracks = tracks;
+        const colX = (cx) => this._trackStart(tracks.cols, tracks.size, cx);
+        const rowY = (cy) => this._trackStart(tracks.rows, tracks.size, cy);
+        const cellRect = (cx, cy) => ({ x: ox + colX(cx), y: oy + rowY(cy), w: tracks.cols[cx] ?? tracks.size, h: tracks.rows[cy] ?? tracks.size });
+        this.gridScrollX = Math.max(-colX(b.maxX), Math.min(0, this.gridScrollX));
+        this.gridScrollY = Math.max(-rowY(b.maxY), Math.min(0, this.gridScrollY));
         const ox = gx + 4 + this.gridScrollX;
         const oy = gy + 4 + this.gridScrollY;
         this.renderProps.gridOrigin = { x: ox, y: oy };
@@ -328,87 +485,53 @@ class HCWEffectEngineField extends HCWBaseField {
 
         ctx.strokeStyle = GS.FIELDS.EFFECT_ENGINE.BAR_LINE;
         ctx.lineWidth = 1;
-        const vCols = Math.ceil((gw - this.gridScrollX) / cell) + 1;
-        const vRows = Math.ceil((gh - this.gridScrollY) / cell) + 1;
+        const vCols = this._trackAt(tracks.cols, tracks.size, gw - this.gridScrollX) + 1;
+        const vRows = this._trackAt(tracks.rows, tracks.size, gh - this.gridScrollY) + 1;
         for (let cx = 0; cx < vCols; cx++) for (let cy = 0; cy < vRows; cy++) {
-            ctx.strokeRect(ox + cx * cell + 0.5, oy + cy * cell + 0.5, cell - 1, cell - 1);
+            const r = cellRect(cx, cy);
+            ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
         }
 
-        const fxIndex = selected ? Effects.list().indexOf(selected) : -1;
-        const fxColor = fxIndex >= 0 ? HCWEffectEngineField.effectColor(fxIndex) : null;
-        const cycles = selected && typeof FGMEffectEngine !== 'undefined' ? FGMEffectEngine.cyclesOf(selected) : null;
-        const sel = new Set(typeof Programmer !== 'undefined' ? Programmer.selection : []);
-        const selOrder = typeof Programmer !== 'undefined' ? Programmer.selection : [];
-        const running = new Map();
-        effects.forEach((e, i) => { if (e.running) e.fids.forEach(fid => { if (!running.has(fid)) running.set(fid, HCWEffectEngineField.effectColor(i)); }); });
-
+        const state = this._gridState(effects, selected);
         const d = this._drag;
         const dragging = d && d.zone === 'grid' && d.moved && this.gridMode === 'move' && d.tile;
-        const dragSet = dragging ? (sel.has(d.tile.fid) ? sel : new Set([d.tile.fid])) : null;
+        let dragSet = null;
+        if (dragging) {
+            const fid = FixturePatch.fidOf(d.tile.fid);
+            const selectedFids = FixturePatch.fidsOf([...state.order.keys()]);
+            dragSet = new Set(selectedFids.includes(fid) ? selectedFids : [fid]);
+        }
 
         fixtures.forEach(f => {
             const p = pos[f.fid];
             if (!p) return;
-            let tx = ox + p.x * cell + 2, ty = oy + p.y * cell + 2;
-            const ts = cell - 4;
-            if (dragSet && dragSet.has(f.fid)) { tx += d.toX - d.x; ty += d.toY - d.y; }
-            this.renderProps.tiles.push({ fid: f.fid, x: ox + p.x * cell + 2, y: oy + p.y * cell + 2, w: ts, h: ts });
+            const r = cellRect(p.x, p.y);
+            const home = { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 };
+            const moved = !!dragSet && dragSet.has(f.fid);
+            const dx = moved ? d.toX - d.x : 0;
+            const dy = moved ? d.toY - d.y : 0;
+            if (!moved && (home.x > gx + gw || home.y > gy + gh || home.x + home.w < gx || home.y + home.h < gy)) return;
 
-            const isSel = sel.has(f.fid);
-            const fxIdx = selected ? selected.fids.indexOf(f.fid) : -1;
-
-            ctx.globalAlpha = dragSet && dragSet.has(f.fid) ? 0.75 : 1;
-            ctx.fillStyle = isSel ? GS.FIELDS.EFFECT_ENGINE.TILE_SELECTED_BG : GS.FIELDS.EFFECT_ENGINE.TILE_BG;
-            ctx.fillRect(tx, ty, ts, ts);
-
-            if (fxIdx !== -1 && cycles !== null && selected.wave !== 'random') {
-                const v = EffectCurve.valueAt(selected, fxIdx, cycles);
-                ctx.fillStyle = fxColor;
-                ctx.globalAlpha *= 0.35;
-                ctx.fillRect(tx, ty + ts * (1 - v), ts, ts * v);
-                ctx.globalAlpha = dragSet && dragSet.has(f.fid) ? 0.75 : 1;
+            const alpha = moved ? 0.75 : 1;
+            const children = split ? f.cells : [];
+            this._drawTile(ctx, f, { ...home, x: home.x + dx, y: home.y + dy }, state, { alpha, header: children.length > 0 });
+            if (children.length) {
+                this._childRects(f, home).forEach((c, i) => {
+                    this._drawTile(ctx, children[i], { ...c, x: c.x + dx, y: c.y + dy }, state, { alpha });
+                    this.renderProps.tiles.push({ fid: children[i].ref, ...c });
+                });
             }
-
-            ctx.lineWidth = fxIdx !== -1 ? 2 : 1;
-            ctx.strokeStyle = fxIdx !== -1 ? fxColor : (isSel ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.EFFECT_ENGINE.TILE_BORDER);
-            ctx.strokeRect(tx + 0.5, ty + 0.5, ts - 1, ts - 1);
-
-            ctx.textAlign = 'center';
-            ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.TILE_TEXT;
-            ctx.font = cell >= 52 ? GS.FONTS.LABEL : GS.FONTS.SMALL_BOLD;
-            ctx.fillText(String(f.fid), tx + ts / 2, ty + ts / 2 - (cell >= 52 ? 6 : 0));
-            if (cell >= 52) {
-                ctx.font = GS.FONTS.SMALL;
-                ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.TILE_SUB;
-                ctx.fillText(this._fit(ctx, f.name, ts - 6), tx + ts / 2, ty + ts / 2 + 10);
-            }
-
-            ctx.font = GS.FONTS.SMALL;
-            if (isSel) {
-                ctx.textAlign = 'left';
-                ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.SELECT_ORDER;
-                ctx.fillText(String(selOrder.indexOf(f.fid) + 1), tx + 3, ty + 8);
-            }
-            if (fxIdx !== -1) {
-                ctx.textAlign = 'right';
-                ctx.fillStyle = fxColor;
-                ctx.fillText(String(EffectCurve.slotOf(selected, fxIdx) + 1), tx + ts - 3, ty + 8);
-            }
-            if (running.has(f.fid)) {
-                ctx.beginPath();
-                ctx.arc(tx + 6, ty + ts - 6, 3, 0, Math.PI * 2);
-                ctx.fillStyle = running.get(f.fid);
-                ctx.fill();
-            }
-            ctx.globalAlpha = 1;
+            this.renderProps.tiles.push({ fid: f.fid, ...home, hasChildren: children.length > 0 });
         });
+        ctx.globalAlpha = 1;
 
         if (dragging) {
             const c = this._cellAt(d.toX, d.toY);
             if (c && c.cx >= 0 && c.cy >= 0) {
                 ctx.strokeStyle = GS.FIELDS.EFFECT_ENGINE.DROP_TARGET;
                 ctx.setLineDash([4, 3]);
-                ctx.strokeRect(ox + c.cx * cell + 1.5, oy + c.cy * cell + 1.5, cell - 3, cell - 3);
+                const r = cellRect(c.cx, c.cy);
+                ctx.strokeRect(r.x + 1.5, r.y + 1.5, r.w - 3, r.h - 3);
                 ctx.setLineDash([]);
             }
         }
@@ -425,7 +548,7 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.textAlign = 'left';
         ctx.fillStyle = GS.FIELDS.EFFECT_ENGINE.FOOTER_TEXT;
         ctx.fillText(this.gridMode === 'select'
-            ? 'Tap = select · drag = box select'
+            ? (split ? 'Tap a child or a fixture header = select · drag = box select · wheel / Move = scroll' : 'Tap = select · drag = box select')
             : 'Drag a fixture (or the selection) to another cell · drag empty space to scroll',
         x + pad, y + h - 11);
     }

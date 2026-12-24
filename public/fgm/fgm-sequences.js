@@ -148,6 +148,7 @@ class FGMSequences {
             on: 'on', paused: `paused (${run.basePhase || ''}) at ${pct}`
         }[info.phase] || info.phase;
         const next = run.nextNo !== null && info.phase !== 'delay' ? ` · next ${run.nextNo}` : '';
+        if (run.held) return `Cue ${run.cueNo} was deleted — its look is held until the next Go${next}`;
         return `Cue ${run.cueNo} (${run.index + 1}/${run.count}) · ${name} · ${state}${next}`;
     }
 
@@ -176,12 +177,17 @@ class FGMSequences {
     }
 
     static contentLabel(cue) {
-        const presets = this.linkGroups(cue).map(g => g.name);
+        const presets = [...this.linkGroups(cue).map(g => g.name), ...(cue.effects || []).map(e => `~ ${this.effectName(e)}`)];
         const fixtures = new Set((cue.values || []).map(v => v.fid));
         const parts = [];
         if (presets.length) parts.push(presets.join(', '));
         if (fixtures.size) parts.push(`${presets.length ? '+' : ''}${fixtures.size} fixture${fixtures.size === 1 ? '' : 's'}`);
         return parts.join(' · ') || '—';
+    }
+
+    static effectName(cueEffect) {
+        const effect = SequencesCore.effectOf(cueEffect);
+        return effect.name || effect.attribute || 'Effect';
     }
 
     static linkGroups(cue) {
@@ -402,7 +408,9 @@ class FGMSequences {
                             { type: 'value', id: 'name', label: 'Name', value: seq ? seq.name : '' },
                             { type: 'toggle', id: 'tracking', label: 'Tracking (values stay until a later cue changes them)', value: s.tracking },
                             { type: 'toggle', id: 'wrap', label: 'Wrap (Go after the last cue → first cue)', value: s.wrap },
-                            { type: 'value', id: 'offFade', label: 'Off fade', value: `${s.offFade} s` }
+                            { type: 'value', id: 'offFade', label: 'Off fade', value: `${s.offFade} s` },
+                            { type: 'toggle', id: 'faderStart', label: 'Executor fader starts it when raised from 0', value: s.faderStart },
+                            { type: 'toggle', id: 'faderStop', label: 'Executor fader at 0 switches it off', value: s.faderStop }
                         ]
                     },
                     {
@@ -468,10 +476,17 @@ class FGMSequences {
             if (!tracked.has(v.fid)) tracked.set(v.fid, new Map());
             const m = tracked.get(v.fid);
             if (!m.has(v.cueNo)) m.set(v.cueNo, new Set());
-            m.get(v.cueNo).add(v.attribute);
+            m.get(v.cueNo).add(v.fx ? `~ ${this.effectName(v.fx.cueEffect)}` : v.attribute);
         });
 
-        const resolved = Sequences.resolveCue(cue);
+        const resolved = new Map();
+        Sequences.resolveCue(cue).forEach((v, key) => resolved.set(key, { ...v, sources: [
+            !v.link ? 'hard value' : `${Pools.getSlot(v.link.pool, v.link.slot)?.name || 'preset ' + v.link.slot}${v.link.live ? '' : ' (stored)'}`
+        ] }));
+        SequencesCore.cueEffectChannels(cue).forEach(({ key, fx, ...v }) => {
+            if (!resolved.has(key)) resolved.set(key, { ...v, sources: [] });
+            resolved.get(key).sources.push(`~ ${this.effectName(fx.cueEffect)}`);
+        });
         const S = GS.FIELDS.SEQUENCE_EDITOR;
         const state = run && run.cueNo === cue.no ? (run.fading ? `running · fading ${Math.round(run.progress * 100)} %` : 'running') : 'not running';
 
@@ -499,6 +514,16 @@ class FGMSequences {
                         : [{ type: 'info', id: 'nolinks', label: 'No preset links — recall presets before Store to link them', value: '', color: GS.TEXT.DIM }]
                 },
                 {
+                    type: 'folder', id: 'effects', title: `Effects (${(cue.effects || []).length})`, items: (cue.effects || []).length
+                        ? cue.effects.map(e => ({
+                            type: 'button', id: `fx|${e.id}`,
+                            label: `${this.effectName(e)} · ${FGMMapping.attributeLabel(SequencesCore.effectOf(e).attribute)}`,
+                            hint: `${Effects.get(e.id) ? '' : '⚠ effect gone, stored copy · '}${FGMEffectEngine.countLabel(e.fids)}`,
+                            color: Effects.get(e.id) ? S.LINK_TEXT : GS.STATUS.WARN
+                        }))
+                        : [{ type: 'info', id: 'noeffects', label: 'No effects: run one on the selection before Store', value: '', color: GS.TEXT.DIM }]
+                },
+                {
                     type: 'folder', id: 'values', title: `Hard values (${byFid.size} fixture${byFid.size === 1 ? '' : 's'})`, items: byFid.size
                         ? [...byFid.entries()].sort((a, b) => a[0] - b[0]).map(([fid, vals]) => ({
                             type: 'button', id: `val|${fid}`,
@@ -512,8 +537,8 @@ class FGMSequences {
                         .sort((a, b) => a.fid - b.fid)
                         .map((v, i) => ({
                             type: 'info', id: `out|${i}`,
-                            label: `${v.fid} ${this.valueText(v.fid, v.channelKey, v.attribute, v.raw)}`,
-                            value: v.link ? `${Pools.getSlot(v.link.pool, v.link.slot)?.name || 'preset ' + v.link.slot}${v.link.live ? '' : ' (stored)'}` : 'hard value',
+                            label: `${v.fid} ${v.raw === undefined ? FGMMapping.attributeLabel(v.attribute) : this.valueText(v.fid, v.channelKey, v.attribute, v.raw)}`,
+                            value: v.sources.join('  '),
                             color: v.link ? (v.link.live ? S.LINK_TEXT : GS.STATUS.WARN) : null
                         }))
                 },
@@ -569,6 +594,13 @@ class FGMSequences {
                             options: [{ label: 'Remove link', value: true, color: GS.MENU_BUTTONS.DANGER }, { label: 'Keep', value: false }]
                         });
                         if (ok) await Sequences.removeLink(slot, cueNo, p1, Number(p2));
+                    } else if (kind === 'fx') {
+                        const effect = (cue.effects || []).find(e => e.id === p1);
+                        const ok = effect && await FGMModal.choose({
+                            title: `Take the effect "${this.effectName(effect)}" out of cue ${cueNo}?`,
+                            options: [{ label: 'Remove effect', value: true, color: GS.MENU_BUTTONS.DANGER }, { label: 'Keep', value: false }]
+                        });
+                        if (ok) await Sequences.removeEffect(slot, cueNo, p1);
                     } else if (kind === 'val') {
                         const ok = await FGMModal.choose({
                             title: `Remove the values of ${this.fixtureName(Number(p1))} from cue ${cueNo}?`,

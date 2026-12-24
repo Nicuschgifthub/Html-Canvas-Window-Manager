@@ -275,6 +275,33 @@ class HCWPresetField extends HCWBaseField {
         }
     }
 
+    /* Wraps at spaces, breaks words that are wider than the tile, ends in … when it does not fit. */
+    _wrapLabel(ctx, name, maxWidth, maxLines) {
+        const fits = (text) => ctx.measureText(text).width <= maxWidth;
+        const lines = [];
+        let line = '';
+        String(name ?? '').split(' ').forEach(word => {
+            const joined = line ? `${line} ${word}` : word;
+            if (fits(joined)) { line = joined; return; }
+            if (line) lines.push(line);
+            line = word;
+            while (!fits(line) && line.length > 1) {
+                let n = line.length - 1;
+                while (n > 1 && !fits(line.slice(0, n))) n--;
+                lines.push(line.slice(0, n));
+                line = line.slice(n);
+            }
+        });
+        lines.push(line);
+        if (lines.length <= maxLines) return lines;
+
+        const shown = lines.slice(0, maxLines);
+        let last = shown[maxLines - 1];
+        while (last.length > 1 && !fits(`${last}…`)) last = last.slice(0, -1);
+        shown[maxLines - 1] = `${last}…`;
+        return shown;
+    }
+
     render(contextwindow) {
         const ctx = HCW.ctx;
         if (!ctx) return;
@@ -300,7 +327,7 @@ class HCWPresetField extends HCWBaseField {
         ctx.fillStyle = this.renderProps.colors.headerText;
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = "center";
-        ctx.fillText(this.getLabel(), x + (sx / 2), y + 18);
+        this._drawTitle(ctx, this.getLabel(), x + sx / 2, y + 18, sx - 8);
         ctx.textAlign = "start";
 
         ctx.save();
@@ -358,37 +385,20 @@ class HCWPresetField extends HCWBaseField {
                 const name = preset.getName();
                 const padding = 6;
                 const maxWidth = itemWidth - padding;
-                const words = name.split(' ');
-                let lines = [];
-                let currentLine = words[0];
-
-                if (ctx.measureText(name).width > maxWidth) {
-                    for (let i = 1; i < words.length; i++) {
-                        const testLine = currentLine + " " + words[i];
-                        if (ctx.measureText(testLine).width > maxWidth) {
-                            lines.push(currentLine);
-                            currentLine = words[i];
-                        } else {
-                            currentLine = testLine;
-                        }
-                    }
-                    lines.push(currentLine);
-                } else {
-                    lines = [name];
-                }
-
-                if (lines.length > 2) {
-                    lines = [lines[0], lines[1] + "..."];
-                }
-
                 const hasProgress = (preset.getProgress() !== undefined && preset.getProgress() !== null);
+                /* Smaller before a word has to be broken. */
+                const words = String(name ?? '').split(' ');
+                [GS.FONTS.SMALL_BOLD, GS.FONTS.TINY_BOLD].forEach(font => {
+                    if (words.some(word => ctx.measureText(word).width > maxWidth)) ctx.font = font;
+                });
+                const lines = this._wrapLabel(ctx, name, maxWidth, hasProgress ? 2 : 3);
                 const lineHeight = 14;
 
                 let baseY = py + (this.itemHeight / 2) + 4;
                 if (hasProgress) baseY -= 6;
 
                 if (lines.length > 1) {
-                    const startTextY = baseY - (lineHeight / 2);
+                    const startTextY = baseY - ((lines.length - 1) * lineHeight / 2);
                     lines.forEach((line, i) => {
                         ctx.fillText(line, px + (itemWidth / 2), startTextY + (i * lineHeight));
                     });
@@ -410,7 +420,7 @@ class HCWPresetField extends HCWBaseField {
 
                     ctx.fillStyle = info.color || this.renderProps.colors.itemText;
                     ctx.font = GS.FONTS.SMALL;
-                    ctx.fillText(info.text !== undefined ? info.text : Math.round(progress * 100) + "%", px + (itemWidth / 2), py + this.itemHeight - barHeight - 4);
+                    ctx.fillText(this._fit(ctx, info.text !== undefined ? info.text : Math.round(progress * 100) + "%", itemWidth - 4), px + (itemWidth / 2), py + this.itemHeight - barHeight - 4);
                 }
 
                 ctx.textAlign = "start";

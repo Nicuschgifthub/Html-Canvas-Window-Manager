@@ -169,7 +169,7 @@ class HCWSearchField extends HCWBaseField {
         ctx.fillStyle = GS.FIELDS.SEARCH.TEXT;
         ctx.font = GS.FONTS.HEADER;
         ctx.textAlign = 'left';
-        ctx.fillText(this.searchValue || "Click to search...", w.x + pad + 10, w.y + pad + this.headerHeight / 2 + 6);
+        ctx.fillText(this._fit(ctx, this.searchValue || "Click to search...", w.sx - pad * 2 - 20), w.x + pad + 10, w.y + pad + this.headerHeight / 2 + 6);
 
         ctx.font = GS.FONTS.LABEL;
         let currentY = w.y + pad + this.headerHeight + this.gap + 10;
@@ -186,11 +186,11 @@ class HCWSearchField extends HCWBaseField {
 
             ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
             ctx.font = GS.FONTS.TITLE;
-            ctx.fillText(result.getName() || "Unknown", rx + 10, currentY + 18);
+            ctx.fillText(this._fit(ctx, result.getName() || "Unknown", rw - 20), rx + 10, currentY + 18);
 
             ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
             ctx.font = GS.FONTS.SMALL;
-            ctx.fillText(result.getSubText(), rx + 10, currentY + 35);
+            ctx.fillText(this._fit(ctx, result.getSubText(), rw - 20), rx + 10, currentY + 35);
 
             this.renderProps.resultButtons.push({
                 x: rx,

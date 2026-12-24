@@ -34,7 +34,9 @@ class FixtureLibrary {
     }
 
     static prettyFileName(fileName) {
-        const parts = fileName.replace(/\.gdtf$/i, '').split('@').map(p => p.replace(/_/g, ' ').trim());
+        let name = fileName.replace(/\.gdtf$/i, '');
+        try { name = decodeURIComponent(name); } catch (e) { /* a plain % in the name */ }
+        const parts = name.split('@').map(p => p.replace(/_/g, ' ').trim());
         return parts.length >= 2 ? `${parts[0]} · ${parts[1]}` : parts[0];
     }
 

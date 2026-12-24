@@ -37,7 +37,7 @@ class FGMPatchPanel {
                     await this.addFlow();
                 } else if (action.type === 'delete') {
                     const f = fixtures[action.rowIndex];
-                    if (f) await PatchManager.removeFixture(f.fid);
+                    if (f && await this.confirmRemove(f)) await PatchManager.removeFixture(f.fid);
                 } else if (action.type === 'cell') {
                     const f = fixtures[action.rowIndex];
                     if (f) await this.editCell(f, action.colIndex);
@@ -47,6 +47,17 @@ class FGMPatchPanel {
                 this._message = `⚠ ${e.message}`;
             }
         }
+    }
+
+    static async confirmRemove(f) {
+        const answer = await FGMModal.choose({
+            title: `Unpatch FID ${f.fid} "${f.name}"?`,
+            options: [
+                { label: 'Unpatch', value: 'yes', color: GS.MENU_BUTTONS.DANGER },
+                { label: 'Keep', value: 'no' }
+            ]
+        });
+        return answer === 'yes';
     }
 
     static async editCell(f, col) {
@@ -101,7 +112,7 @@ class FGMPatchPanel {
     }
 
     static async editInvert(f) {
-        const selected = Programmer.isSelected(f.fid) ? Programmer.selection.filter(fid => PatchManager.getFixture(fid)) : [f.fid];
+        const selected = Programmer.isSelected(f.fid) ? FixturePatch.fidsOf(Programmer.selection) : [f.fid];
         const targets = selected.length ? selected : [f.fid];
         const picked = await FGMModal.choose({
             title: targets.length > 1 ? `Invert — ${targets.length} selected fixtures` : `Invert — FID ${f.fid}`,

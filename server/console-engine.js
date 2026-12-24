@@ -1,7 +1,7 @@
 /*
  * ConsoleEngine: output loop of the console server. Renders patch + programmer
- * + sequences + effects to DMX and sends it via Art-Net / sACN, plus status and
- * monitor updates to the remotes.
+ * + sequences + effects + masters to DMX and sends it via Art-Net / sACN, plus
+ * status and monitor updates to the remotes.
  */
 
 const ArtNetSender = require('./artnet.js');
@@ -25,6 +25,7 @@ class ConsoleEngine {
         this.sacn = new SACNSender();
         this.effects = new EffectEngine();
         this.playback = new PlaybackEngine();
+        this.playback.effectStart = (id) => this.effects.startOf(id);
         globalThis.Playback = this.playback;
 
         this.universes = new Map();
@@ -90,7 +91,7 @@ class ConsoleEngine {
         const now = Date.now();
         this.stats.frames++;
         this.playback.tick(now);
-        if (this._renderNow || this.effects.hasRunning() || this.playback.hasRunning(now)) {
+        if (this._renderNow || this.effects.hasRunning() || this.playback.hasRunning(now) || this.playback.hasEffects()) {
             this._renderNow = false;
             const t0 = process.hrtime.bigint();
             this._render(now);
@@ -110,6 +111,18 @@ class ConsoleEngine {
                 if (sacn) OutputRouting.sacnDestinations(u, this.sacnSettings).forEach(d => this.sacn.send(d, data, this.sacnSettings));
             }
         });
+    }
+
+    /* Fixture → highlighted channels. A cell also needs the shared ones (master dimmer) to be seen. */
+    _highlightedChannels() {
+        const out = new Map();
+        if (!Programmer.highlight) return out;
+        Programmer.getSelectedFixtures().forEach(target => {
+            const set = out.get(target.root) || new Set(target.parent ? target.sharedChannels : []);
+            target.channels.forEach(ch => set.add(ch));
+            out.set(target.root, set);
+        });
+        return out;
     }
 
     _render(now) {
@@ -133,12 +146,12 @@ class ConsoleEngine {
         const base = new Map();
         raws.forEach((m, fixture) => base.set(fixture, new Map(m)));
         const baseRaw = (fixture, ch) => {
-            const m = base.get(fixture);
+            const m = base.get(fixture.root);
             return m && m.has(ch.key) ? m.get(ch.key) : ch.default;
         };
-        this.effects.apply(patch, baseRaw, (fixture, ch, raw) => raws.get(fixture).set(ch.key, raw), now);
+        this.effects.apply((ref) => PatchManager.getTarget(ref), baseRaw, (fixture, ch, raw) => raws.get(fixture.root).set(ch.key, raw), now);
 
-        const highlighted = Programmer.highlight ? new Set(Programmer.selection) : null;
+        const highlighted = this._highlightedChannels();
         const next = new Map();
         const uni = (u) => {
             if (!next.has(u)) next.set(u, new Uint8Array(512));
@@ -147,11 +160,12 @@ class ConsoleEngine {
 
         patch.forEach(fixture => {
             const m = raws.get(fixture);
-            const hl = highlighted && highlighted.has(fixture.fid);
+            const hl = highlighted.get(fixture);
+            if (hl) hl.forEach(ch => { if (ch.highlight !== null && ch.highlight !== undefined) m.set(ch.key, ch.highlight); });
+            VirtualDimmer.apply(fixture, m, Masters.level);
             fixture.channels.forEach(ch => {
-                let raw = m.get(ch.key);
-                if (hl && ch.highlight !== null && ch.highlight !== undefined) raw = ch.highlight;
-                raw = fixture.outputRaw(ch, raw);
+                if (!ch.offsets.length) return;
+                const raw = fixture.outputRaw(ch, m.get(ch.key));
                 const bytes = GDTFParser.splitBytes(raw, ch.bytes);
                 fixture.getChannelAddresses(ch).forEach((addr, i) => {
                     if (addr.address < 1 || addr.address > 512) return;

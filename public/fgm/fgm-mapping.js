@@ -40,6 +40,7 @@ class FGMMapping {
         const CF = GLOBAL_TYPES.CONTEXT_FIELDS;
         switch (field.getType()) {
             case CF.FADER:
+                return [T.ATTRIBUTE, T.EXECUTOR, T.GRAND_MASTER];
             case CF.ENCODER:
                 return [T.ATTRIBUTE];
             case CF.XY_PAD:
@@ -72,7 +73,9 @@ class FGMMapping {
             fixtures: 'Fixture Select',
             programmerKeys: 'Programmer Keys',
             pool: 'Pool (Groups / Presets)',
-            channelSets: 'Channel Sets'
+            channelSets: 'Channel Sets',
+            executor: 'Executor (Sequence)',
+            grandMaster: 'Grand Master'
         }[type] || type;
     }
 
@@ -87,6 +90,7 @@ class FGMMapping {
             case T.WHEEL: return `${this.attributeLabel(a.attribute)} Wheel`;
             case T.POOL: return FGMPools.getType(a.pool)?.label || null;
             case T.CHANNEL_SETS: return `${this.attributeLabel(a.attribute)} Sets`;
+            case T.EXECUTOR: return Sequences.get(a.slot)?.name || `Sequence ${a.slot}`;
             default: return this.typeLabel(a.type);
         }
     }
@@ -110,6 +114,10 @@ class FGMMapping {
                 return `${FGMPools.getType(a.pool)?.label || a.pool} Pool`;
             case this.TYPES.CHANNEL_SETS:
                 return `${this.attributeLabel(a.attribute)} Sets`;
+            case this.TYPES.EXECUTOR:
+                return `Executor · Seq ${a.slot}`;
+            case this.TYPES.GRAND_MASTER:
+                return 'Grand Master';
             default:
                 return a.type;
         }
@@ -158,9 +166,10 @@ class FGMMapping {
                 line = `XYPad ${loc} At pan ${this._num(field.pan)} tilt ${this._num(field.tilt)}`;
                 break;
             case CF.COLOR_MAP_INPUT: {
-                const c = field.getColors();
+                const key = { white: 'w', amber: 'a', uv: 'u' };
                 const b = (v) => Math.round(Math.max(0, Math.min(255, Number(v) || 0)));
-                line = `ColorMap ${loc} At r ${b(c.r)} g ${b(c.g)} b ${b(c.b)} w ${b(c.white)} a ${b(c.amber)} u ${b(c.uv)}`;
+                const parts = Object.entries(field.getEditedColors()).map(([k, v]) => `${key[k] || k} ${b(v)}`);
+                line = `ColorMap ${loc} At ${parts.join(' ')}`;
                 break;
             }
         }
@@ -240,7 +249,7 @@ class FGMMapping {
 
     static _buildSetupPresets(field) {
         field.clearAllPresets();
-        field.scrollY = 0;
+        this._resetScrollFor(field, 'setup');
         field.addPresets(...this.setupOptions().map(o =>
             new HCWPreset(o.label).setDefaultColor(o.color).setData({ _setupAssign: o.assign })
         ));
@@ -267,14 +276,25 @@ class FGMMapping {
         await this.set(field.getLocationId(), assignment);
     }
 
+    static _shownIn = new WeakMap();
+
+    /* Tiles are rebuilt on every selection / pool change: only new content starts at the top. */
+    static _resetScrollFor(field, content) {
+        if (this._shownIn.get(field) === content) return;
+        this._shownIn.set(field, content);
+        field.scrollY = 0;
+    }
+
     static _buildPresets(field, a) {
         field.clearAllPresets();
-        field.scrollY = 0;
+        this._resetScrollFor(field, [a.type, a.pool, a.attribute].join('|'));
+        /* Added in one go: every addPresets call redraws and clamps the scroll to the tiles there are. */
+        const presets = [];
 
         switch (a.type) {
             case this.TYPES.FIXTURES:
                 PatchManager.getAllFixtures().forEach(f => {
-                    field.addPresets(new HCWPreset(`${f.fid} ${f.name}`)
+                    presets.push(new HCWPreset(`${f.fid} ${f.name}`)
                         .setDefaultColor(GS.MENU_BUTTONS.FIXTURE)
                         .setData({ _fixtureSelect: f.fid }));
                 });
@@ -282,7 +302,7 @@ class FGMMapping {
 
             case this.TYPES.PROGRAMMER_KEYS:
                 this.PROGRAMMER_KEYS.forEach(k => {
-                    field.addPresets(new HCWPreset(k.label)
+                    presets.push(new HCWPreset(k.label)
                         .setDefaultColor(k.color || (k.key === 'clear' ? GS.MENU_BUTTONS.DANGER : GS.MENU_BUTTONS.DEFAULT))
                         .setData({ _programmerKey: k.key }));
                 });
@@ -294,7 +314,7 @@ class FGMMapping {
                     const item = FGMPools.getSlot(a.pool, slot);
                     const preset = new HCWPreset(FGMPools.slotLabel(a.pool, item, slot));
                     if (Pools.isSequencePool(a.pool)) preset.setProgress(FGMSequences.tileProgress(slot));
-                    field.addPresets(preset
+                    presets.push(preset
                         .setId(slot)
                         .setDefaultColor(FGMPools.tileColor(a.pool, item))
                         .setData({ _poolSlot: { pool: a.pool, slot } }));
@@ -304,12 +324,13 @@ class FGMMapping {
 
             case this.TYPES.CHANNEL_SETS:
                 this.collectChannelSets(a.attribute).forEach(s => {
-                    field.addPresets(new HCWPreset(s.name)
+                    presets.push(new HCWPreset(s.name)
                         .setDefaultColor(s.color || GS.MENU_BUTTONS.DEFAULT)
                         .setData({ _channelSet: { attribute: a.attribute, set: s.name, fids: s.fids } }));
                 });
                 break;
         }
+        field.addPresets(...presets);
     }
 
     static collectChannelSets(attribute) {
@@ -435,7 +456,76 @@ class FGMMapping {
             if (event === 'changed') this._rebuildPresets = true;
             this.queueFeedback();
         });
-        if (typeof Sequences !== 'undefined') Sequences.on((event) => { if (event === 'values') this.queueFeedback(); });
+        Sequences.on((event) => {
+            if (event === 'values') this.queueFeedback();
+            else this.refreshMasters();
+        });
+        Masters.on(() => {
+            this.refreshMasters();
+            this.queueFeedback();
+        });
+    }
+
+    /* Executor and grand master faders follow the playback, which changes much more often than the rest. */
+    static refreshMasters() {
+        const T = this.TYPES;
+        HCWDB.getWindows().forEach(win => {
+            const field = win.getContextField && win.getContextField();
+            if (!field || field.getType() !== GLOBAL_TYPES.CONTEXT_FIELDS.FADER) return;
+            const a = this.get(field.getLocationId());
+            if (a && (a.type === T.EXECUTOR || a.type === T.GRAND_MASTER)) this.refreshField(field);
+        });
+        const pages = HCWDB.getContextFieldByLocationId(GLOBAL_CORE.CONTEXT_FIELDS.PAGE_MENU.LOCATION_ID);
+        const dark = Masters.blackout ? 'BLACKOUT' : Masters.grandMaster < 1 ? `GM ${Math.round(Masters.grandMaster * 100)} %` : null;
+        if (pages) pages.setTag(dark, Masters.blackout ? GS.MAPPING.TAG_ARMED : GS.MAPPING.TAG_NOTE);
+        this._redraw();
+    }
+
+    static _executorControls(slot) {
+        const S = GS.FIELDS.SEQUENCE_EDITOR;
+        const seq = Sequences.get(slot);
+        const run = Sequences.playbackOf(slot);
+        const info = FGMSequences.phaseInfo(run);
+        const cue = run && seq ? seq.cues[run.index] : null;
+        const state = !info || info.phase === 'on' || info.phase === 'release' ? '' : ` ${info.text}`;
+        const off = !seq || !seq.cues.length;
+        return {
+            title: `${slot} ${seq ? seq.name : 'empty'}`,
+            status: !seq ? 'no sequence' : !run ? 'off' : run.releasing ? info.text : `${run.cueNo} ${cue && !run.held ? cue.name : ''}${state}`,
+            statusColor: info ? info.color : null,
+            progress: info ? info.value : 0,
+            buttons: [
+                { key: 'back', label: '◀ Back', short: '◀', color: S.BUTTON_BACK, disabled: !run || run.releasing },
+                { key: 'go', label: 'Go ▶', short: 'Go', color: S.BUTTON_GO, disabled: off, main: true },
+                { key: 'pause', label: '⏸ Pause', short: '⏸', color: S.BUTTON_PAUSE, disabled: !run, active: !!(run && run.paused) },
+                { key: 'off', label: 'Off', color: S.BUTTON_OFF, disabled: !run || run.releasing },
+                { key: 'flash', label: 'Flash', color: S.BUTTON_FLASH, disabled: off, active: !!(run && run.flash), main: true, wide: true }
+            ]
+        };
+    }
+
+    static _grandMasterControls() {
+        const dark = Masters.blackout;
+        return {
+            title: 'Grand Master',
+            status: dark ? 'BLACKOUT' : 'all lights',
+            statusColor: dark ? GS.STATUS.ERROR : null,
+            progress: dark ? 1 : 0,
+            buttons: [{ key: 'blackout', label: 'Blackout', color: GS.FIELDS.SEQUENCE_EDITOR.BUTTON_OFF, active: dark, activeColor: GS.STATUS.ERROR, main: true, wide: true }]
+        };
+    }
+
+    static faderButton(field, key, down) {
+        const a = this.get(field.getLocationId());
+        if (!a) return;
+        if (a.type === this.TYPES.GRAND_MASTER) {
+            if (down && key === 'blackout') ConsoleLink.command('Blackout toggle');
+            return;
+        }
+        if (a.type !== this.TYPES.EXECUTOR) return;
+        if (key === 'flash') ConsoleLink.command(`Seq ${a.slot} Flash ${down ? 'on' : 'off'}`);
+        else if (key === 'title') { if (!down) FGMSequences.openModal({ slot: a.slot }); }
+        else if (down) ConsoleLink.command(`Seq ${a.slot} ${key[0].toUpperCase()}${key.slice(1)}`);
     }
 
     static queueFeedback() {
@@ -494,6 +584,7 @@ class FGMMapping {
     static refreshField(field, rebuildPresets = false) {
         const a = this.get(field.getLocationId());
         if (typeof field.setTag === 'function') field.setTag(a ? this.describe(a) : null);
+        if (typeof field.setControls === 'function') field.setControls(null);
         if (!a) {
             if (field.getType() === GLOBAL_TYPES.CONTEXT_FIELDS.PRESETS && Array.isArray(field.presets)
                 && !(field.presets.length && field.presets.every(p => this._isSetupPreset(p)))) {
@@ -526,8 +617,15 @@ class FGMMapping {
                 const r = Programmer.getAttributeState('ColorAdd_R', null, this._outputRaw);
                 const g = Programmer.getAttributeState('ColorAdd_G', null, this._outputRaw);
                 const b = Programmer.getAttributeState('ColorAdd_B', null, this._outputRaw);
+                const extra = (attribute) => {
+                    const state = Programmer.getAttributeState(attribute, null, this._outputRaw);
+                    return state ? Math.round(state.norm * 255) : 0;
+                };
                 if (r && g && b && typeof field.setColor === 'function') {
-                    field.setColor({ r: Math.round(r.norm * 255), g: Math.round(g.norm * 255), b: Math.round(b.norm * 255) });
+                    field.setColor({
+                        r: Math.round(r.norm * 255), g: Math.round(g.norm * 255), b: Math.round(b.norm * 255),
+                        white: extra('ColorAdd_W'), amber: extra('ColorAdd_A'), uv: extra('ColorAdd_UV')
+                    });
                 } else if (!r && !g && !b) {
                     this._showControlValue(field);
                 }
@@ -543,6 +641,14 @@ class FGMMapping {
                 else this._showControlValue(field);
                 break;
             }
+            case this.TYPES.EXECUTOR:
+                field.setControls(this._executorControls(a.slot));
+                if (!dragging) field.value = Masters.sequence(a.slot);
+                break;
+            case this.TYPES.GRAND_MASTER:
+                field.setControls(this._grandMasterControls());
+                if (!dragging) field.value = Masters.grandMaster;
+                break;
             case this.TYPES.FIXTURES:
             case this.TYPES.PROGRAMMER_KEYS:
             case this.TYPES.CHANNEL_SETS:
@@ -586,9 +692,10 @@ class FGMMapping {
             const d = p.getData() || {};
             let on = false;
             p.setFlashing(false);
-            if (d._fixtureSelect !== undefined) on = Programmer.isSelected(d._fixtureSelect);
+            if (d._fixtureSelect !== undefined) on = Programmer.isSelected(d._fixtureSelect) || Programmer.hasSelectedCells(d._fixtureSelect);
             else if (d._poolSlot) on = FGMPools.isActive(d._poolSlot.pool, d._poolSlot.slot);
             else if (d._programmerKey === 'highlight') on = Programmer.highlight;
+            else if (d._programmerKey === 'blackout') { on = Masters.blackout; p.setFlashing(on); }
             else if (['store', 'make', 'delete', 'label', 'move', 'inside'].includes(d._programmerKey)) {
                 on = !!FGMPools.armed && FGMPools.armed.action === d._programmerKey;
                 p.setFlashing(on);

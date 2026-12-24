@@ -67,6 +67,9 @@ class FixturePatchManager {
 
         const fixtures = [];
         const errors = [];
+        const baseName = (name || type.shortName || type.name).trim();
+        const numbered = !name || count > 1;
+        const firstNumber = numbered ? this._highestNameNumber(baseName) + 1 : 1;
 
         for (let i = 0; i < count; i++) {
             while (this._fixtures.has(nextFid)) nextFid++;
@@ -74,7 +77,7 @@ class FixturePatchManager {
 
             const patch = this._createPatch({
                 fid: nextFid,
-                name: name ? (count > 1 ? `${name} ${i + 1}` : name) : `${type.shortName || type.name} ${i + 1}`,
+                name: numbered ? `${baseName} ${firstNumber + i}` : baseName,
                 typeKey,
                 modeName: mode.name,
                 universe: pos.universe,
@@ -91,8 +94,19 @@ class FixturePatchManager {
             pos = { universe: pos.universe, address: pos.address + footprint };
         }
 
+        this._sort();
         this._emit('patchChanged', { added: fixtures.map(f => f.fid) });
         return { fixtures, errors };
+    }
+
+    _highestNameNumber(baseName) {
+        let highest = 0;
+        this._fixtures.forEach(f => {
+            if (!String(f.name).startsWith(`${baseName} `)) return;
+            const rest = f.name.slice(baseName.length + 1);
+            if (/^\d+$/.test(rest)) highest = Math.max(highest, Number(rest));
+        });
+        return highest;
     }
 
     updateFixture(fid, changes) {
@@ -127,6 +141,51 @@ class FixturePatchManager {
 
     getAllFixtures() {
         return [...this._fixtures.values()];
+    }
+
+    /* A fixture (101) or one of its cells ("101.3"). */
+    getTarget(ref) {
+        const r = FixturePatch.parseRef(ref);
+        const fixture = r && this._fixtures.get(r.fid);
+        if (!fixture) return null;
+        return r.cell === null ? fixture : fixture.getCell(r.cell);
+    }
+
+    /* Every fixture split into its cells, fixtures without cells as they are. */
+    getAllUnits() {
+        return this.getAllFixtures().flatMap(f => (f.cells.length ? f.cells : [f]));
+    }
+
+    /* Is this fixture / cell in the list: itself, through its fixture or with all of its cells? */
+    refsCover(refs, target) {
+        return refs.includes(target.ref)
+            || (!!target.parent && refs.includes(target.parent.ref))
+            || (target.cells.length > 0 && target.cells.every(c => refs.includes(c.ref)));
+    }
+
+    /*
+     * Changes a list of refs ('replace' | 'add' | 'remove' | 'toggle'). A fixture
+     * and its cells are never in the list together: adding the fixture replaces
+     * its cells, taking one cell out of a fixture leaves the other cells.
+     */
+    combineRefs(current, refs, mode = 'replace') {
+        let next = mode === 'replace' ? [] : [...current];
+        (Array.isArray(refs) ? refs : [refs]).forEach(ref => {
+            const target = this.getTarget(ref);
+            if (!target) return;
+            const whole = target.parent ? next.indexOf(target.parent.ref) : -1;
+            const isIn = this.refsCover(next, target);
+            const cellRefs = new Set(target.cells.map(c => c.ref));
+
+            if (mode === 'remove' || (mode === 'toggle' && isIn)) {
+                if (whole > -1) next.splice(whole, 1, ...target.parent.cells.map(c => c.ref).filter(r => r !== target.ref));
+                else next = next.filter(r => r !== target.ref && !cellRefs.has(r));
+            } else if (!isIn) {
+                next = next.filter(r => !cellRefs.has(r));
+                next.push(target.ref);
+            }
+        });
+        return next;
     }
 
     get count() {
@@ -214,6 +273,11 @@ class FixturePatchManager {
             this._sort();
             this._emit('patchChanged', {});
         }
+    }
+
+    /* Undo / Redo of the patch, the fixture types stay as they are. */
+    restorePatch(entries) {
+        this.hydrate({ patch: entries });
     }
 
     on(callback) {

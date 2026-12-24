@@ -93,13 +93,6 @@ class HCWTableField extends HCWBaseField {
         return this;
     }
 
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
-    }
-
     setRenderMode(mode) {
         this.renderMode = mode;
         this.updateFrame();
@@ -128,7 +121,11 @@ class HCWTableField extends HCWBaseField {
                 this._dragLastY = mouseY;
             }
         } else if (type === 'mouseup') {
-            if (this._potentialClick) {
+            const click = this._potentialClick && this._clickStartY >= this._contentTop();
+            this._dragLastY = null;
+            this._potentialClick = false;
+
+            if (click) {
                 const clickX = this._clickStartX;
                 const clickY = this._clickStartY;
 
@@ -164,14 +161,17 @@ class HCWTableField extends HCWBaseField {
                     this.emitAction(GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_ADD);
                 }
             }
-
-            this._dragLastY = null;
-            this._potentialClick = false;
         } else if (type === 'scroll') {
             this.scrollY -= deltaY;
             this._clampScroll();
             this.updateFrame();
         }
+    }
+
+    /* Rows scroll underneath the title and header, only below them they can be tapped. */
+    _contentTop() {
+        const head = this.renderMode === 'table' ? this.titleHeight + this.headerHeight : 0;
+        return (this.renderProps.startY || 0) + head;
     }
 
     _clampScroll() {
@@ -348,13 +348,13 @@ class HCWTableField extends HCWBaseField {
                 if (colIndex === 0) {
                     ctx.fillStyle = colors.listHeaderText;
                     ctx.font = GS.FONTS.TITLE;
-                    ctx.fillText(cell, w.x + pad, lineY);
+                    ctx.fillText(this._fit(ctx, cell, w.sx - pad * 2), w.x + pad, lineY);
                 } else {
                     ctx.fillStyle = colors.listLabelText;
                     ctx.font = GS.FONTS.MONO_READOUT;
-                    ctx.fillText(`${header}:`, w.x + pad, lineY);
+                    ctx.fillText(this._fit(ctx, `${header}:`, 96), w.x + pad, lineY);
                     ctx.fillStyle = colors.cellText;
-                    ctx.fillText(cell, w.x + pad + 100, lineY);
+                    ctx.fillText(this._fit(ctx, cell, w.sx - pad * 2 - 100), w.x + pad + 100, lineY);
                 }
 
                 this.renderProps.cells.push({

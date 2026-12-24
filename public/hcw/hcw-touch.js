@@ -14,8 +14,14 @@ class HCWInteraction {
         )
     }
 
+    /* Windows are drawn in array order, so the last hit is the one on top. */
+    static topWindowAt(mouseX, mouseY) {
+        const hits = this._windowsFilteredByMouseCoords(mouseX, mouseY);
+        return hits[hits.length - 1] || null;
+    }
+
     static getWindowPartByCords(mouseX, mouseY) {
-        const window = this._windowsFilteredByMouseCoords(mouseX, mouseY)[0];
+        const window = this.topWindowAt(mouseX, mouseY);
 
         if (!window) return {
             window: null,
@@ -64,25 +70,18 @@ class HCWInteraction {
         return windowPartResults.parts.includes('right');
     }
 
-    static _windowContextFilteredByMouseCoords(mouseX, mouseY) {
-        return HCW.windows.filter(window =>
-            window.contextwindow.x < mouseX &&
-            window.contextwindow.x2 > mouseX &&
-            window.contextwindow.y < mouseY &&
-            window.contextwindow.y2 > mouseY && window.hidden == false
-        )
-    }
-
     static getContextHitByCords(mouseX, mouseY) {
-        const windows = this._windowContextFilteredByMouseCoords(mouseX, mouseY);
-        if (!windows || windows.length === 0) return { window: null, field: null };
-        let window = windows[0];
+        const window = this.topWindowAt(mouseX, mouseY);
+        if (!window) return { window: null, field: null };
 
-        if (window.contextfield) {
+        const c = window.contextwindow;
+        const insideContext = c.x < mouseX && c.x2 > mouseX && c.y < mouseY && c.y2 > mouseY;
+
+        if (insideContext && window.contextfield) {
             const field = window.contextfield;
             const rp = field.renderProps;
 
-            if (!rp || rp.startX === null) return;
+            if (!rp || rp.startX === null) return { window, field: null };
             if (mouseX >= rp.startX && mouseX <= rp.endX &&
                 mouseY >= rp.startY && mouseY <= rp.endY) {
                 return { window, field };
@@ -215,6 +214,9 @@ class HCWWindowActions {
 }
 
 class HCWBackgroundActions {
+    /* A finger never lifts exactly where it landed: below this distance (px) it is a tap. */
+    static get MIN_DRAG() { return 12; }
+
     static backgroundPressed() {
         return HCW.pointer.backgroundPress;
     }
@@ -227,7 +229,9 @@ class HCWBackgroundActions {
     static backgroundClickEnd() {
         if (!HCW.pointer.backgroundPress) return;
 
-        if (HCW.pointer.backgroundDragSizeX !== 0 && HCW.pointer.backgroundDragSizeY !== 0) {
+        const dragX = Math.abs(HCW.pointer.backgroundDragSizeX);
+        const dragY = Math.abs(HCW.pointer.backgroundDragSizeY);
+        if (dragX > 0 && dragY > 0 && Math.max(dragX, dragY) >= this.MIN_DRAG) {
             if (typeof FGMEvents !== 'undefined' && FGMEvents.backgroundBoxDrag) {
                 let finalX = Math.min(HCW.pointer.backgroundStartX, HCW.pointer.backgroundStartX + HCW.pointer.backgroundDragSizeX);
                 let finalY = Math.min(HCW.pointer.backgroundStartY, HCW.pointer.backgroundStartY + HCW.pointer.backgroundDragSizeY);
@@ -477,12 +481,16 @@ class HCWTouch {
 
         const contextHit = HCWInteraction.getContextHitByCords(mouseX, mouseY);
         if (contextHit.field) {
-            contextHit.field._interaction({ type: 'scroll', deltaY: e.deltaY });
+            contextHit.field._interaction({ type: 'scroll', deltaY: e.deltaY, deltaX: e.deltaX });
             HCWRender.updateFrame();
         }
     }
 
     static _handleKeyDown(e) {
+        if (typeof FGMCommandLine !== 'undefined' && FGMCommandLine.takesKeys(HCW.pointer.focusedField)) {
+            if (FGMCommandLine.keyPressed(e)) e.preventDefault();
+            return;
+        }
         if (HCW.pointer.focusedField && HCW.pointer.focusedField._interaction) {
             HCW.pointer.focusedField._interaction({
                 type: 'keydown',

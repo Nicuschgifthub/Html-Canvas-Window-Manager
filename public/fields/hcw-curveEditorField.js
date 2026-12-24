@@ -228,14 +228,6 @@ class HCWCurveEditorField extends HCWBaseField {
         this._setPoints(next, true);
     }
 
-    _fit(ctx, text, maxWidth) {
-        text = String(text ?? '');
-        if (maxWidth <= 4) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
-        return text + '…';
-    }
-
     render(w) {
         const ctx = HCW.ctx;
         if (!ctx) return;
