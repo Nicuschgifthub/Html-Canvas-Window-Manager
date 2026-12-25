@@ -57,6 +57,18 @@ class ParkCore {
         return n ? `${n} parked light${n === 1 ? ' stays' : 's stay'} as ${n === 1 ? 'it is' : 'they are'}` : '';
     }
 
+    /* Said after lights were parked during a Blackout: they stay dark, but for those the programmer kept on. */
+    darkNote(refs) {
+        if (!Masters.blackout) return '';
+        const fids = [...new Set(this._targets(refs).map(target => target.fid))];
+        const dark = fids.filter(fid => PatchManager.getFixture(fid).masterDimmers.some(ch => {
+            const e = this.of(fid)?.[ch.key];
+            return e && e.raw <= (ch.functions[e.fnIndex]?.dmxFrom || 0);
+        }));
+        if (!dark.length) return '';
+        return dark.length === fids.length ? ' dark, Blackout is on' : `, ${dark.length} of them dark because Blackout is on`;
+    }
+
     _targets(refs) {
         return [].concat(refs).map(ref => PatchManager.getTarget(ref)).filter(Boolean);
     }

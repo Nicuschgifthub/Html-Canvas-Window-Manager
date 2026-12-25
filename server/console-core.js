@@ -5,6 +5,7 @@
 
 globalThis.CONSOLE_AUTHORITY = true;
 
+require('../public/global-core.js');
 require('../public/global-types.js');
 require('../public/fixture/gdtf-xml.js');
 require('../public/fixture/gdtf-parser.js');

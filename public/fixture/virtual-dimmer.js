@@ -134,15 +134,19 @@ class VirtualDimmer {
         };
     }
 
-    /* The grand master scales every light once, but no dimmer in `held` (parked). */
+    /*
+     * The grand master scales every light once, but no dimmer in `held` (parked).
+     * `master` is one level for all dimmers or a function that gives the one of a channel.
+     */
     static dim(fixture, values, master, held = null) {
         const read = (ch) => values.get(ch.key) ?? ch.default;
-        if (master < 1) fixture.masterDimmers.forEach(ch => {
-            if (held && held[ch.key]) return;
+        fixture.masterDimmers.forEach(ch => {
+            const level = typeof master === 'function' ? master(ch) : master;
+            if (level >= 1 || (held && held[ch.key])) return;
             const raw = read(ch);
             const { fn } = fixture.decodeValue(ch, raw, read);
-            if (fn && fn.attribute === 'Dimmer') values.set(ch.key, FixturePatch.normToRaw(fn, FixturePatch.rawToNorm(fn, raw) * master));
-            else if (master <= 0) values.set(ch.key, ch.functions.find(f => f.attribute === 'Dimmer').dmxFrom);
+            if (fn && fn.attribute === 'Dimmer') values.set(ch.key, FixturePatch.normToRaw(fn, FixturePatch.rawToNorm(fn, raw) * level));
+            else if (level <= 0) values.set(ch.key, ch.functions.find(f => f.attribute === 'Dimmer').dmxFrom);
         });
     }
 

@@ -90,6 +90,12 @@ _DEFS_STORE.add('window-settings', (input) => {
             onPress: () => FGMFixtureSheet.toggleChildren(targetContext)
         },
         {
+            label: "Update rate",
+            _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.VIEWER_3D,
+            getValue: () => FGMStageView.rateText(targetContext.updateRate),
+            onPress: () => FGMStageView.chooseRate(targetContext)
+        },
+        {
             label: "Fader Value",
             _isNumeric: true,
             _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.FADER,

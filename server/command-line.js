@@ -197,7 +197,7 @@ class CommandLine {
             const mode = this.word('on', 'off', 'toggle');
             return () => {
                 Masters.setBlackout(mode === 'on' ? true : mode === 'off' ? false : undefined);
-                return `Blackout ${Masters.blackout ? 'on' : 'off'}${Masters.blackout && Park.note() ? `, ${Park.note()}` : ''}`;
+                return `Blackout ${Masters.blackout ? 'on' : 'off'}${Masters.blackout && Masters.blackoutNote() ? `, ${Masters.blackoutNote()}` : ''}`;
             };
         }
         if (this.word('gm', 'grandmaster', 'grand')) {
@@ -515,7 +515,7 @@ class CommandLine {
             if (typeof done === 'string') return `${done} parked`;
             if (release) return done ? `${what}${lights(done)} not parked any more` : label ? `${label} was not parked` : 'Nothing was parked';
             if (!done) CommandLine.fail(`These lights have no ${label}`);
-            return `${what}${lights(done)} parked${Masters.blackout ? ' dark, Blackout is on' : ''}`;
+            return `${what}${lights(done)} parked${Park.darkNote(refs)}`;
         }).join(' · ');
     }
 

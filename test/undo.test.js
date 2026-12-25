@@ -237,6 +237,8 @@ test('the other screen has the same as a new one', async () => {
             return;
         }
         Object.assign(copy.show.memory, m.memory);
+        /* the code of the page */
+        if (m.cues) SequencesCore.prototype.hydrateCues.call({ _all: () => copy.show.memory.sequences }, m.cues);
         ['patch', 'masters'].forEach(key => { if (m[key]) copy[key] = m[key]; });
         const { set = [], del = [], selection } = m.programmer || {};
         set.forEach(v => copy.values.set(`${v[0]}|${v[1]}`, v));

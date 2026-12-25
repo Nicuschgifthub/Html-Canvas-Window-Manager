@@ -113,10 +113,7 @@ class FGMWindowSettings {
         if (GlobalActionType == GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED) return this.settingsLoop(data);
 
         if (GlobalActionType !== GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_PRESS) {
-            if (GlobalActionType == GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_ADD) {
-                if (!FGMShowHandler.usedOnOtherScreen(targetContext.getLocationId())) FGMMapping.remove(targetContext.getLocationId());
-                HCWDB.removeWindowByWindowId(targetWindow.getId());
-            }
+            if (GlobalActionType == GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_ADD) FGMShowHandler.removeWindow(targetWindow);
             HCWDB.removeWindowByWindowId(settingsWindow.getId());
             FGMShowHandler.setPageCursor();
             HCWRender.updateFrame();

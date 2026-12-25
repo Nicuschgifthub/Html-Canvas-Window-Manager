@@ -81,8 +81,9 @@ class FGMPanels {
         return { ...view, title: m && m.until > Date.now() ? `${view.title}  ·  ${m.text}` : view.title };
     }
 
+    /* The title shows it for a while. An action without a message takes the one before away. */
     static say(name, text) {
-        if (!text) return;
+        if (!text) { delete this._messages[name]; return; }
         this._messages[name] = { text, until: Date.now() + 6000 };
         setTimeout(() => this.refresh(name), 6100);
     }

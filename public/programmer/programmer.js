@@ -390,6 +390,21 @@ class FixtureProgrammer {
         return touched;
     }
 
+    /* The lights that the programmer keeps on in a Blackout: with a dimmer value, an effect on it or Highlight. Parked ones are not its own. */
+    litByHand() {
+        if (this.blind) return [];
+        const moved = new Set(SequencesCore.cueEffectChannels({ effects: Effects.list().filter(e => e.running && e.fids.length) }).map(e => e.key));
+        return this.patch.getAllFixtures().filter(f => {
+            const highlighted = this.highlight && (this.isSelected(f.ref) || this.hasSelectedCells(f.fid));
+            return f.masterDimmers.some(ch => {
+                if (Park.rawOf(f.fid, ch.key) !== undefined) return false;
+                if ((highlighted && ch.highlight > 0) || moved.has(`${f.fid}\t${ch.key}`)) return true;
+                const e = this._values.get(f.fid)?.get(ch.key);
+                return !!e && e.raw > (ch.functions[e.fnIndex]?.dmxFrom || 0);
+            });
+        }).map(f => f.fid);
+    }
+
     isChannelProgrammed(fid, channelKey) {
         return !!this._values.get(Number(fid))?.has(channelKey);
     }

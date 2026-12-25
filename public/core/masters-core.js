@@ -18,7 +18,7 @@ class MastersCore {
         return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
     }
 
-    /* What the whole rig is scaled with. */
+    /* What the whole rig is scaled with, but for the dimmers the programmer has and parked ones. */
     get level() {
         return this.blackout ? 0 : this.grandMaster;
     }
@@ -34,6 +34,12 @@ class MastersCore {
         if (!!on === this.blackout) return;
         this.blackout = !!on;
         this._emit('grandMaster', {});
+    }
+
+    /* Said with a Blackout: which lights do not go dark, '' when all of them do. */
+    blackoutNote() {
+        const n = Programmer.litByHand().length;
+        return [Park.note(), n ? `${n} light${n === 1 ? '' : 's'} in the programmer stay${n === 1 ? 's' : ''} on` : ''].filter(Boolean).join(', ');
     }
 
     static get MAX_PROGRAMMER_TIME() { return 10; }

@@ -70,6 +70,18 @@ class FGMShowLoader {
         }
     }
 
+    /* A file that was dropped on the window: the same question as with Upload. */
+    static async dropped(file) {
+        const opened = !this._field();
+        if (opened ? FGMShowHandler.isModalOpen() : this._field().win.getHiddenStatus()) {
+            Pools.fail('Close the open window first, then drop the file again');
+            return;
+        }
+        if (opened) this.open().catch(e => console.error('Show window:', e));
+        const ok = await this.handle(this._field().field, 'upload', { file });
+        if (opened && ok) GlobalInterrupter.resolveEvent(this.CLOSE_EVENT, {});
+    }
+
     static async _load() {
         if (!ConsoleLink.connected) { this._state = { ...this._state, error: null }; return; }
         try {
@@ -137,10 +149,13 @@ class FGMShowLoader {
         return true;
     }
 
+    /* Returns false when it did not work, the window shows why. */
     static async handle(field, intent, data = {}) {
+        let ok = true;
         try {
             await this._handle(field, intent, data);
         } catch (e) {
+            ok = false;
             console.error(`Show ${intent}:`, e);
             field.flash(`⚠ ${e.message || e}`);
         }
@@ -148,6 +163,7 @@ class FGMShowLoader {
         field.setData(this._collect());
         const open = this._field();
         if (open && intent !== 'close') FGMModal.showOnly(open.win);
+        return ok;
     }
 
     static async _handle(field, intent, data) {
@@ -224,16 +240,17 @@ class FGMShowLoader {
                 await FGMShowHandler.exportShowToFile();
                 return;
             case 'upload': {
-                const picked = await this._pickFile();
+                const picked = data.file || await this._pickFile();
                 if (!picked) return;
+                const show = await FGMShowHandler.readShowFile(picked);
                 const go = await this._leaveCurrent(field, {
                     title: `Upload ${picked.name}?`,
                     text: 'Every connected remote switches to the uploaded show.',
                     yes: 'Open'
                 });
                 if (!go) return;
-                const info = await FGMShowHandler.importShowFromFile(picked);
-                field.flash(`✓ loaded ${info?.name || picked.name}`, 3000);
+                const info = await Show.upload(show);
+                field.flash(`✓ loaded ${info.name}`, 3000);
                 return;
             }
         }

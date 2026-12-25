@@ -118,22 +118,31 @@ class FGMCommandLine {
         return HCWDB.getWindows().some(w => !w.getHiddenStatus() && w.getContextField() instanceof HCWCommandLineField);
     }
 
-    /* The keyboard types here while a Command Line window is on the page and no other field reads keys. */
-    static takesKeys(focused) {
-        if (!this.isVisible() || FGMShowHandler.isModalOpen()) return false;
+    /* Something is open over the page, or the chosen field reads the keys itself. */
+    static _keysTaken(focused) {
+        if (FGMShowHandler.isModalOpen()) return true;
         const reads = focused instanceof HCWKeyboardField || focused instanceof HCWNumberField;
-        return !(reads && HCWDB.getWindows().some(w => !w.getHiddenStatus() && w.getContextField() === focused));
+        return reads && HCWDB.getWindows().some(w => !w.getHiddenStatus() && w.getContextField() === focused);
+    }
+
+    /* The keyboard types here while a Command Line window is on the page. */
+    static takesKeys(focused) {
+        return this.isVisible() && !this._keysTaken(focused);
+    }
+
+    /* Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, on every page. Returns whether the key was used. */
+    static shortcut(e, focused) {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+        const k = String(e.key).toLowerCase();
+        if ((k !== 'z' && k !== 'y') || this._keysTaken(focused)) return false;
+        this.run(k === 'y' || e.shiftKey ? 'Redo' : 'Undo');
+        return true;
     }
 
     /* Returns whether the key was used. */
     static keyPressed(e) {
         const key = e.key;
-        if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-            const k = String(key).toLowerCase();
-            if (k === 'z') { this.run(e.shiftKey ? 'Redo' : 'Undo'); return true; }
-            if (k === 'y') { this.run('Redo'); return true; }
-            return false;
-        }
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) return false;
         switch (key) {
             case 'Enter': this.enter(); return true;
             case 'Escape': this.setText(''); return true;

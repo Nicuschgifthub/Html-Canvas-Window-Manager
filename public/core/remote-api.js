@@ -27,7 +27,7 @@ const REMOTE_API = {
     ArtNetNodes: ['list', 'poll', 'setNames', 'setPortAddress', 'command', 'locate', 'ipQuery', 'ipProgram'],
     Inputs: ['list', 'assign', 'clearRecent'],
     Console: ['run'],
-    Show: ['setLayout', 'addLayout', 'removeLayout', 'setGrid', 'setArtnet', 'setSacn', 'setInput', 'setSettings', 'setDescription', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'remove', 'upload', 'export']
+    Show: ['setLayout', 'removeWindow', 'addLayout', 'removeLayout', 'setGrid', 'setArtnet', 'setSacn', 'setInput', 'setSettings', 'setDescription', 'setName', 'setPageName', 'info', 'list', 'save', 'saveAs', 'newShow', 'open', 'remove', 'upload', 'export']
 };
 
 globalThis.REMOTE_API = REMOTE_API;

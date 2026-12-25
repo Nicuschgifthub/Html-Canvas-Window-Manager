@@ -17,6 +17,8 @@ class HCW3DViewerField extends HCWBaseField {
         this.camera = null;
         this.haze = 0.7;
         this.showNumbers = true;
+        /* New light values per second, see FGMStageView.RATES. */
+        this.updateRate = 10;
         /* Raster in metres and steps in degrees for moved lights, 0 = none. */
         this.snap = 0.1;
         this.turnStep = 15;

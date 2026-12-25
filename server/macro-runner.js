@@ -46,12 +46,17 @@ class MacroRunner {
         return fixture.channels.filter(ch => ch.name === name || (ch.templateGeometry && `${ch.templateGeometry}_${ch.attribute}` === name));
     }
 
-    apply(fixture, values, now, held = null) {
+    /* Calls `claim(channel)` for the channels it holds. */
+    apply(fixture, values, now, held = null, claim = () => { }) {
         const run = this._runs.get(fixture.fid);
         if (!run) return;
         const step = run.steps.find(s => now < s.until);
         if (!step) { this._runs.delete(fixture.fid); return; }
-        step.values.forEach(([key, raw]) => { if (values.has(key) && !(held && held[key])) values.set(key, raw); });
+        step.values.forEach(([key, raw]) => {
+            if (!values.has(key) || (held && held[key])) return;
+            values.set(key, raw);
+            claim({ key });
+        });
     }
 }
 

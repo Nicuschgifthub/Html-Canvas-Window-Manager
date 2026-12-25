@@ -144,15 +144,14 @@ test('flash and executor faders', () => {
 
 test('grand master and blackout reach every kind of light', () => {
     const all = () => [dim(1), bench.out(11, 'ColorAdd_R')[0], dim(21), dim(31), dim(41)];
-    bench.run('1 + 11 + 21 + 31 + 41 At Full');
+    store(1, 1, '1 + 11 + 21 + 31 + 41 At Full');
+    P.goto(1, 1); bench.wait(3000);
     assert.deepEqual(all(), [100, 100, 100, 100, 100]);
     bench.run('GM At 50');
     bench.near(all(), [50, 50, 50, 50, 50]);
     assert.equal(bench.out('41.1', 'ColorAdd_R')[0], 100, 'pixels under a master are not dimmed twice');
     bench.run('Blackout');
-    Programmer.setHighlight(true);
     assert.deepEqual(all(), [0, 0, 0, 0, 0]);
-    Programmer.setHighlight(false);
     bench.run('Blackout off'); bench.run('GM Full');
     assert.deepEqual(all(), [100, 100, 100, 100, 100]);
 });

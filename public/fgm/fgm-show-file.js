@@ -13,6 +13,7 @@ class FGMShowFile {
         this.pageCursor = this._readPageCursor();
         this.HCWClass = null;
         this._layoutSig = null;
+        this._defaultSig = null;
         this._layoutTimer = null;
         this._layoutName = this._readLayoutName();
         this._shownLayout = null;
@@ -221,7 +222,8 @@ class FGMShowFile {
             f && f.sequenceSlot ? f.sequenceSlot : null,
             f && f.viewerOptions ? f.viewerOptions : null,
             f && f.panel ? [f.panel, f.panelOptions || null, f.columnWidths || null] : null,
-            f && f.className === 'HCWNetworkField' ? f.page : null
+            f && f.className === 'HCWNetworkField' ? f.page : null,
+            f && f.updateRate ? f.updateRate : null
         ];
     }
 
@@ -240,9 +242,22 @@ class FGMShowFile {
         const sig = this.layoutSignature();
         if (sig === this._layoutSig) return;
         this._layoutSig = sig;
+        const untouched = sig === this._defaultSig;
+        this._defaultSig = null;
         const pages = this.serializeLayout();
         this._setPages(this._shownLayout, pages);
-        ConsoleLink.Show.setLayout(pages, this._shownLayout).catch(e => console.warn('Layout not sent:', e.message));
+        ConsoleLink.Show.setLayout(pages, this._shownLayout, untouched).catch(e => console.warn('Layout not sent:', e.message));
+    }
+
+    /* The server does this one itself, so that Undo brings the window back with what was assigned to it. */
+    removeWindow(window) {
+        this.checkLayout();
+        HCWDB.removeWindowByWindowId(window.getId());
+        this._layoutSig = this.layoutSignature();
+        this._setPages(this._shownLayout, this.serializeLayout());
+        ConsoleLink.Show.removeWindow(window.getId(), this._shownLayout)
+            .then(found => { if (!found) this._layoutSig = null; })
+            .catch(e => console.warn('Window not deleted:', e.message));
     }
 
     startLayoutSync() {
@@ -293,7 +308,11 @@ class FGMShowFile {
         this._fillMenus();
         this.applyPageNames();
         this.setPageCursor();
-        this._layoutSig = full && !incoming.length ? null : this.layoutSignature();
+        const sig = this.layoutSignature();
+        /* An empty show gets the two menus from here, the server does not have them yet. */
+        const built = full && !incoming.length;
+        this._layoutSig = built ? null : sig;
+        this._defaultSig = built ? sig : null;
         if (typeof FGMMapping !== 'undefined') FGMMapping.refreshAll(true);
         if (typeof FGMFixtureSheet !== 'undefined') FGMFixtureSheet.refreshAll();
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
@@ -320,6 +339,7 @@ class FGMShowFile {
         if (df.sheetOptions) field.sheetOptions = df.sheetOptions;
         if (df.sequenceSlot !== undefined) field.sequenceSlot = df.sequenceSlot;
         if (df.viewerOptions) field.viewerOptions = df.viewerOptions;
+        if (df.updateRate) field.updateRate = df.updateRate;
         if (df.panel) Object.assign(field, { panel: df.panel, panelOptions: df.panelOptions || null, columnWidths: df.columnWidths || null, _filled: false });
         if (df.className === 'HCWNetworkField' && df.page) field.page = df.page;
     }
@@ -341,22 +361,11 @@ class FGMShowFile {
         return jsonStr;
     }
 
-    async importShowJSON(json) {
-        const data = typeof json === 'string' ? JSON.parse(json) : json;
-        if (!data || typeof data !== 'object' || !data.pages) throw new Error('Invalid show file structure');
-        return ConsoleLink.Show.upload(data);
-    }
-
-    importShowFromFile(file) {
-        return new Promise((resolve, reject) => {
-            if (!file) return reject(new Error('No file provided'));
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                this.importShowJSON(e.target.result).then(resolve, reject);
-            };
-            reader.onerror = (err) => reject(err);
-            reader.readAsText(file);
-        });
+    async readShowFile(file) {
+        let data = null;
+        try { data = JSON.parse(await file.text()); } catch (e) { /* no JSON, told below */ }
+        if (!data || typeof data !== 'object' || !data.pages) throw new Error(`${file.name} is not a show file`);
+        return data;
     }
 
     loadShow() {

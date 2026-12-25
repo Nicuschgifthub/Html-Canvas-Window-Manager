@@ -45,18 +45,43 @@ class HCWRender {
         HCWCanvasDraw.drawRect(window.x, window.y, window.touchzone, window.sy, window.touchzonecolor)
     }
 
+    /* The crosses are drawn once into a picture of their own, a frame only copies it. */
     static drawGrid() {
+        const { width, height } = HCW.canvas;
+        const { pointDistanceX, pointDistanceY, crossLineLength, lineColor } = HCW.grid;
+        const key = [width, height, pointDistanceX, pointDistanceY, crossLineLength, lineColor].join('|');
+        if (key !== this._gridKey) {
+            this._gridKey = key;
+            this._buildGrid();
+        }
+        if (width && height) HCW.ctx.drawImage(this._gridPicture, 0, 0);
+    }
+
+    static _buildGrid() {
+        if (!this._gridPicture) {
+            this._gridPicture = document.createElement('canvas');
+            /* The browser can throw the picture away, e.g. when a tablet was asleep. */
+            this._gridPicture.addEventListener('contextrestored', () => {
+                this._gridKey = null;
+                this.queueFrame();
+            });
+        }
+        const { pointDistanceX, pointDistanceY, crossLineLength, lineColor } = HCW.grid;
+        const width = this._gridPicture.width = HCW.canvas.width;
+        const height = this._gridPicture.height = HCW.canvas.height;
+        const ctx = this._gridPicture.getContext('2d');
+        ctx.fillStyle = lineColor;
+
         HCW.grid.snappoints = [];
+        for (let x = 0; x < width; x += pointDistanceX) {
+            for (let y = 0; y < height; y += pointDistanceY) {
+                ctx.fillRect(x, y, pointDistanceY * crossLineLength, 1);
+                ctx.fillRect(x, y, -(pointDistanceY * crossLineLength), 1);
 
-        for (let indexX = 0; indexX < HCW.canvas.width; indexX += HCW.grid.pointDistanceX) {
-            for (let indexY = 0; indexY < HCW.canvas.height; indexY += HCW.grid.pointDistanceY) {
-                HCWCanvasDraw.drawRect(indexX, indexY, (HCW.grid.pointDistanceY * HCW.grid.crossLineLength), 1, HCW.grid.lineColor);
-                HCWCanvasDraw.drawRect(indexX, indexY, -(HCW.grid.pointDistanceY * HCW.grid.crossLineLength), 1, HCW.grid.lineColor);
+                ctx.fillRect(x, y, 1, pointDistanceX * crossLineLength);
+                ctx.fillRect(x, y, 1, -(pointDistanceX * crossLineLength));
 
-                HCWCanvasDraw.drawRect(indexX, indexY, 1, (HCW.grid.pointDistanceX * HCW.grid.crossLineLength), HCW.grid.lineColor);
-                HCWCanvasDraw.drawRect(indexX, indexY, 1, -(HCW.grid.pointDistanceX * HCW.grid.crossLineLength), HCW.grid.lineColor);
-
-                HCW.grid.snappoints.push([indexX, indexY]);
+                HCW.grid.snappoints.push([x, y]);
             }
         }
     }

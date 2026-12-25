@@ -538,9 +538,13 @@ class HCWTouch {
     }
 
     static _handleKeyDown(e) {
-        if (typeof FGMCommandLine !== 'undefined' && FGMCommandLine.takesKeys(HCW.pointer.focusedField)) {
-            if (FGMCommandLine.keyPressed(e)) e.preventDefault();
-            return;
+        if (typeof FGMCommandLine !== 'undefined') {
+            const focused = HCW.pointer.focusedField;
+            if (FGMCommandLine.shortcut(e, focused)) { e.preventDefault(); return; }
+            if (FGMCommandLine.takesKeys(focused)) {
+                if (FGMCommandLine.keyPressed(e)) e.preventDefault();
+                return;
+            }
         }
         if (HCW.pointer.focusedField && HCW.pointer.focusedField._interaction) {
             HCW.pointer.focusedField._interaction({
@@ -608,13 +612,7 @@ class HCWTouch {
             return;
         }
 
-        if (typeof FGMShowHandler !== 'undefined' && typeof FGMShowHandler.importShowFromFile === 'function') {
-            FGMShowHandler.importShowFromFile(file).then(show => {
-                console.log(`%c Show File Loaded Successfully: ${file.name}`, 'background: #00ff95; color: #000; font-size: 14px; font-weight: bold; padding: 4px 8px; border-radius: 4px;');
-            }).catch(err => {
-                console.error("Failed to load dropped show file:", err);
-            });
-        }
+        FGMShowLoader.dropped(file).catch(err => console.error('Show import failed:', err));
     }
 
     static setupListener() {

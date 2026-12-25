@@ -23,11 +23,47 @@ class FGMStageView {
         Sequences.on(queue);
         Scenery.on(queue);
         DMXOutput.on((event) => { if (event === 'frame') queue(); });
-        setInterval(() => { if (this._scene && this._scene.moves && this.visible()) HCWRender.updateFrame(); }, 50);
+        setInterval(() => ConsoleLink.wantValues(this.wantedRate()), 250);
+        this._animate();
+    }
+
+    /* Strobes, turning gobos and prisms. */
+    static _animate() {
+        if (this._scene && this._scene.moves && this.visible()) HCWRender.queueFrame();
+        setTimeout(() => this._animate(), 1000 / Math.max(20, this.wantedRate()));
+    }
+
+    static _views() {
+        return HCWDB.getWindows().filter(w => !w.getHiddenStatus() && w.getContextField() instanceof HCW3DViewerField).map(w => w.getContextField());
     }
 
     static visible() {
-        return HCWDB.getWindows().some(w => !w.getHiddenStatus() && w.getContextField() instanceof HCW3DViewerField);
+        return this._views().length > 0;
+    }
+
+    /* ---- how often the lights get new values, a setting of every 3D window ---- */
+
+    /* The last one is as fast as DMX can be. */
+    static get RATES() { return [10, 20, 30, 44]; }
+
+    /* The fastest view on the page decides. Everything else is fine with the slowest. */
+    static wantedRate() {
+        const slowest = this.RATES[0];
+        return Math.max(slowest, ...(document.hidden ? [] : this._views().map(f => Number(f.updateRate) || slowest)));
+    }
+
+    static rateText(rate) {
+        const dmx = Number(DMXOutput.getSettings().rate) || 30;
+        if (rate === this.RATES.at(-1)) return `Every DMX frame (${dmx} per second)`;
+        return `${rate} per second${rate > dmx ? ` (DMX makes ${dmx})` : ''}`;
+    }
+
+    static async chooseRate(field) {
+        const rate = await FGMModal.choose({
+            title: 'New light values in this 3D view',
+            options: this.RATES.map(value => ({ label: this.rateText(value), value, selected: value === field.updateRate }))
+        });
+        if (rate) field.updateRate = rate;
     }
 
     static queueRedraw() {

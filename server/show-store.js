@@ -100,6 +100,8 @@ class ShowStore {
     }
 
     save() {
+        /* What changed until now is in the file, only later changes are unsaved again. */
+        this._emit('saving', {});
         if (!this.fileName) this.fileName = this._freeFileName(this.show.name);
         fs.mkdirSync(this.dir, { recursive: true });
         const file = this._path(this.fileName);

@@ -150,3 +150,4 @@ class GLOBAL_CORE {
 }
 
 const GC = GLOBAL_CORE;
+globalThis.GLOBAL_CORE = GLOBAL_CORE;

@@ -20,6 +20,7 @@ class ConsoleLinkClient {
         this.nextRetryAt = null;
         this._types = new Map();
         this._waiting = null;
+        this._viewRate = null;
     }
 
     retryNow() {
@@ -55,6 +56,7 @@ class ConsoleLinkClient {
 
         ws.onopen = () => {
             this.connected = true;
+            this._viewRate = null;
             this._retryMs = 1000;
             console.log('%c Console server connected ', 'background:#00ff95;color:#000');
             this._emit('connection', { connected: true });
@@ -93,6 +95,11 @@ class ConsoleLinkClient {
 
     command(line) {
         if (!this.send({ type: 'cmd', line })) console.warn(`Not connected — "${line}" dropped`);
+    }
+
+    /* How many times per second this screen wants the light values. */
+    wantValues(rate) {
+        if (rate !== this._viewRate && this.send({ type: 'view', rate })) this._viewRate = rate;
     }
 
     call(target, method, args = []) {
@@ -210,6 +217,7 @@ class ConsoleLinkClient {
         } else {
             if (msg.show) Object.assign(show, msg.show);
             if (msg.memory) Object.assign(show.memory, msg.memory);
+            if (msg.cues) Sequences.hydrateCues(msg.cues);
             if (msg.file) this.file = msg.file;
         }
 
@@ -229,7 +237,7 @@ class ConsoleLinkClient {
         if (msg.full || 'mapping' in mem) Mapping.notify('mapping');
         else if ('controlValues' in mem) Mapping.notify('values');
         if (msg.full || 'pools' in mem) Pools._emit('changed', { reason: 'server' });
-        if (msg.full || 'sequences' in mem) Sequences.notify();
+        if (msg.full || msg.cues) Sequences.notify();
 
         if (msg.full) FGMShowHandler.applyLayout(FGMShowHandler.getPages(), true);
         else if (msg.pages || msg.layouts) FGMShowHandler.layoutsChanged(msg);

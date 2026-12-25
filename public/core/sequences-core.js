@@ -121,6 +121,11 @@ class SequencesCore {
         return show.memory.sequences;
     }
 
+    /* slot → sequence */
+    all() {
+        return this._all();
+    }
+
     list() {
         return Object.keys(this._all())
             .map(Number).filter(Number.isFinite).sort((a, b) => a - b)
@@ -146,7 +151,7 @@ class SequencesCore {
         const all = this._all();
         if (!all[String(slot)]) {
             all[String(slot)] = { name: String(name || `Sequence ${slot}`), settings: { ...SequencesCore.DEFAULT_SETTINGS }, timing: SequencesCore.TIMING_VERSION, cues: [] };
-            this._changed();
+            this._changed(slot);
         }
         return all[String(slot)];
     }
@@ -155,7 +160,7 @@ class SequencesCore {
         delete this._all()[String(slot)];
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
         Masters.removeSequence(slot);
-        this._changed();
+        this._changed(slot);
         return true;
     }
 
@@ -177,7 +182,7 @@ class SequencesCore {
         const copy = JSON.parse(JSON.stringify(seq));
         copy.name = PoolsCore.copyName(seq.name);
         this._all()[String(to)] = copy;
-        this._changed();
+        this._changed(to);
         if (typeof Playback !== 'undefined') Playback.cueChanged(to);
         return true;
     }
@@ -202,7 +207,7 @@ class SequencesCore {
         if (changes.settings && typeof changes.settings === 'object') {
             seq.settings = { ...SequencesCore.DEFAULT_SETTINGS, ...(seq.settings || {}), ...changes.settings };
         }
-        this._changed();
+        this._changed(slot);
         if (changes.settings && typeof Playback !== 'undefined') Playback.cueChanged(slot);
         return seq;
     }
@@ -260,7 +265,7 @@ class SequencesCore {
             seq.cues.push({ no: cueNo, name: `Cue ${cueNo}`, trig: 'go', time: 0, fade: 0, delay: 0, ...content });
             this._sort(seq);
         }
-        this._changed();
+        this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { stored: cueNo });
         return cueNo;
     }
@@ -277,7 +282,7 @@ class SequencesCore {
         const cue = this.getCue(slot, no);
         if (!cue) return false;
         this._mergeInto(cue, { ...this._contentFromEntries(entries), effects: [] });
-        this._changed();
+        this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
         return true;
     }
@@ -323,7 +328,7 @@ class SequencesCore {
         if (changes.delay !== undefined) cue.delay = seconds(changes.delay);
         if (changes.trig !== undefined && SequencesCore.TRIGGERS.some(t => t.key === changes.trig)) cue.trig = changes.trig;
 
-        this._changed();
+        this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { renumbered: cue.no !== oldNo ? { from: oldNo, to: cue.no } : null });
         return cue;
     }
@@ -340,7 +345,7 @@ class SequencesCore {
         const before = seq.cues.length;
         seq.cues = seq.cues.filter(c => c.no !== Number(no));
         if (seq.cues.length === before) return false;
-        this._changed();
+        this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
         return true;
     }
@@ -349,7 +354,7 @@ class SequencesCore {
         const cue = this.getCue(slot, no);
         if (!cue) return false;
         cue.links = (cue.links || []).filter(l => !(l.pool === pool && l.slot === Number(presetSlot)));
-        this._changed();
+        this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
         return true;
     }
@@ -358,7 +363,7 @@ class SequencesCore {
         const cue = this.getCue(slot, no);
         if (!cue) return false;
         cue.values = (cue.values || []).filter(v => !(v.fid === Number(fid) && (!attribute || v.attribute === attribute)));
-        this._changed();
+        this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
         return true;
     }
@@ -367,7 +372,7 @@ class SequencesCore {
         const cue = this.getCue(slot, no);
         if (!cue) return false;
         cue.effects = (cue.effects || []).filter(e => e.id !== effectId);
-        this._changed();
+        this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
         return true;
     }
@@ -452,6 +457,7 @@ class SequencesCore {
             (cue.effects || []).forEach(e => { e.fids = e.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid)); });
             if (cue.spread?.refs) cue.spread.refs = cue.spread.refs.map(ref => FixturePatch.renameRef(ref, oldFid, newFid));
         }));
+        this._changed();
     }
 
     _contentFromEntries(entries) {
@@ -564,6 +570,17 @@ class SequencesCore {
         return typeof Playback !== 'undefined' ? Playback.runtimeJSON() : {};
     }
 
+    /* Changed cues from the server: null = the sequence is gone, a number in `cues` = that cue stays as it is. */
+    hydrateCues(changes) {
+        const all = this._all();
+        Object.entries(changes).forEach(([slot, change]) => {
+            if (!change) { delete all[slot]; return; }
+            const { cues = [], ...head } = all[slot] || {};
+            const known = new Map(cues.map(cue => [cue.no, cue]));
+            all[slot] = { ...(change.head || head), cues: change.cues.map(cue => (typeof cue === 'number' ? known.get(cue) : cue)) };
+        });
+    }
+
     hydrateRuntime(rt = {}) {
         this.runtime = rt || {};
         this._emit('runtime', {});
@@ -613,8 +630,9 @@ class SequencesCore {
         if (typeof this.uiRequest === 'function') this.uiRequest(request);
     }
 
-    _changed() {
-        this._emit('changed', {});
+    /* Everybody who changes a sequence says so, else it does not reach the screens and Undo (see CueTexts). Without a slot it can be any. */
+    _changed(slot = null) {
+        this._emit('changed', { slot });
     }
 
     notify() {

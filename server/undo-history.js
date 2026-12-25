@@ -2,13 +2,15 @@
  * UndoHistory: Undo / Redo for the programmer, the patch and everything that is
  * stored (presets, groups, cues, effects, fixture grid, stage objects, parked
  * lights). The console server hands it the state before and after every change, a
- * step keeps only what is different. Playback, masters, windows and settings are not part of it, only
+ * step keeps only what is different. Playback, masters and settings are not part of it, only
  * the fader level and the assigned keys of a sequence that was deleted or moved
- * come back with it.
+ * come back with it. Of the windows only a deleted one is a step, not moving them.
  */
 
+const CueTexts = require('./cue-texts.js');
+
 class UndoHistory {
-    static get MEMORY_KEYS() { return ['pools', 'sequences', 'effects', 'fixtureGrid', 'scenery', 'parked']; }
+    static get MEMORY_KEYS() { return ['pools', 'effects', 'fixtureGrid', 'scenery', 'parked']; }
     static get MAX_STEPS() { return 100; }
     static get MAX_CHARS() { return 40e6; }
     /* Moving a fader or a slider is one step as long as no pause is longer than this. */
@@ -68,25 +70,43 @@ class UndoHistory {
      * values that differ as [key, before, after].
      */
     record(before, after, values, action) {
-        const step = { key: action ? action.key : null, label: action ? action.label : 'Change', moving: !!(action && action.moving), at: Date.now(), memory: {}, patch: null };
+        const step = { key: action ? action.key : null, label: action ? action.label : 'Change', moving: !!(action && action.moving), at: Date.now(), memory: {}, patch: null, cues: CueTexts.pairs(before.cues, after.cues) };
         UndoHistory.MEMORY_KEYS.forEach(k => {
             if (before.memory[k] !== after.memory[k]) step.memory[k] = [before.memory[k], after.memory[k]];
         });
         if (before.patch !== after.patch) step.patch = [before.patch, after.patch];
-        if (!values.length && !step.patch && !Object.keys(step.memory).length) return;
+        if (!values.length && !step.patch && !step.cues && !Object.keys(step.memory).length) return;
         step.values = new Map(values.map(([key, a, b]) => [key, [a, b]]));
         step.selection = [before.selection, after.selection];
 
-        step.beside = step.memory.sequences ? UndoHistory._beside(before.memory, after.memory) : [];
+        step.beside = step.cues ? UndoHistory._beside(before.memory, after.memory) : [];
 
-        this.undone = [];
         const last = this.done[this.done.length - 1];
         if (last && last.moving && step.moving && last.key === step.key && step.at - last.at < UndoHistory.PAUSE_MS) {
+            this.undone = [];
             UndoHistory._append(last, step);
             return;
         }
+        this._add(step);
+    }
+
+    _add(step) {
+        this.undone = [];
         this.done.push(step);
         this._trim();
+    }
+
+    /* A deleted window, `bin` is what WindowBin took out. */
+    recordWindow(bin) {
+        const name = bin.data.contextfield?.label;
+        this._add({ key: null, label: name ? `Delete window "${name}"` : 'Delete window', moving: false, at: Date.now(), memory: {}, patch: null, cues: null, values: new Map(), window: bin });
+    }
+
+    /* A deleted layout: its windows have no place to come back to. */
+    forgetLayout(name) {
+        const keep = (step) => !step.window || step.window.layout !== name;
+        this.done = this.done.filter(keep);
+        this.undone = this.undone.filter(keep);
     }
 
     /* Executor levels and assigned faders / keys that a change of the sequences moved: [store, key, before, after]. */
@@ -117,6 +137,10 @@ class UndoHistory {
     static _append(last, step) {
         step.values.forEach(([a, b], key) => last.values.set(key, [last.values.has(key) ? last.values.get(key)[0] : a, b]));
         Object.entries(step.memory).forEach(([k, [a, b]]) => { last.memory[k] = [last.memory[k] ? last.memory[k][0] : a, b]; });
+        if (step.cues) {
+            last.cues = last.cues || {};
+            Object.entries(step.cues).forEach(([slot, [a, b]]) => { last.cues[slot] = [slot in last.cues ? last.cues[slot][0] : a, b]; });
+        }
         if (step.patch) last.patch = [last.patch ? last.patch[0] : step.patch[0], step.patch[1]];
         last.selection[1] = step.selection[1];
         last.at = step.at;
@@ -124,7 +148,8 @@ class UndoHistory {
 
     static _size(step) {
         const text = (pair) => pair.reduce((n, s) => n + (s ? s.length : 0), 0);
-        return Object.values(step.memory).reduce((n, pair) => n + text(pair), step.patch ? text(step.patch) : 0) + step.values.size * 100;
+        const cues = Object.values(step.cues || {}).reduce((n, pair) => n + CueTexts.size(pair), 0);
+        return Object.values(step.memory).reduce((n, pair) => n + text(pair), step.patch ? text(step.patch) : 0) + cues + step.values.size * 100;
     }
 
     _trim() {

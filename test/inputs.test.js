@@ -132,7 +132,8 @@ test('Art-Net from another console', () => {
     assert.equal(inputs.dmx.list().length, 0, 'off means off');
 
     inputs.configure({ artnet: { enabled: true, routes: [route] } });
-    bench.run('1 At 50'); bench.run('Red At 100');
+    bench.run('1 At 50'); bench.run('Red At 100'); bench.run('Store Cue 1 Seq 9'); bench.clear();
+    bench.playback.goto(9, 1); bench.wait(3000);
     inputs.dmx.receive(packet(4, [100, 0]), from, 6454);
     assert.deepEqual(at(f), [128, 255]);
     inputs.dmx.receive(packet(4, [200, 0]), from, 6454);
@@ -142,6 +143,10 @@ test('Art-Net from another console', () => {
 
     inputs.configure({ artnet: { enabled: true, routes: [{ ...route, mode: 'replace' }] } });
     assert.deepEqual(at(f), [200, 0]);
+    bench.run('1 At 20');
+    assert.deepEqual(at(f), [51, 0], 'the programmer wins, but only for what it has');
+    bench.clear();
+    assert.deepEqual(at(f), [200, 0]);
     bench.now += 5000; inputs.dmx.tick(bench.now);
     assert.deepEqual(at(f), [128, 255], 'the sender stopped');
 
@@ -150,6 +155,7 @@ test('Art-Net from another console', () => {
     inputs.dmx.receive(packet(4, [0, 51]), from, 6454);
     assert.equal(Masters.sequence(5), 0.2);
     assert.deepEqual(at(f), [128, 255]);
+    bench.playback.releaseAll();
     bench.clear();
 });
 

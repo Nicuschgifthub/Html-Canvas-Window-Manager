@@ -132,3 +132,31 @@ test('the input: the next line can be typed while the first one is on its way', 
         L.setText('');
     }
 });
+
+test('Ctrl+Z works on every page, but not while something else reads the keys', async () => {
+    require('../public/fgm/fgm-command-line.js');
+    const L = FGMCommandLine, ran = [];
+    const names = ['ConsoleLink', 'FGMShowHandler', 'HCWDB', 'HCWKeyboardField', 'HCWNumberField'];
+    const before = names.map(n => globalThis[n]);
+    let modal = false;
+    class Field {}
+    const keyboard = new Field();
+    Object.assign(globalThis, {
+        ConsoleLink: { Console: { run: async (line) => { ran.push(line); return { ok: true }; } } },
+        FGMShowHandler: { isModalOpen: () => modal },
+        HCWDB: { getWindows: () => [{ getHiddenStatus: () => false, getContextField: () => keyboard }] },
+        HCWKeyboardField: Field, HCWNumberField: Field
+    });
+    const press = (key, more = {}, focused = null) => L.shortcut({ key, ctrlKey: true, ...more }, focused);
+    try {
+        assert.deepEqual([press('z'), press('Z', { shiftKey: true }), press('y'), press('z', { ctrlKey: false, metaKey: true })], [true, true, true, true]);
+        assert.deepEqual([press('z', { ctrlKey: false }), press('z', { altKey: true }), press('s')], [false, false, false]);
+        assert.equal(press('z', {}, keyboard), false);
+        modal = true;
+        assert.equal(press('z'), false);
+        await L._queue;
+        assert.deepEqual(ran, ['Undo', 'Redo', 'Redo', 'Undo']);
+    } finally {
+        names.forEach((n, i) => { globalThis[n] = before[i]; });
+    }
+});

@@ -92,6 +92,8 @@ The Command Line window understands for example:
 
 Plain JavaScript without a build step. The page is one canvas with its own window manager, that is how this project started.
 
+**[How it works](how-it-works.md)** shows in pictures how a touch on the screen becomes light on the stage.
+
 | Folder | What is in it |
 | --- | --- |
 | `server/` | The console: playback, effects, output, inputs, show files |

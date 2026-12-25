@@ -10,10 +10,16 @@ const ShowStore = require('./show-store.js');
 const ConsoleEngine = require('./console-engine.js');
 const CommandEngine = require('./command-engine.js');
 const UndoHistory = require('./undo-history.js');
+const CueTexts = require('./cue-texts.js');
+const WindowBin = require('./window-bin.js');
 const Inputs = require('./inputs.js');
 
 const FLUSH_MS = 15;
 const PLAYBACK_UPDATE_MS = 100;
+/* Light values per second a screen gets as long as it does not ask for more. */
+const VIEW_RATE = 10;
+/* A screen that still has so many bytes on the way gets no new light values, it would only fall behind. */
+const MAX_WAITING = 32 * 1024;
 
 class ConsoleServer {
     constructor({ showsDir = path.join(__dirname, '..', 'shows') } = {}) {
@@ -26,7 +32,8 @@ class ConsoleServer {
 
         this.engine = new ConsoleEngine({
             broadcast: (msg) => this._broadcast(msg),
-            remoteCount: () => this.clients.size
+            remoteCount: () => this.clients.size,
+            screens: () => [...this.clients].filter(([ws]) => !(ws.bufferedAmount > MAX_WAITING)).map(([ws, { view }]) => ({ view, send: (data) => this._send(ws, data) }))
         });
 
         this.inputs = new Inputs({
@@ -53,8 +60,10 @@ class ConsoleServer {
         };
 
         this._typesVersion = 0;
+        this.cueTexts = new CueTexts();
         this._last = null;
         this._pagesFrom = null;
+        this._pagesUntouched = false;
         this._flushTimer = null;
         this.history = new UndoHistory((step, side) => this._restoreStep(step, side));
         this._action = null;
@@ -114,6 +123,7 @@ class ConsoleServer {
 
         this.store.on((event) => {
             if (event === 'dirty') { setImmediate(() => this._changed()); return; }
+            if (event === 'saving') { this._flush(); return; }
             if (event !== 'loaded') return;
             this._typesVersion++;
             this.engine.playback.releaseAll();
@@ -141,6 +151,7 @@ class ConsoleServer {
             id: this._nextClientId++, name: null, address,
             userAgent: req && req.headers ? String(req.headers['user-agent'] || '') : '',
             connectedAt: Date.now(),
+            view: { rate: VIEW_RATE, seen: null, next: 0 },
             stats: { inMsgs: 0, inBytes: 0, outMsgs: 0, outBytes: 0, cmds: 0, calls: 0, lastIn: null }
         };
         this.clients.set(ws, client);
@@ -173,7 +184,6 @@ class ConsoleServer {
         this._flush();
         this._send(ws, { type: 'hello', server: 'vt-dmx-console', client: client.id, effects: EffectCurve.WAVES });
         this._send(ws, this._fullState());
-        this.engine.monitorDirty();
         this.engine.sendStatus();
     }
 
@@ -190,20 +200,38 @@ class ConsoleServer {
 
     /* Takes a step back (side 0) or forward again (side 1). */
     _restoreStep(step, side) {
+        if (step.window) this._restoreWindow(step, side);
+        else this._restoreState(step, side);
+        this._restoring = true;
+        this._flush();
+        this._restoring = false;
+    }
+
+    /* Every screen gets it, also the one that deleted the window. */
+    _restoreWindow(step, side) {
+        const show = this.store.getShowFile();
+        this._pagesFrom = null;
+        if (side === 0) {
+            const data = WindowBin.put(show, step.window);
+            step.window.back = !!data;
+            if (data) step.window.data = data;
+        } else if (step.window.back) {
+            step.window = WindowBin.take(show, step.window.layout, step.window.data.id) || step.window;
+        }
+    }
+
+    _restoreState(step, side) {
         const show = this.store.getShowFile();
         if (step.patch) PatchManager.restorePatch(JSON.parse(step.patch[side]));
         Object.entries(step.memory).forEach(([k, pair]) => { show.memory[k] = pair[side] === undefined ? {} : JSON.parse(pair[side]); });
+        if (step.cues) CueTexts.restore(step.cues, side);
         UndoHistory.restoreBeside(step, side, show.memory);
         Programmer.restore([...step.values].map(([key, pair]) => [key, pair[side]]), JSON.parse(step.selection[side]));
         if (step.memory.fixtureGrid) FixtureGrid.notify();
         if (step.memory.effects) Effects.notify();
         if (step.memory.pools) Pools.notify();
-        if (step.memory.sequences) Sequences.notify();
         if (step.memory.parked) Park.notify();
         this.engine.playback.refresh();
-        this._restoring = true;
-        this._flush();
-        this._restoring = false;
     }
 
     handle(ws, msg) {
@@ -223,11 +251,17 @@ class ConsoleServer {
                     const result = this._call(msg.target, msg.method, Array.isArray(msg.args) ? msg.args : []);
                     reply = { type: 'reply', id: msg.id, ok: true, result: result === undefined ? null : result };
                 } catch (e) {
+                    this.cueTexts.forget();
                     console.warn(`[Console] ${msg.target}.${msg.method} failed: ${e.message}`);
                     reply = { type: 'reply', id: msg.id, ok: false, error: e.message };
                 }
                 this._flush();
                 this._send(ws, reply);
+                return;
+            }
+            case 'view': {
+                const { view } = this.clients.get(ws) || {};
+                if (view) view.rate = Math.max(1, Math.min(44, Number(msg.rate) || VIEW_RATE));
                 return;
             }
             case 'midi':
@@ -253,12 +287,23 @@ class ConsoleServer {
     _showApi() {
         const store = this.store;
         return {
-            /* `layout` = the name of an own layout, without it the one all screens share. */
-            setLayout: (pages, layout = null) => {
+            /*
+             * `layout` = the name of an own layout, without it the one all screens share.
+             * `untouched` = the menus a screen puts into an empty show, nothing to save.
+             */
+            setLayout: (pages, layout = null, untouched = false) => {
                 if (!pages || typeof pages !== 'object') throw new Error('No layout');
                 const show = store.getShowFile();
                 if (layout !== null && !Object.hasOwn(show.layouts, layout)) throw new Error(`There is no layout "${layout}"`);
                 if (layout === null) show.pages.content = pages; else show.layouts[layout] = pages;
+                this._pagesFrom = this._current;
+                this._pagesUntouched = untouched === true;
+                return true;
+            },
+            removeWindow: (id, layout = null) => {
+                const bin = WindowBin.take(store.getShowFile(), layout, id);
+                if (!bin) return false;
+                this.history.recordWindow(bin);
                 this._pagesFrom = this._current;
                 return true;
             },
@@ -275,6 +320,7 @@ class ConsoleServer {
                 const show = store.getShowFile();
                 if (!Object.hasOwn(show.layouts, name)) return false;
                 this._pagesFrom = null;
+                this.history.forgetLayout(name);
                 delete show.layouts[name];
                 return true;
             },
@@ -369,7 +415,7 @@ class ConsoleServer {
         ConsoleServer.SHOW_KEYS.forEach(k => { sigs[k] = JSON.stringify(show[k]); });
         const memory = {};
         Object.keys(show.memory || {}).forEach(k => {
-            if (k !== 'programmer') memory[k] = JSON.stringify(show.memory[k]);
+            if (k !== 'programmer' && k !== 'sequences') memory[k] = JSON.stringify(show.memory[k]);
         });
         const rt = Pools.runtimeJSON();
         return {
@@ -387,6 +433,7 @@ class ConsoleServer {
             playbackValues: this.engine.playback.snapshotValues(),
             show: sigs,
             memory,
+            cues: this.cueTexts.read(),
             pages: JSON.stringify(show.pages.content),
             layouts: Object.fromEntries(Object.entries(show.layouts).map(([name, pages]) => [name, JSON.stringify(pages)])),
             file: JSON.stringify([this.store.fileName, show.name, this.store.dirty, this.store.savedAt])
@@ -452,6 +499,8 @@ class ConsoleServer {
         Object.keys(now.memory).forEach(k => {
             if (now.memory[k] !== last.memory[k]) { (msg.memory = msg.memory || {})[k] = show.memory[k]; persistent = true; }
         });
+        const cues = CueTexts.changes(last.cues, now.cues);
+        if (cues) { msg.cues = cues; persistent = true; }
         if (now.file !== last.file) msg.file = this.store.info();
 
         const layout = {};
@@ -460,7 +509,8 @@ class ConsoleServer {
             if (now.layouts[name] !== last.layouts[name]) (layout.layouts = layout.layouts || {})[name] = show.layouts[name] || null;
         });
         const pagesChanged = Object.keys(layout).length > 0;
-        if (pagesChanged) persistent = true;
+        if (pagesChanged && !this._pagesUntouched) persistent = true;
+        this._pagesUntouched = false;
 
         this._last = now;
         if (persistent) this.store.markDirty();

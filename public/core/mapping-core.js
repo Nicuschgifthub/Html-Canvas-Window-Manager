@@ -365,7 +365,7 @@ class MappingCore {
             case 'solo': Programmer.toggleIsolate('solo'); break;
             case 'blackout':
                 Masters.setBlackout();
-                if (Masters.blackout && Park.note()) Pools.info(`Blackout: ${Park.note()}`);
+                if (Masters.blackout && Masters.blackoutNote()) Pools.info(`Blackout: ${Masters.blackoutNote()}`);
                 break;
             case 'park':
             case 'unpark': this.park(key === 'park'); break;
@@ -425,7 +425,7 @@ class MappingCore {
         const count = on ? Park.hold(refs) : Park.release(refs);
         if (!count) { Pools.fail('The selected lights are not parked'); return; }
         const lights = `${count} light${count === 1 ? '' : 's'}`;
-        Pools.info(on ? `${lights} parked${Masters.blackout ? ' dark, Blackout is on' : ''}` : `${lights} not parked any more`);
+        Pools.info(on ? `${lights} parked${Park.darkNote(refs)}` : `${lights} not parked any more`);
     }
 
     /* Blind on / off / the other way round. Leaving it puts the programmer on stage, so that is said. */

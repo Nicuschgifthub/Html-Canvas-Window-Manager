@@ -33,12 +33,12 @@ test('a parked light stays as it was, cues, Clear and Blackout do not touch it',
     assert.deepEqual(dim(101, 102), [60, 20]);
     bench.run('Go');
     bench.run('GM At 50');
-    assert.deepEqual(dim(101, 102, 103), [60, 10, 30]);
-    assert.equal(bench.run('Blackout'), 'Blackout on, 1 parked light stays as it is');
-    assert.deepEqual(dim(101, 102, 103), [60, 0, 0]);
+    assert.deepEqual(dim(101, 102, 103), [60, 20, 30]);
+    assert.equal(bench.run('Blackout'), 'Blackout on, 1 parked light stays as it is, 1 light in the programmer stays on');
+    assert.deepEqual(dim(101, 102, 103), [60, 20, 0]);
     bench.run('Blackout Off');
     assert.equal(bench.run('Unpark 101'), '1 light not parked any more');
-    assert.deepEqual(dim(101, 102), [10, 10]);
+    assert.deepEqual(dim(101, 102), [20, 20], 'the programmer has it again');
     assert.deepEqual(bench.show.memory.parked, {}, 'nothing is left behind');
     assert.equal(bench.run('Unpark All'), 'Nothing was parked');
 });
@@ -46,8 +46,12 @@ test('a parked light stays as it was, cues, Clear and Blackout do not touch it',
 test('what goes out now is what is held: a dimmed stage, not Highlight, Solo or a value on its way', () => {
     fresh();
     bench.run('101 At 80');
+    bench.run('Store Cue 1');
+    bench.run('Clear');
+    bench.run('Go');
+    bench.wait(3000);
     bench.run('GM At 50');
-    bench.run('Park');
+    bench.run('101 Park');
     bench.run('GM At 100');
     assert.deepEqual(dim(101), [40]);
 
@@ -68,11 +72,18 @@ test('what goes out now is what is held: a dimmed stage, not Highlight, Solo or 
     assert.deepEqual(dim(104), [70]);
 
     fresh();
-    bench.run('101 At 90');
+    bench.run('101 + 102 At 90');
+    bench.run('Store Cue 1');
+    bench.run('Clear');
+    bench.run('Go');
+    bench.wait(3000);
     bench.run('Blackout On');
     assert.equal(bench.run('101 Park'), '1 light · 1 light parked dark, Blackout is on');
+    bench.run('102 At 70');
+    assert.equal(bench.run('102 Park'), '1 light · 1 light parked', 'the programmer kept it on');
+    assert.equal(bench.run('101 + 102 Park'), '2 lights · 2 lights parked, 1 of them dark because Blackout is on');
     bench.run('Blackout Off');
-    assert.deepEqual(dim(101), [0]);
+    assert.deepEqual(dim(101, 102), [0, 70]);
 });
 
 test('one attribute, a group of them or new values', () => {
@@ -126,8 +137,10 @@ test('lights without a dimmer channel: the whole light stays, a parked colour fo
     bench.run('GM At 50');
     assert.deepEqual(rgb(201), [50, 20, 0]);
     bench.run('202 At 100 Red At 0 Blue At 100');
-    assert.deepEqual(rgb(202), [50, 20, 0], 'its colour at 100 % x 50 %');
+    assert.deepEqual(rgb(202), [100, 40, 0], 'its colour at the 100 % of the programmer');
     bench.run('Blackout On');
+    assert.deepEqual([rgb(201), rgb(202)], [[50, 20, 0], [100, 40, 0]]);
+    bench.run('Clear');
     assert.deepEqual([rgb(201), rgb(202)], [[50, 20, 0], [0, 0, 0]]);
 });
 
