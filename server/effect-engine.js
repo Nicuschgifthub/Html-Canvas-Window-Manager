@@ -1,8 +1,3 @@
-/*
- * EffectEngine: effect layer of the server output loop. Evaluates running
- * effects per fixture (or cell of a fixture) every frame.
- */
-
 const EffectCurve = require('../public/programmer/effect-curve.js');
 
 class EffectEngine {
@@ -30,7 +25,6 @@ class EffectEngine {
         this.effects = effects;
     }
 
-    /* Cycles per minute. Never 0, so an effect that is stopped by its speed keeps its place. */
     static speedOf(effect) {
         return Math.max(0.0001, effect.bpm * effect.rate);
     }
@@ -39,7 +33,6 @@ class EffectEngine {
         return (now - started) * EffectEngine.speedOf(effect) / 60000;
     }
 
-    /* The start time that lets an effect go on from where it is when its speed changes. */
     static keepPhase(started, before, after, now) {
         const [old, next] = [EffectEngine.speedOf(before), EffectEngine.speedOf(after)];
         return old === next ? started : now - (now - started) * old / next;
@@ -76,7 +69,6 @@ class EffectEngine {
         };
     }
 
-    /* When a running effect was started, undefined when it is not running. */
     startOf(id) {
         return this._startedAt.get(id);
     }
@@ -102,7 +94,6 @@ class EffectEngine {
         return EffectCurve.valueAt(effect, index, this.cyclesFor(effect, now));
     }
 
-    /* What an effect at level `w` sets a channel to. `base()` is the value a relative effect moves around. */
     static rawFor(effect, w, fixture, { channel, fn, attribute }, base) {
         const FixturePatch = globalThis.FixturePatch;
         const between = effect.low + (effect.high - effect.low) * w;

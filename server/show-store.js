@@ -1,8 +1,3 @@
-/*
- * ShowStore: the show file on the console server. Loads, saves, lists, renames
- * and tracks unsaved changes of shows in ./shows.
- */
-
 const fs = require('fs');
 const path = require('path');
 const TypeStore = require('./type-store.js');
@@ -58,7 +53,6 @@ class ShowStore {
         this.dirty = false;
         this.savedAt = null;
         PatchManager.loadFromShow(this.show);
-        /* Lights that cannot be read any more would be gone with the next save, so that one keeps the file as well. */
         if (PatchManager.getAllFixtures().length < this.show.patch.length) this._oldFormat = format;
         Programmer.loadJSON(this.show.memory.programmer);
         Pools.resetRuntime();
@@ -88,7 +82,6 @@ class ShowStore {
         return this.info();
     }
 
-    /* The whole show in one file, also for another console: with the fixture types inside unless `forDisk`. */
     exportJSON(pretty = false, { forDisk = false } = {}) {
         const out = {
             ...this.show,
@@ -100,7 +93,6 @@ class ShowStore {
     }
 
     save() {
-        /* What changed until now is in the file, only later changes are unsaved again. */
         this._emit('saving', {});
         if (!this.fileName) this.fileName = this._freeFileName(this.show.name);
         fs.mkdirSync(this.dir, { recursive: true });
@@ -115,7 +107,6 @@ class ShowStore {
         return this.info();
     }
 
-    /* The first save after an update keeps the file as it was. */
     _keepOldFormat(file) {
         if (this._oldFormat === null) return;
         if (fs.existsSync(file)) {
@@ -155,12 +146,11 @@ class ShowStore {
             .sort((a, b) => b.modified - a.modified);
     }
 
-    /* The list is asked for every few seconds, a file is only read again when it changed. */
     _nameIn(f, stat) {
         const known = this._names.get(f);
         if (known && known.modified === stat.mtimeMs && known.size === stat.size) return known.name;
         let name = f.replace(/\.json$/i, '');
-        try { name = JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8')).name || name; } catch (e) { /* shown with its file name */ }
+        try { name = JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8')).name || name; } catch (e) { }
         this._names.set(f, { modified: stat.mtimeMs, size: stat.size, name });
         return name;
     }

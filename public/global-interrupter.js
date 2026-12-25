@@ -1,8 +1,3 @@
-/*
- * GlobalInterrupter: lets code await a global event type (waitForSome /
- * waitForAll) and resolves the waiting promises when the event fires.
- */
-
 class GlobalInterrupter {
     static _waitingRooms = new Map();
 

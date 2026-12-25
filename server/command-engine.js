@@ -1,9 +1,3 @@
-/*
- * CommandEngine: runs the command lines remotes send (Select, Seq Go / Back,
- * Store, control values …) on the console state. Everything it does not know is
- * read as typed by a person, see CommandLine.
- */
-
 const CommandLine = require('./command-line.js');
 
 class CommandEngine {
@@ -31,7 +25,6 @@ class CommandEngine {
         };
     }
 
-    /* `client` is the remote that sent the line, `history` the UndoHistory. */
     static run(line, { client = '', history = null } = {}) {
         const tokens = CommandEngine.tokenize(line);
         if (!tokens.length) return { ok: false, error: 'empty command' };
@@ -132,7 +125,6 @@ class CommandEngine {
         }
     }
 
-    /* 101 = fixture, 101.3 = its third cell. */
     static _refs(tokens) {
         return tokens.map(FixturePatch.cleanRef).filter(ref => ref !== null);
     }

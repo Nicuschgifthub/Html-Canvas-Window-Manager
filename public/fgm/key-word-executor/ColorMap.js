@@ -1,8 +1,3 @@
-/*
- * KYEColorMap: executes "ColorMap" commands. Updates the colour map field and
- * drives whatever the control is assigned to.
- */
-
 class KYEColorMap {
     static command(params) {
         if (!params || !params.locationId) return;

@@ -1,8 +1,3 @@
-/*
- * HCWRender / HCWCanvasDraw: draws the canvas (background, grid, windows, their
- * context fields, tags and the background drag box) and triggers frame updates.
- */
-
 class HCWCanvasDraw {
     static drawRect(x, y, sx, sy, color = (typeof GS !== 'undefined' && GS.PALETTE) ? GS.PALETTE.TEXT_PRIMARY : '#ffffff') {
         if (!HCW.ctx) return;
@@ -45,7 +40,6 @@ class HCWRender {
         HCWCanvasDraw.drawRect(window.x, window.y, window.touchzone, window.sy, window.touchzonecolor)
     }
 
-    /* The crosses are drawn once into a picture of their own, a frame only copies it. */
     static drawGrid() {
         const { width, height } = HCW.canvas;
         const { pointDistanceX, pointDistanceY, crossLineLength, lineColor } = HCW.grid;
@@ -60,7 +54,6 @@ class HCWRender {
     static _buildGrid() {
         if (!this._gridPicture) {
             this._gridPicture = document.createElement('canvas');
-            /* The browser can throw the picture away, e.g. when a tablet was asleep. */
             this._gridPicture.addEventListener('contextrestored', () => {
                 this._gridKey = null;
                 this.queueFrame();
@@ -160,14 +153,12 @@ class HCWRender {
         HCWCanvasDraw.drawHollowRect(x, y, sx, sy);
     }
 
-    /* Draws with the next picture of the screen, however often it is asked for until then. */
     static queueFrame() {
         if (this._queued) return;
         this._queued = true;
         requestAnimationFrame(() => { if (this._queued) this.updateFrame(); });
     }
 
-    /* Everything `change` wants to draw is drawn once. */
     static together(change) {
         this._holding = (this._holding || 0) + 1;
         try { change(); } finally { this._holding--; }

@@ -1,10 +1,4 @@
-/*
- * ShowDefaults: the structure and default values of an empty show file (output
- * settings, pages, pools, …). Shared by the console server and the webpage.
- */
-
 class ShowDefaults {
-    /* Number of the show file format, see server/show-migrations.js. */
     static get FORMAT() { return 2; }
 
     static get ARTNET() {

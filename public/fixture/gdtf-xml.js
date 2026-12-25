@@ -1,9 +1,3 @@
-/*
- * GDTFXml: tiny dependency-free XML reader for GDTF description.xml files and MVR
- * stage plans, producing a plain { tag, attr, children } tree. A node with text
- * in it also has `text`.
- */
-
 class GDTFXml {
     static parse(text) {
         if (typeof text !== 'string') throw new Error('GDTFXml: input must be a string');

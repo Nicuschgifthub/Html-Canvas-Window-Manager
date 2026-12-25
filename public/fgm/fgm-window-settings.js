@@ -1,9 +1,3 @@
-/*
- * FGMWindowSettings: opens the settings menu of a window (when its edge is
- * clicked), runs the edit loop and applies changes such as label, location,
- * size, colours and assignment.
- */
-
 class FGMWindowSettings {
     static async openAndAwaitWindowSettings(targetWindow) {
         const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition(1);
@@ -187,7 +181,6 @@ class FGMWindowSettings {
         if (page !== null && page !== window.getPageId()) HCWWindow.putOnPage(window, page);
     }
 
-    /* The copy is a control of its own, with the same assignment. */
     static async copyToPage(window) {
         const field = window.getContextField();
         const page = await this._choosePage(`Copy "${field.getLabel()}" to…`, null);

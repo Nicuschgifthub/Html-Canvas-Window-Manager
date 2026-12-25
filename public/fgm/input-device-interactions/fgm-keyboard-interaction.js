@@ -1,9 +1,3 @@
-/*
- * FGMKeyboardInteraction: opens an on-screen keyboard (text or numeric) as a
- * window and resolves with the entered value. FGMKeyboardInteractionSettings
- * holds its options.
- */
-
 class FGMKeyboardInteractionSettings {
     constructor() {
         this.config = {
@@ -54,13 +48,11 @@ class FGMKeyboardInteractionSettings {
         return this;
     }
 
-    /* 'number' or 'lights' (with Thru, + and −) instead of the whole keyboard. */
     setNumpad(keys) {
         this.config.numpad = keys;
         return this;
     }
 
-    /* Shows dots instead of the text. */
     setSecret() {
         this.config.secret = true;
         return this;

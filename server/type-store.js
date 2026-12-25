@@ -1,9 +1,3 @@
-/*
- * TypeStore: the fixture types of all shows, each stored once under its hash in
- * shows/fixture-types. A show file and the screens only get the hashes, the
- * screens load a type over HTTP and keep it in the browser cache.
- */
-
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -26,7 +20,6 @@ class TypeStore {
         return hash;
     }
 
-    /* { key: hash } of these types, which are the ones that can be asked for from now on. */
     refs(types) {
         const out = {};
         this._current = new Map();
@@ -38,7 +31,6 @@ class TypeStore {
         return out;
     }
 
-    /* The type as compressed JSON, null when nobody knows the hash. */
     zipped(hash) {
         if (!/^[0-9a-f]{20}$/.test(hash)) return null;
         let data = this._zipped.get(hash);
@@ -58,7 +50,6 @@ class TypeStore {
         return path.join(this.dir, `${hash}.json.gz`);
     }
 
-    /* Writes the types that are not there yet, returns { key: { ref } } for the show file. */
     save(types) {
         const refs = this.refs(types);
         fs.mkdirSync(this.dir, { recursive: true });
@@ -71,7 +62,6 @@ class TypeStore {
         return Object.fromEntries(Object.entries(refs).map(([key, hash]) => [key, { ref: hash }]));
     }
 
-    /* Puts the types into a show that was read from a file. Shows with the types inside stay as they are. */
     resolve(fixtureTypes) {
         return Object.fromEntries(Object.entries(fixtureTypes || {}).map(([key, entry]) => {
             if (!entry || !entry.ref) return [key, entry];

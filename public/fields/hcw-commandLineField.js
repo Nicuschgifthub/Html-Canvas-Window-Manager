@@ -1,8 +1,3 @@
-/*
- * HCWCommandLineField: the Command Line window. Shows the last commands with
- * their result, the line being typed and keys to type it on a touch screen.
- */
-
 class HCWCommandLineField extends HCWBaseField {
     constructor(label = 'Command Line') {
         super(label);
@@ -53,7 +48,6 @@ class HCWCommandLineField extends HCWBaseField {
         ctx.fillRect(x, y, sx, sy);
 
         const title = sy >= 200 ? 24 : 0;
-        /* A tap on the title opens the window settings, everything below is ours. */
         this.renderProps = { startX: x, startY: y + title, endX: x + sx, endY: y + sy, keys: [], lines: [] };
         if (title) {
             ctx.fillStyle = S.TITLE_BG;

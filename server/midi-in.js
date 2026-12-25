@@ -1,11 +1,3 @@
-/*
- * MidiIn: MIDI controllers plugged into the console (Linux: the raw ALSA devices
- * /dev/snd/midiC*). Each one is read by its own small `cat` process, plugged in
- * and pulled out ones are noticed. MidiParser turns the bytes into messages, it
- * is also used for controllers that are plugged into a screen. `send` writes to a
- * controller, for its motor faders and lights.
- */
-
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -32,7 +24,6 @@ class MidiParser {
                 this._data = [];
                 continue;
             }
-            /* Data without a status belongs to a system message, those are skipped. */
             if (!this._status) continue;
             this._data.push(b);
             if (this._data.length < MidiParser._length(this._status)) continue;
@@ -42,7 +33,6 @@ class MidiParser {
         }
     }
 
-    /* { control, value 0–1, ticks: the raw number of an endless encoder } */
     static read(status, [a, b = 0]) {
         const ch = `ch${(status & 0x0f) + 1}`;
         switch (status & 0xf0) {
@@ -88,11 +78,10 @@ class MidiIn {
         try { return fs.readdirSync(this.dir).filter(f => /^midiC\d+D\d+$/.test(f)); } catch (e) { return []; }
     }
 
-    /* The card name stays the same when the controller gets another number. */
     _name(file) {
         const [, card, device] = /^midiC(\d+)D(\d+)$/.exec(file);
         let name = `card${card}`;
-        try { name = fs.readFileSync(path.join(this.cards, `card${card}`, 'id'), 'utf8').trim() || name; } catch (e) { /* its number then */ }
+        try { name = fs.readFileSync(path.join(this.cards, `card${card}`, 'id'), 'utf8').trim() || name; } catch (e) { }
         return device === '0' ? name : `${name}-${Number(device) + 1}`;
     }
 
@@ -121,7 +110,6 @@ class MidiIn {
         if (this.onFound) this.onFound(`midi/${name}/`);
     }
 
-    /* False when there is no such controller, or it takes nothing (right now). */
     send(name, bytes) {
         const device = [...this.devices.values()].find(d => d.name === name && d.child);
         if (!device) return false;

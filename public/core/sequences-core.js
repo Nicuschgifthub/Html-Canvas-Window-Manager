@@ -1,9 +1,3 @@
-/*
- * SequencesCore (global `Sequences`): cue lists (sequences, cues, timing,
- * storing). The console server owns and plays them back, the webpage keeps a
- * copy for display and editing.
- */
-
 class SequencesCore {
     constructor() {
         this.runtime = {};
@@ -29,7 +23,6 @@ class SequencesCore {
 
     static get TIMING_VERSION() { return 2; }
 
-    /* A cue can fade attribute groups with their own time: { Dimmer: 0, Position: 5 }. */
     static get FADE_GROUPS() {
         return PoolsCore.TYPES.filter(t => t.featureGroups).map(t => ({ key: t.short, label: t.label, color: t.color, featureGroups: t.featureGroups }));
     }
@@ -38,7 +31,6 @@ class SequencesCore {
         return SequencesCore.FADE_GROUPS.find(g => g.key === key)?.featureGroups || [];
     }
 
-    /* A time as typed: "2" is the same for all lights, "0 Thru 2" runs over them. Returns [from, to], null when it is none. */
     static parseTime(text) {
         const m = /^\s*(\d*[.,]?\d+)\s*s?(?:\s*(?:thru|through|-|–|>)\s*(\d*[.,]?\d+)\s*s?)?\s*$/i.exec(String(text));
         if (!m) return null;
@@ -46,7 +38,6 @@ class SequencesCore {
         return Math.max(from, to) <= 3600 ? [from, to] : null;
     }
 
-    /* `key` is 'time' or 'fade'. */
     static timeText(cue, key) {
         const [from, to] = [cue[key], cue[`${key}To`] ?? cue[key]].map(v => Math.round((Number(v) || 0) * 100) / 100);
         return from === to ? String(from) : `${from} Thru ${to}`;
@@ -60,11 +51,6 @@ class SequencesCore {
         return [...new Set([...(cue.links || []), ...(cue.values || [])].map(v => v.fid).concat(FixturePatch.fidsOf((cue.effects || []).flatMap(e => e.fids))))];
     }
 
-    /*
-     * The order in which times like "0 Thru 2" run over the lights of a cue, as
-     * Map ref → 0 (first) … 1 (last), null when all lights have the same times.
-     * cue.spread = { direction (as for effects), refs (selection order), pixels }.
-     */
     static lightOrder(cue) {
         if (!SequencesCore.runsOver(cue)) return null;
         const { direction = 'selection', refs = [], pixels = false } = cue.spread || {};
@@ -81,7 +67,6 @@ class SequencesCore {
         ordered.forEach((ref, i) => {
             const at = last > 0 ? (slots ? slots[i] : i) / last : 0;
             out.set(ref, at);
-            /* What the pixels of a light share goes with its first pixel. */
             const fid = FixturePatch.fidOf(ref);
             if (fid !== ref) out.set(fid, Math.min(at, out.get(fid) ?? 1));
         });
@@ -121,7 +106,6 @@ class SequencesCore {
         return show.memory.sequences;
     }
 
-    /* slot → sequence */
     all() {
         return this._all();
     }
@@ -277,7 +261,6 @@ class SequencesCore {
         Object.assign(cue, this._fromChannelMap(map), { effects: merged });
     }
 
-    /* Adds programmer values (see Programmer.getEntries) to a cue. */
     mergeValues(slot, no, entries) {
         const cue = this.getCue(slot, no);
         if (!cue) return false;
@@ -287,7 +270,6 @@ class SequencesCore {
         return true;
     }
 
-    /* How many cues use a preset. */
     cuesWith(pool, slot) {
         return Object.values(this._all()).reduce((n, seq) => n + (seq.cues || []).filter(cue => (cue.links || []).some(l => l.pool === pool && l.slot === Number(slot))).length, 0);
     }
@@ -333,7 +315,6 @@ class SequencesCore {
         return cue;
     }
 
-    /* The selected lights a cue has something for, in the order they were selected. */
     pickedFor(cue) {
         const fids = SequencesCore.fidsOfCue(cue);
         return Programmer.selection.filter(ref => fids.includes(FixturePatch.fidOf(ref)));
@@ -377,11 +358,6 @@ class SequencesCore {
         return true;
     }
 
-    /*
-     * The effects running in the programmer as a cue stores them: which lights in
-     * which order, plus a copy of the effect. The copy is only used when the
-     * effect was deleted, otherwise a cue plays the effect as it is now.
-     */
     static programmerEffects({ selectedOnly = false, groups = null } = {}) {
         const allowed = groups && groups.flatMap(k => Pools.getType(k).featureGroups);
         const fits = (e) => !allowed || allowed.includes(e.attribute === EffectsStore.RAINBOW ? 'Color'
@@ -400,10 +376,6 @@ class SequencesCore {
         return { ...cueEffect, fids, slots };
     }
 
-    /*
-     * Merge into a cue: the same effect gets the new lights added. A new effect or
-     * a new value for the same lights and attribute takes the old effect off them.
-     */
     _mergeEffects(cue, content) {
         const written = this._channelMap(content);
         const out = [];
@@ -429,12 +401,10 @@ class SequencesCore {
         return out;
     }
 
-    /* The effect a cue refers to: the live one, or the stored copy when it was deleted. */
     static effectOf(cueEffect) {
         return Effects.get(cueEffect.id) || cueEffect.def || {};
     }
 
-    /* Every channel the effects of a cue move: [{ key, fid, channelKey, attribute, fnIndex, fx }]. */
     static cueEffectChannels(cue) {
         const out = [];
         (cue.effects || []).forEach(cueEffect => {
@@ -521,11 +491,6 @@ class SequencesCore {
         return out;
     }
 
-    /*
-     * What a sequence does on this cue, as Map "fid\tchannelKey" → entry. An entry
-     * has a value (`raw`), an effect (`fx`) that moves it, or both. An effect runs
-     * on in later cues until one has a value or an effect for that channel.
-     */
     trackedState(slot, index) {
         const seq = this.get(slot);
         const out = new Map();
@@ -543,7 +508,6 @@ class SequencesCore {
         return out;
     }
 
-    /* Channels ("fid\tchannelKey") effects move right now, from the programmer and from running cues. */
     effectChannels() {
         const out = new Set();
         const add = (cueEffects) => SequencesCore.cueEffectChannels({ effects: cueEffects }).forEach(e => out.add(e.key));
@@ -570,7 +534,6 @@ class SequencesCore {
         return typeof Playback !== 'undefined' ? Playback.runtimeJSON() : {};
     }
 
-    /* Changed cues from the server: null = the sequence is gone, a number in `cues` = that cue stays as it is. */
     hydrateCues(changes) {
         const all = this._all();
         Object.entries(changes).forEach(([slot, change]) => {
@@ -630,7 +593,6 @@ class SequencesCore {
         if (typeof this.uiRequest === 'function') this.uiRequest(request);
     }
 
-    /* Everybody who changes a sequence says so, else it does not reach the screens and Undo (see CueTexts). Without a slot it can be any. */
     _changed(slot = null) {
         this._emit('changed', { slot });
     }

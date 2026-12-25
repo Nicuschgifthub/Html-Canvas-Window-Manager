@@ -1,7 +1,3 @@
-/*
- * HCWMouseStyle: sets the canvas mouse cursor (default, drag, resize).
- */
-
 class HCWMouseStyle {
     static default() {
         HCW.canvas.style.cursor = "auto";

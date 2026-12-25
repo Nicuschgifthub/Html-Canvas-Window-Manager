@@ -1,8 +1,3 @@
-/*
- * OscIn: receives OSC messages (UDP), e.g. from TouchOSC. Numbers are control
- * values from 0 to 1, a text to /cmd is a typed command.
- */
-
 const dgram = require('dgram');
 
 class OscIn {
@@ -41,7 +36,6 @@ class OscIn {
         this.error = null;
     }
 
-    /* A packet is one message or a bundle of them: [{ address, args }] */
     static parse(buf) {
         if (buf.toString('latin1', 0, 8) === '#bundle\0') {
             const out = [];

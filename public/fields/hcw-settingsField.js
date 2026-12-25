@@ -1,19 +1,8 @@
-/*
- * HCWSettingsField: a list of settings, made from a schema. Every folder is a
- * coloured tile with its rows beside it, a tap on the tile folds it. What a row
- * can do shows in its look:
- *   box        toggle, radio, value and text: can be changed
- *   ›          button with a hint: opens something
- *   blue row   button without a hint: does something (red: deletes)
- *   plain text info: only to read
- */
-
 class HCWSettingsField extends HCWBaseField {
     static get ROW() { return 35; }
     static get GAP() { return 3; }
     static get SECTION_GAP() { return 8; }
     static get LINE() { return 13; }
-    /* All boxes are this wide when there is room, so their edges line up. */
     static get BOX() { return 450; }
 
     constructor(label = 'Settings') {
@@ -31,12 +20,10 @@ class HCWSettingsField extends HCWBaseField {
         this._hasDragged = false;
         this._pressedTarget = null;
 
-        /* A panel that stays open, filled by FGMPanels. */
         this.panel = null;
         this.schema = { items: [] };
         this.headerHeight = 28;
 
-        /* A dialog is only as high as its content, up to this height. */
         this._maxWindowHeight = 0;
         this._measured = new WeakMap();
         this.renderProps = { hitTargets: [] };
@@ -162,7 +149,6 @@ class HCWSettingsField extends HCWBaseField {
     _press({ targetType, item, optValue }) {
         const A = GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATES;
         if (targetType === 'folderToggle') {
-            /* The schema may be a new one since the finger went down. */
             const folder = (this.schema.items || []).find(i => i.type === 'folder' && i.id === item.id) || item;
             folder.collapsed = !folder.collapsed;
         } else if (targetType === 'radioOption' || targetType === 'toggle') {
@@ -173,7 +159,6 @@ class HCWSettingsField extends HCWBaseField {
         }
     }
 
-    /* Folders are sections, loose rows get a section of their own. */
     _sections() {
         const out = [];
         ((this.schema && this.schema.items) || []).forEach(item => {
@@ -191,7 +176,6 @@ class HCWSettingsField extends HCWBaseField {
 
     static _isAction(item) { return item.type === 'button' && !item.hint; }
 
-    /* One line, or smaller on up to `max` lines. */
     _lines(ctx, text, w, max = 2) {
         text = String(text ?? '');
         ctx.font = GS.FONTS.TITLE;
@@ -200,7 +184,6 @@ class HCWSettingsField extends HCWBaseField {
         return { font: GS.FONTS.SMALL_BOLD, lines: this._wrapLabel(ctx, text, w, max) };
     }
 
-    /* Choices next to each other: the same width when their text fits, a new line when there is no room. */
     _choices(ctx, options, w) {
         ctx.font = GS.FONTS.SMALL_BOLD;
         const rows = [];
@@ -220,7 +203,6 @@ class HCWSettingsField extends HCWBaseField {
         return rows.map(r => r.cells);
     }
 
-    /* How a row looks at this width: its height, its lines of text and its choices. */
     _measure(ctx, item, w) {
         const key = [w, item.label, item.value, item.hint].join('|');
         const known = this._measured.get(item);
@@ -242,7 +224,6 @@ class HCWSettingsField extends HCWBaseField {
                 m.choices = this._choices(ctx, options, free);
                 m.height = high(m.name);
                 if (m.choices.length > 1) {
-                    /* No room beside the name: the choices stand below it. */
                     m.split = w;
                     m.name = this._lines(ctx, label, w - 24, 3);
                     m.choices = this._choices(ctx, options, w - 12);
@@ -261,7 +242,6 @@ class HCWSettingsField extends HCWBaseField {
         return m;
     }
 
-    /* Where every section and row stands, from the top of the content. */
     _layout(ctx, w) {
         const { ROW, GAP, SECTION_GAP } = HCWSettingsField;
         const side = Math.round(Math.max(84, Math.min(180, w * 0.19)));
@@ -291,7 +271,6 @@ class HCWSettingsField extends HCWBaseField {
 
     get fitsContent() { return this._maxWindowHeight > 0; }
 
-    /* Called before a dialog is drawn: it gets the height of its content. */
     fitWindow(window) {
         this._fill();
         const frame = window.touchzone * 2;
@@ -359,7 +338,6 @@ class HCWSettingsField extends HCWBaseField {
         ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
     }
 
-    /* Lines of text around the height `cy`. */
     _text(ctx, { font, lines }, x, cy, color, align = 'left', lineH = HCWSettingsField.LINE) {
         ctx.font = font;
         ctx.fillStyle = color;
@@ -367,7 +345,6 @@ class HCWSettingsField extends HCWBaseField {
         lines.forEach((l, i) => ctx.fillText(l, x, cy + 4.5 + (i - (lines.length - 1) / 2) * lineH));
     }
 
-    /* Something that can be tapped, only the part of it that can be seen. true while it is pressed. */
     _hit(targetType, item, x, y, w, h, optValue) {
         const from = Math.max(y, this._view.top), to = Math.min(y + h, this._view.end);
         if (to > from) this.renderProps.hitTargets.push({ targetType, item, optValue, x, y: from, w, h: to - from });
@@ -383,7 +360,6 @@ class HCWSettingsField extends HCWBaseField {
         ctx.lineWidth = 1;
         ctx.strokeRect(x + 0.5, y + 0.5, tileW - 1, h - 1);
 
-        /* The name stays in the part that can be seen. */
         const from = Math.max(y, this._view.top), seen = Math.min(y + h, this._view.end) - from;
         const lines = s.title.slice(0, Math.floor((seen - 4) / 14));
         if (lines.length) this._text(ctx, { font: GS.FONTS.LABEL, lines }, x + tileW / 2, from + seen / 2, GS.PALETTE.TEXT_PRIMARY, 'center', 14);

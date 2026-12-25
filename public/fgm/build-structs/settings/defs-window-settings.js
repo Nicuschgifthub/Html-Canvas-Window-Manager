@@ -1,9 +1,3 @@
-/*
- * Registers the "window-settings" builder: the settings menu shown when a
- * window is edited (label, location, colours, function/assignment and field
- * specific options for faders, encoders, colour maps, fixture sheet, …).
- */
-
 _DEFS_STORE.add('window-settings', (input) => {
     const { targetContext, targetWindow } = input;
     const isMenu = targetContext.getLocationId().startsWith('0');

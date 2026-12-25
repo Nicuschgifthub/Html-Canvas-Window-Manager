@@ -1,4 +1,3 @@
-/* Stage plans (.mvr): reading them and patching their lights. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();
@@ -15,7 +14,6 @@ const light = (attr, { axes = HERE, at = [0, 0, 0], spec = 'Test@Wash.gdtf', mod
 const plan = (children) => MVRParser.parse(`<?xml version="1.0" encoding="UTF-8"?><GeneralSceneDescription verMajor="1" verMinor="6" provider="Drawing &amp; Co" providerVersion="3"><Scene><AUXData><Symdef name="x" uuid="1"/></AUXData>
     <Layers><Layer name="Front" uuid="2">${matrix(HERE, [0, 0, 500])}<ChildList>${children}</ChildList></Layer></Layers></Scene></GeneralSceneDescription>`);
 
-/* The place as the 3D view builds it from the patch: z, then y, then x. */
 const placed = ({ rx, ry, rz }, point) => {
     const by = (axes, p) => [0, 1, 2].map(i => axes[0][i] * p[0] + axes[1][i] * p[1] + axes[2][i] * p[2]);
     return by(turn('z', rz), by(turn('y', ry), by(turn('x', rx), point))).map(n => Math.round(n * 1000) / 1000 + 0);
@@ -45,7 +43,6 @@ test('places: metres, trusses that are turned and angles', () => {
     assert.deepEqual(lights[0].stage, { x: 1.5, y: -2, z: 4.5, rx: 0, ry: 0, rz: 0 }, 'the layer is 0.5 m up');
     const { x, y, z } = lights[1].stage;
     assert.deepEqual([x, y, z], [1, 2.6, 5.3]);
-    /* Down in the light is turned by 30° and then with its truss. */
     assert.deepEqual(placed(lights[1].stage, [0, 0, -1]), [-0.5, 0, -0.866]);
     [['x', 180], ['y', 90], ['y', -90], ['z', -80]].forEach(([axis, by], i) => [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((p, k) => {
         assert.deepEqual(placed(lights[i + 2].stage, p), turn(axis, by)[k].map(n => Math.round(n * 1000) / 1000 + 0), `${axis} ${by}`);
@@ -73,7 +70,6 @@ test('import: new lights, known lights and the ones without number or address', 
     bench.run('Go Seq 1');
     bench.near(bench.out(1, 'Dimmer'), 50);
 
-    /* Another mode: the data of the light moves along. */
     assert.equal(PatchTools.importRig([{ fid: 1, typeKey: led, modeName: 'RGB', universe: 9, address: 200 }]).updated, 1);
     bench.near(bench.out(1, 'ColorAdd_R'), 10, 1);
     assert.deepEqual(PatchTools.importRig([{ fid: 1, stage: at(7) }, { fid: 77, stage: at(8) }], { mode: 'places' }), { added: 0, updated: 1, removed: 0, renumbered: [], unpatched: [], overlaps: [] });

@@ -1,8 +1,3 @@
-/*
- * FGMShowFile (FGMShowHandler): the webpage copy of the show file received from
- * the server, plus building the windows and pages of the layout from it.
- */
-
 class FGMShowFile {
     static get PAGE_KEY() { return 'vt-dmx-console.page'; }
     static get LAYOUT_KEY() { return 'vt-dmx-console.layout'; }
@@ -55,7 +50,6 @@ class FGMShowFile {
         return this.HCWClass;
     }
 
-    /* Name of the layout this screen uses, null = the one all screens share. */
     getLayoutName() {
         return this._layoutName !== null && Object.hasOwn(this.showFile.layouts || {}, this._layoutName) ? this._layoutName : null;
     }
@@ -65,14 +59,12 @@ class FGMShowFile {
         return name === null ? this.showFile.pages.content : this.showFile.layouts[name];
     }
 
-    /* Location ids of the windows in the layouts of other screens. */
     _otherLocations() {
         const layouts = [this._shownLayout === null ? null : this.showFile.pages.content,
             ...Object.entries(this.showFile.layouts || {}).filter(([name]) => name !== this._shownLayout).map(([, pages]) => pages)];
         return layouts.filter(Boolean).flatMap(pages => Object.values(pages).flat()).map(w => w?.contextfield?.address?.locationId).filter(Boolean).map(String);
     }
 
-    /* A new window must not get the id of a control of another screen, or an assignment nobody sees. */
     usedLocationIds() {
         return new Set([...this._otherLocations(), ...Object.keys(this.showFile.memory?.mapping?.controls || {})]);
     }
@@ -86,7 +78,6 @@ class FGMShowFile {
         else this.showFile.layouts[name] = pages;
     }
 
-    /* A tab remembers its own layout, a new one takes the last choice made on this computer. */
     _readLayoutName() {
         try {
             const own = sessionStorage.getItem(FGMShowFile.LAYOUT_KEY);
@@ -102,11 +93,10 @@ class FGMShowFile {
         try {
             sessionStorage.setItem(FGMShowFile.LAYOUT_KEY, name || '');
             localStorage.setItem(FGMShowFile.LAYOUT_KEY, name || '');
-        } catch (e) { /* only for this visit then */ }
+        } catch (e) { }
         this.applyLayout(this.getPages(), true);
     }
 
-    /* Windows changed on another screen: only drawn when this screen uses the same layout. */
     layoutsChanged({ pages = null, layouts = {} }) {
         if (pages) this.showFile.pages.content = pages;
         Object.entries(layouts).forEach(([name, content]) => {
@@ -118,7 +108,6 @@ class FGMShowFile {
         else if (name === null ? pages : layouts[name]) this.applyLayout(this.getPages(), false);
     }
 
-    /* Name of a page for the user, 0 is the menu page. */
     pageName(page) {
         const n = Number(page);
         return (this.showFile.pageNames || {})[n] || (n === 0 ? 'Menu' : n < 0 ? 'All pages' : `Page ${n}`);
@@ -249,7 +238,6 @@ class FGMShowFile {
         ConsoleLink.Show.setLayout(pages, this._shownLayout, untouched).catch(e => console.warn('Layout not sent:', e.message));
     }
 
-    /* The server does this one itself, so that Undo brings the window back with what was assigned to it. */
     removeWindow(window) {
         this.checkLayout();
         HCWDB.removeWindowByWindowId(window.getId());
@@ -309,7 +297,6 @@ class FGMShowFile {
         this.applyPageNames();
         this.setPageCursor();
         const sig = this.layoutSignature();
-        /* An empty show gets the two menus from here, the server does not have them yet. */
         const built = full && !incoming.length;
         this._layoutSig = built ? null : sig;
         this._defaultSig = built ? sig : null;
@@ -318,7 +305,6 @@ class FGMShowFile {
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
     }
 
-    /* The tiles of the page and config menu are not saved, they come fresh from their builders. */
     _fillMenus() {
         const M = GLOBAL_CORE.CONTEXT_FIELDS;
         [[M.PAGE_MENU, 'window-page-menu'], [M.SETTINGS_MENU, 'window-config-menu']].forEach(([menu, key]) => {
@@ -363,7 +349,7 @@ class FGMShowFile {
 
     async readShowFile(file) {
         let data = null;
-        try { data = JSON.parse(await file.text()); } catch (e) { /* no JSON, told below */ }
+        try { data = JSON.parse(await file.text()); } catch (e) { }
         if (!data || typeof data !== 'object' || !data.pages) throw new Error(`${file.name} is not a show file`);
         return data;
     }

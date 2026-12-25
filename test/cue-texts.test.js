@@ -1,4 +1,3 @@
-/* Cues on the whole console server: a screen gets only what changed, Undo keeps only what changed, and nothing is missed. */
 const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -15,7 +14,6 @@ const server = new ConsoleServer({ showsDir });
 globalThis.FGMShowHandler = server.store;
 server.store.newShow('Cues');
 
-/* A screen that keeps its cues with the code of the page. */
 class Screen extends EventEmitter {
     constructor() {
         super();
@@ -51,7 +49,6 @@ const [a, b] = [new Screen(), new Screen()];
 const key = PatchManager.addType(GenericTypes.create('LED'));
 PatchManager.patch({ typeKey: key, modeName: 'Dim RGB', fid: 1, count: 20, universe: null });
 const all = () => JSON.parse(JSON.stringify(server.store.getShowFile().memory.sequences));
-/* A look at everything, as if nothing was remembered. */
 const agree = (what) => {
     server._flush();
     const now = all();

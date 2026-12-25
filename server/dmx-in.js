@@ -1,12 +1,5 @@
-/*
- * DmxIn: DMX that comes in over Art-Net, e.g. from a second console. A route
- * says which Art-Net universe is mixed into which patch universe, or that its
- * channels are controls like the faders of a MIDI controller.
- */
-
 const os = require('os');
 
-/* A sender repeats its values at least every 4 seconds, after that it is gone. */
 const GONE_MS = 4500;
 
 class DmxIn {
@@ -39,14 +32,12 @@ class DmxIn {
         return rinfo.port === ownPort && Object.values(os.networkInterfaces()).flat().some(a => a && a.address === rinfo.address);
     }
 
-    /* An ArtDmx packet. Our own broadcast comes back to us, that one is not an input. */
     receive(packet, rinfo, ownPort) {
         if (!this.enabled || packet.length < 20 || DmxIn._own(rinfo, ownPort)) return;
         const universe = (packet[14] | (packet[15] << 8)) & 0x7fff;
         const length = Math.min(512, packet.readUInt16BE(16), packet.length - 18);
         const before = this.universes.get(universe);
         const now = Date.now();
-        /* Two senders for the same universe: the first one stays until it stops. */
         if (before && before.ip !== rinfo.address && now - before.at < GONE_MS) { before.other = rinfo.address; return; }
         const data = new Uint8Array(512);
         data.set(packet.subarray(18, 18 + length));
@@ -63,14 +54,12 @@ class DmxIn {
         return this.routes.filter(r => r.enabled && universe >= r.from && universe < r.from + r.count);
     }
 
-    /* Forgets senders that stopped. */
     tick(now = Date.now()) {
         let gone = false;
         this.universes.forEach((u, key) => { if (now - u.at > GONE_MS) { this.universes.delete(key); gone = true; } });
         if (gone) this.onChange();
     }
 
-    /* Mixes what comes in into the finished universes, `uni(n)` gives the 512 bytes of patch universe n. */
     apply(uni) {
         if (!this.enabled) return;
         this.universes.forEach(({ data }, universe) => this._routesOf(universe).forEach(r => {

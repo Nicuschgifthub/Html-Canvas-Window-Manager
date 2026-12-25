@@ -1,4 +1,3 @@
-/* The programmer wins against everything: cues, masters, Blackout, another console. Only parked channels stay as they are. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();
@@ -12,7 +11,6 @@ bench.custom(Bench.pixels('Bar', Array.from({ length: 4 }, (_, i) => [i * 0.1, 0
 
 const dim = (...fids) => bench.outs(fids, 'Dimmer');
 const rgb = (ref) => ['ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B'].map(a => bench.out(ref, a)[0]);
-/* Another console that sends the same value on every channel. */
 const other = (value, mode = 'replace') => {
     const universes = [...new Set(PatchManager.getAllFixtures().map(f => f.universe))];
     bench.engine.dmxIn = value === null ? null : { apply: (uni) => universes.forEach(u => { const out = uni(u); out.forEach((v, i) => { out[i] = mode === 'replace' ? value : Math.max(v, value); }); }) };

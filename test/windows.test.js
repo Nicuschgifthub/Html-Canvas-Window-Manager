@@ -1,4 +1,3 @@
-/* Windows on the whole console server: a deleted one comes back with Undo, and what counts as a change of the show. */
 const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -37,7 +36,6 @@ class Screen extends EventEmitter {
         return result.ok ? result.message : `Error: ${result.error}`;
     }
 
-    /* Layouts that came since the last look. */
     news() { return this.got.splice(0).filter(m => m.pages || m.layouts); }
 }
 

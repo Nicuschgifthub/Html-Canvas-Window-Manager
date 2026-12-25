@@ -1,9 +1,3 @@
-/*
- * Effects (EffectsStore): the effect list of the show and how it is edited
- * (templates, groups, pool slots). Owned by the console server, copied on the
- * webpage.
- */
-
 class EffectsStore {
     constructor() {
         this._listeners = [];
@@ -14,7 +8,6 @@ class EffectsStore {
         return ['sine', 'triangle', 'ramp', 'saw', 'square', 'random'];
     }
 
-    /* An effect with this attribute turns the hue, whatever the light mixes its colour with. */
     static get RAINBOW() { return 'Rainbow'; }
 
     static get GROUP_FIELDS() {
@@ -66,7 +59,6 @@ class EffectsStore {
         ];
     }
 
-    /* Channels of a light an effect moves: [{ channel, fn, attribute }]. The rainbow moves all colours it mixes with. */
     static channelsOf(target, attribute, read = null) {
         const of = (a) => target.getChannelsForAttribute(a)
             .map(channel => ({ channel, fn: target.pickFunction(channel, a, read), attribute: a })).filter(e => e.fn && e.fn.attribute === a);
@@ -83,18 +75,12 @@ class EffectsStore {
         return attribute === EffectsStore.RAINBOW ? ColorMix.systemOf(target) !== null : target.hasAttribute(attribute);
     }
 
-    /* Raw value of one channel of a rainbow at `hue` (0 to 1, starts again after 1). */
     static rainbowRaw(target, { channel, fn, attribute }, hue) {
         const levels = ColorMix.levels(target, ColorMix.hsv(hue - Math.floor(hue)), EffectsStore.colorMode());
         if (levels.wheel) return levels.wheel.attribute === attribute ? levels.wheel.raw : null;
         return levels[attribute] === undefined ? null : FixturePatch.normToRaw(fn, levels[attribute]);
     }
 
-    /*
-     * Phaser steps. A step is a preset ({ pool, slot }) or stored values
-     * ({ values: { "101": { Pan: 0.5, Tilt: 0.2 } } }), so one step can hold several
-     * attributes and another value for every light. Returns the level per attribute.
-     */
     static stepValues(step, ref) {
         if (step.values) return step.values[ref] || step.values[FixturePatch.fidOf(ref)] || {};
         const item = Pools.getSlot(step.pool, step.slot);
@@ -109,7 +95,6 @@ class EffectsStore {
         return out;
     }
 
-    /* The curve every light of a phaser goes through, one list of points per light. */
     static lightPoints(effect) {
         if (effect.wave !== 'steps' || !Array.isArray(effect.steps)) return null;
         const n = effect.steps.length;
@@ -141,7 +126,6 @@ class EffectsStore {
             .map(s => (s.values ? { values: JSON.parse(JSON.stringify(s.values)) } : { pool: s.pool, slot: Number(s.slot) }));
     }
 
-    /* The programmer values as a step. */
     static programmerStep() {
         const values = {};
         Programmer.getEntries().forEach(e => {
@@ -153,7 +137,6 @@ class EffectsStore {
         return Object.keys(values).length ? { values } : null;
     }
 
-    /* A phaser is a group of effects, one per attribute, that share their steps. */
     createPhaser(steps, fids, { name = 'Phaser', bpm = 30, curve = 'smooth', spread = 0, preset = null, direction = 'selection' } = {}) {
         const clean = EffectsStore._cleanSteps(steps);
         const attributes = EffectsStore._stepAttributes(clean);
@@ -162,7 +145,6 @@ class EffectsStore {
         return this.create(drafts, fids, { running: fids.length > 0, preset, direction });
     }
 
-    /* Changes the steps, effects for new attributes come and those nobody needs go. */
     setSteps(id, steps) {
         const lead = this.get(id);
         const clean = EffectsStore._cleanSteps(steps);
@@ -182,7 +164,6 @@ class EffectsStore {
         return next[0].id;
     }
 
-    /* Adds the programmer values as the last step. */
     addProgrammerStep(id) {
         const lead = this.get(id);
         const step = EffectsStore.programmerStep();
@@ -190,7 +171,6 @@ class EffectsStore {
         return this.setSteps(id, [...(lead.steps || []), step]);
     }
 
-    /* Gives an effect the curve of another one. */
     copyCurve(fromId, toId) {
         const from = this.get(fromId);
         const to = this.get(toId);
@@ -296,7 +276,6 @@ class EffectsStore {
         return created;
     }
 
-    /* A copy of a pool slot with the same settings, without lights and not running. */
     copyPreset(from, to) {
         const lead = this.preset(from);
         const drafts = this.presetEffects(from).map(({ id, group, fids, slots, running, preset, direction, ...def }) => ({
@@ -377,7 +356,6 @@ class EffectsStore {
         return released;
     }
 
-    /* Takes lights (`null` = all) out of the programmer effects, optionally only out of those of some attribute groups. */
     releaseFixtures(refs, featureGroups = null) {
         let released = 0;
         const seen = new Set();

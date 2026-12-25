@@ -1,9 +1,3 @@
-/*
- * MacroRunner: the macros a fixture type brings along (GDTF FTMacros, e.g.
- * "Lamp on"). A macro holds a few channels at fixed values for the time of each
- * step, over everything else but parked channels, and lets go of them afterwards.
- */
-
 class MacroRunner {
     constructor() {
         this._runs = new Map();
@@ -17,7 +11,6 @@ class MacroRunner {
         this._runs.clear();
     }
 
-    /* Starts the macro on every light that has it. Returns how many do. */
     start(fids, name, now = Date.now()) {
         const wanted = String(name).trim().toLowerCase();
         let count = 0;
@@ -41,12 +34,10 @@ class MacroRunner {
         FixturePatch.fidsOf(fids).forEach(fid => this._runs.delete(fid));
     }
 
-    /* A macro names the channel as Geometry_Attribute, with repeated heads that means all of them. */
     static _channels(fixture, name) {
         return fixture.channels.filter(ch => ch.name === name || (ch.templateGeometry && `${ch.templateGeometry}_${ch.attribute}` === name));
     }
 
-    /* Calls `claim(channel)` for the channels it holds. */
     apply(fixture, values, now, held = null, claim = () => { }) {
         const run = this._runs.get(fixture.fid);
         if (!run) return;

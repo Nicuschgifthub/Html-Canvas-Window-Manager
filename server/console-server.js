@@ -1,9 +1,3 @@
-/*
- * ConsoleServer: the console itself. Owns the whole state (show, patch,
- * programmer, pools, mapping, effects, layout), handles remote WebSocket
- * messages and syncs state to every remote.
- */
-
 const path = require('path');
 require('./console-core.js');
 const ShowStore = require('./show-store.js');
@@ -16,9 +10,7 @@ const Inputs = require('./inputs.js');
 
 const FLUSH_MS = 15;
 const PLAYBACK_UPDATE_MS = 100;
-/* Light values per second a screen gets as long as it does not ask for more. */
 const VIEW_RATE = 10;
-/* A screen that still has so many bytes on the way gets no new light values, it would only fall behind. */
 const MAX_WAITING = 32 * 1024;
 
 class ConsoleServer {
@@ -187,7 +179,6 @@ class ConsoleServer {
         this.engine.sendStatus();
     }
 
-    /* Changes are collected for a moment. A new kind of action closes the ones before, so each is a step for Undo. */
     _beginAction(msg, action = null) {
         action = action || UndoHistory.actionOf(msg);
         if (this._flushTimer && this._action && this._action.key !== action.key) this._flush();
@@ -198,7 +189,6 @@ class ConsoleServer {
         return CommandEngine.run(line, { client: this.clients.get(this._current)?.id, history: this.history });
     }
 
-    /* Takes a step back (side 0) or forward again (side 1). */
     _restoreStep(step, side) {
         if (step.window) this._restoreWindow(step, side);
         else this._restoreState(step, side);
@@ -207,7 +197,6 @@ class ConsoleServer {
         this._restoring = false;
     }
 
-    /* Every screen gets it, also the one that deleted the window. */
     _restoreWindow(step, side) {
         const show = this.store.getShowFile();
         this._pagesFrom = null;
@@ -287,10 +276,6 @@ class ConsoleServer {
     _showApi() {
         const store = this.store;
         return {
-            /*
-             * `layout` = the name of an own layout, without it the one all screens share.
-             * `untouched` = the menus a screen puts into an empty show, nothing to save.
-             */
             setLayout: (pages, layout = null, untouched = false) => {
                 if (!pages || typeof pages !== 'object') throw new Error('No layout');
                 const show = store.getShowFile();

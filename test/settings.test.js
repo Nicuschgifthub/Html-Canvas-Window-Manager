@@ -1,4 +1,3 @@
-/* The settings field: every row can be read and tapped at any size, a dialog is as high as its content. */
 const test = require('node:test');
 const assert = require('node:assert');
 require('../public/global-types.js');
@@ -6,7 +5,6 @@ require('../public/global-styles.js');
 require('../public/fields/hcw-baseField.js');
 require('../public/fields/hcw-settingsField.js');
 
-/* A canvas that only knows how wide its text is and remembers what was written. */
 let written = [];
 const ctx = new Proxy({ font: '', textAlign: 'left' }, {
     get: (o, k) => {

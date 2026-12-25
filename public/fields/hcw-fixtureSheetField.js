@@ -1,8 +1,3 @@
-/*
- * HCWFixtureSheetField: scrollable grid with frozen leading columns. Only draws
- * the rows / columns it is given (filled by FGMFixtureSheet).
- */
-
 class HCWFixtureSheetField extends HCWBaseField {
     constructor(label = 'Fixture Sheet') {
         super(label);
@@ -91,7 +86,6 @@ class HCWFixtureSheetField extends HCWBaseField {
         this.scrollY = Math.min(0, Math.max(-maxY, this.scrollY));
     }
 
-    /* What lies under a point: { part: 'filter' | 'title' | 'header' | 'cell', row, column }. */
     _hit(px, py) {
         const { startX, startY } = this.renderProps;
         const b = this._filterButton;

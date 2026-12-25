@@ -1,9 +1,3 @@
-/*
- * FGMInputsPanel: the controls of MIDI controllers, OSC and Art-Net that move,
- * and what they do. Moving a fader is enough to find it in the list.
- * FGMInputSettingsPanel switches the inputs on.
- */
-
 class FGMInputsPanel {
     static data = { controls: [], midi: [], osc: {}, dmx: [] };
     static _busy = false;
@@ -19,7 +13,7 @@ class FGMInputsPanel {
     static async prepare() {
         if (this._busy || !ConsoleLink.connected) return;
         this._busy = true;
-        try { this.data = await ConsoleLink.Inputs.list(); } catch (e) { /* the next time */ } finally { this._busy = false; }
+        try { this.data = await ConsoleLink.Inputs.list(); } catch (e) { } finally { this._busy = false; }
     }
 
     static controlName(control) {
@@ -241,7 +235,6 @@ class FGMInputSettingsPanel {
         return null;
     }
 
-    /* The changed route, null = delete it, undefined = nothing changed. */
     static async editRoute(route, isNew = false) {
         const r = { ...route };
         const number = async (key, label, low, high) => {

@@ -1,8 +1,3 @@
-/*
- * HCWSearchField: search input with a scrollable result list. HCWSearchResult
- * is a single result entry.
- */
-
 class HCWSearchResult {
     constructor(name = '', type = 'General', rawData = {}) {
         this.className = 'HCWSearchResult';

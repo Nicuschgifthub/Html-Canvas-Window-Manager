@@ -1,13 +1,4 @@
-/*
- * FGMStageTools: tools of the 3D view that do more than a drag. Arranges the
- * selected lights (line, circle, same gaps, mirror, along a truss) in the order
- * they were selected, and asks for what has to be typed for lights and stage
- * objects. The new places go through FGMStageEdit.
- */
-
 class FGMStageTools {
-    /* ---- places for lights: all of them change FGMStageEdit.drag and return it as Map(fid → place) ---- */
-
     static _put(place) {
         const { from } = FGMStageEdit.drag, n = from.size;
         const to = new Map([...from].map(([fid, s], i) => [fid, FGMStageEdit._clean({ ...s, ...place(s, i, n, fid) })]));
@@ -22,12 +13,10 @@ class FGMStageTools {
 
     static at({ x, y, z }) { return [x, y, z]; }
 
-    /* Evenly from a to b. */
     static line(a, b) {
         return this._put((s, i, n) => this._between(a, b, n > 1 ? i / (n - 1) : 0.5));
     }
 
-    /* Where a line starts and ends: at the first and the last light, side by side when both are in the same place. */
     static endsOf(places) {
         const [a, b] = [this.at(places[0]), this.at(places[places.length - 1])];
         if (Math.hypot(...a.map((v, k) => v - b[k])) > 0.05) return [a, b];
@@ -35,10 +24,6 @@ class FGMStageTools {
         return [[a[0] - half, a[1], a[2]], [a[0] + half, a[1], a[2]]];
     }
 
-    /*
-     * Flat circle or part of it: { middle, radius, start, arc } in metres and degrees.
-     * `face` turns the front of the lights (without a turn it looks to the audience): 'in' to the middle, 'out' away from it.
-     */
     static circle({ middle, radius, start, arc, face }) {
         return this._put((s, i, n) => {
             const a = start + arc * (arc === 360 ? i / n : n > 1 ? i / (n - 1) : 0), turned = a * Math.PI / 180;
@@ -47,7 +32,6 @@ class FGMStageTools {
         });
     }
 
-    /* The circle that fits best to where the lights are now. */
     static circleFor(places) {
         const n = places.length, points = places.map(this.at);
         const middle = [0, 1, 2].map(k => Math.round(points.reduce((sum, p) => sum + p[k], 0) / n * 100) / 100);
@@ -57,7 +41,6 @@ class FGMStageTools {
         return { middle, radius, start, arc: 360, face: 'keep' };
     }
 
-    /* The two outer lights stay, the ones between them get the same distance. */
     static gaps() {
         const points = [...FGMStageEdit.drag.from].map(([fid, s]) => ({ fid, p: this.at(s) }));
         let ends = null, far = 0;
@@ -73,7 +56,6 @@ class FGMStageTools {
         return this._put((s, i, n, fid) => { const d = step.get(fid); return { x: s.x + way[0] * d, y: s.y + way[1] * d, z: s.z + way[2] * d }; });
     }
 
-    /* Left / right over the middle of the stage. `pairs` = Map(light → the one it copies), without it every light changes sides. */
     static mirror(pairs = null) {
         const { from } = FGMStageEdit.drag;
         return this._put((s, i, n, fid) => {
@@ -82,21 +64,16 @@ class FGMStageTools {
         });
     }
 
-    /* Evenly on a row of truss (see Scenery.rowOf), hanging lights below it, standing ones on top. */
     static onTruss({ from, to, z, h }) {
         return this._put((s, i, n) => ({ ...this._between([...from, z], [...to, z], (i + 0.5) / n), z: Math.abs(s.rx) > 90 ? z + h : z }));
     }
 
-    /* The truss nearest to these lights. */
     static trussFor(places) {
         const middle = ['x', 'y', 'z'].map(k => places.reduce((n, s) => n + s[k], 0) / places.length);
         const away = (t) => Math.hypot(t.x - middle[0], t.y - middle[1], t.z - middle[2]);
         return Scenery.list().filter(t => t.kind === 'truss').sort((a, b) => away(a) - away(b))[0] || null;
     }
 
-    /* ---- asking ---- */
-
-    /* Closes what was open for a question and shows the page again. */
     static async _ask(question) {
         try { return await question; } finally { FGMShowHandler.setPageCursor(); }
     }
@@ -110,7 +87,6 @@ class FGMStageTools {
             .then(v => (v === null ? null : FGMEffectEngine._parse(v)));
     }
 
-    /* Returns { pairs } for mirror(), null = changed their mind. */
     static async askMirror(fids) {
         const half = Math.floor(fids.length / 2), first = fids.slice(0, half), second = fids.slice(-half);
         const pairs = (list) => new Map(list.map((fid, i) => [fid, first[i]]));
@@ -133,7 +109,6 @@ class FGMStageTools {
         }));
     }
 
-    /* Size and place of stage objects as numbers, the first one shows its own. */
     static async editThings(ids) {
         const first = () => Scenery.get(ids[0]);
         if (!first()) return;

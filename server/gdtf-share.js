@@ -1,16 +1,9 @@
-/*
- * GdtfShare: looks for fixture types on gdtf-share.com and downloads them into
- * ./gdtf. Every user needs an own account there. The password is only passed on
- * for the login, the console keeps nothing but the session, and only in memory.
- */
-
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
 
 class GdtfShare {
     static get BASE() { return 'https://gdtf-share.com/apis/public'; }
-    /* The share asks for not more than one list every two hours. */
     static get LIST_MS() { return 2 * 3600 * 1000; }
     static get TIMEOUT_MS() { return 60 * 1000; }
     static get MAX_RESULTS() { return 100; }
@@ -80,7 +73,6 @@ class GdtfShare {
         return this._list;
     }
 
-    /* Entries with all words of the text in name or manufacturer, files of the manufacturer first, then the best rated. */
     async search(text) {
         if (!this.loggedIn) throw Object.assign(new Error('Log in first'), { login: true });
         const words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -104,7 +96,6 @@ class GdtfShare {
         return [entry.manufacturer, entry.fixture, entry.revision].map(clean).filter(Boolean).join('@') + '.gdtf';
     }
 
-    /* Saves one revision into ./gdtf, returns its file name. */
     async download(rid) {
         if (!this.loggedIn) throw Object.assign(new Error('Log in first'), { login: true });
         const entry = (await this._all()).find(e => Number(e.rid) === Number(rid));

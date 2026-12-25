@@ -1,10 +1,3 @@
-/*
- * HCWEffectEngineField: the Effect Engine window. Draws fixture selection grid
- * (fixtures with children are split into one tile per child), effect list,
- * parameters and an embedded curve editor and reports touches to
- * FGMEffectEngine.
- */
-
 class HCWEffectEngineField extends HCWBaseField {
     constructor(label = 'Effect Engine') {
         super(label);
@@ -97,11 +90,6 @@ class HCWEffectEngineField extends HCWBaseField {
         return this.showChildren && fixtures.some(f => f.cells.length > 0);
     }
 
-    /*
-     * Column widths and row heights of the grid. Without children all tiles are
-     * equal squares. With children a column / row is as big as its fixtures need,
-     * children as large as the panel allows but always big enough to tap.
-     */
     _tracks(fixtures, positions, bounds, gw, gh, split) {
         const total = (sizes) => sizes.reduce((n, v) => n + v, 0);
         const uniform = (size) => ({
@@ -126,7 +114,6 @@ class HCWEffectEngineField extends HCWBaseField {
         return tracks;
     }
 
-    /* Tile number ↔ pixels along one axis; tiles outside the used ones have the standard size. */
     _trackStart(sizes, size, index) {
         let at = 0;
         for (let i = 0; i < index; i++) at += sizes[i] ?? size;
@@ -150,7 +137,6 @@ class HCWEffectEngineField extends HCWBaseField {
         return items.map(i => ({ x: left + i.x * unit + 1, y: top + i.y * unit + 1, w: unit - 2, h: unit - 2 }));
     }
 
-    /* Selection order, running effects and the open effect, looked up per fixture or child. */
     _gridState(effects, selected) {
         const selection = typeof Programmer !== 'undefined' ? Programmer.selection : [];
         const running = new Map();
@@ -175,7 +161,6 @@ class HCWEffectEngineField extends HCWBaseField {
         };
     }
 
-    /* One tile: a fixture, a child, or (header) the frame of a fixture around its children. */
     _drawTile(ctx, unit, { x, y, w, h }, state, { alpha = 1, header = false } = {}) {
         const S = GS.FIELDS.EFFECT_ENGINE;
         const { selected, order, phase, color } = state;

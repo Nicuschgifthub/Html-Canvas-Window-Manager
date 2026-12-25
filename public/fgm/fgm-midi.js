@@ -1,10 +1,3 @@
-/*
- * FGMMidi: MIDI controllers that are plugged into this screen instead of the
- * console. Their messages go to the server as they are, and what the server sends
- * back moves their faders and lights. Browsers only allow it on http://localhost
- * or https, and ask the user first.
- */
-
 class FGMMidi {
     static get KEY() { return 'vt-dmx-console.midi'; }
 
@@ -25,7 +18,7 @@ class FGMMidi {
     }
 
     static async set(on) {
-        try { localStorage.setItem(this.KEY, on ? 'on' : 'off'); } catch (e) { /* only for this visit then */ }
+        try { localStorage.setItem(this.KEY, on ? 'on' : 'off'); } catch (e) { }
         if (on) await this.start(); else this.stop();
     }
 
@@ -59,18 +52,16 @@ class FGMMidi {
         this._announce();
     }
 
-    /* Tells the server which controllers are here, so it sends them where their faders belong. */
     static _announce() {
         if (ConsoleLink.ready) this.devices().forEach(d => ConsoleLink.send({ type: 'midi', device: d.name, data: [] }));
     }
 
-    /* Some systems call the two ends of one controller "… IN" and "… OUT". */
     static send(device, data) {
         if (!this._access) return;
         const plain = (name) => String(name || '').replace(/\b(midi)?(in|out|input|output)(\d*)\b/gi, '$3').replace(/\W+/g, ' ').trim().toLowerCase();
         const outputs = [...this._access.outputs.values()];
         const out = outputs.find(o => o.name === device) || outputs.find(o => plain(o.name) === plain(device));
-        try { if (out) out.send(data); } catch (e) { /* pulled out just now */ }
+        try { if (out) out.send(data); } catch (e) { }
     }
 }
 

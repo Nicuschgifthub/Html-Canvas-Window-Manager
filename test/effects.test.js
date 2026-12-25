@@ -8,7 +8,6 @@ const colors = (ref) => ['ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B'].map(a => benc
 const effect = (def, fids) => Effects.create([{ name: 'Test', attribute: 'Dimmer', wave: 'ramp', bpm: 60, spread: 0, ...def }], fids)[0];
 const same = (values) => values.every(v => v === values[0]);
 
-/* A light whose gobo-free "Zoom" jumps (Snap) and whose Pan needs 4 s for its way (RealFade). */
 const slow = () => {
     const channel = (offset, a, snap, more = '') => `<DMXChannel DMXBreak="1" Offset="${offset}" Geometry="Base"><LogicalChannel Attribute="${a}" Snap="${snap}"><ChannelFunction Name="${a}" Attribute="${a}" DMXFrom="0/1" Default="0/1" ${more}/></LogicalChannel></DMXChannel>`;
     return `<GDTF DataVersion="1.2"><FixtureType Name="Slow" ShortName="Slow" Manufacturer="Test"><AttributeDefinitions><Attributes>`
@@ -104,6 +103,22 @@ test('rainbow in the programmer and in a cue', () => {
     assert.equal(Sequences.effectChannels().size, 0);
 });
 
+test('a tapped effect only warns about lights that cannot do it', () => {
+    const tap = (attribute, line) => {
+        const { preset } = effect({ attribute }, []);
+        bench.run(line);
+        Pools.message = null;
+        Pools._recallEffect(preset);
+        bench.clear();
+        return Pools.currentMessage();
+    };
+    assert.equal(tap('Rainbow', '11 Thru 14'), null);
+    assert.equal(tap('Rainbow', '31 Thru 32'), null);
+    assert.equal(tap('Rainbow', '1 + 11'), 'Test: 1 selected fixture has no Rainbow');
+    assert.equal(tap('Pan', '11 Thru 12 + 31'), 'Test: 2 selected fixtures have no Pan');
+    assert.equal(tap('Dimmer', '1 Thru 4'), null);
+});
+
 test('phaser with several attributes', () => {
     bench.run('31 Thru 32'); bench.run('Pan At 0'); bench.run('Tilt At 0'); bench.run('Store Position 1'); bench.run('Clear'); bench.run('Clear');
     bench.run('31 Thru 32'); bench.run('Pan At 90'); bench.run('Tilt At 45'); bench.run('Store Position 2');
@@ -116,12 +131,10 @@ test('phaser with several attributes', () => {
     bench.near([bench.out(31, 'Pan')[0], bench.out(31, 'Tilt')[0]], low.map((v, i) => (v + high[i]) / 2), 2);
     bench.wait(250);
     bench.near([bench.out(31, 'Pan')[0], bench.out(31, 'Tilt')[0]], high, 2);
-    /* a changed preset changes the phaser */
     bench.run('31 Thru 32 Pan At 0'); bench.run('Store Position 2 Merge');
     bench.run('Clear');
     Programmer.clear();
     bench.near(bench.out(31, 'Pan'), [low[0]], 2);
-    /* programmer values as a step */
     bench.run('31 At 80');
     const id = Effects.addProgrammerStep(made[0].id);
     assert.equal(Effects.get(id).steps.length, 3);
@@ -159,7 +172,6 @@ test('own fade per attribute group', () => {
     bench.near(bench.out(31, 'Pan'), [(start + end) / 2], 2);
     bench.wait(1000);
     bench.near(bench.out(31, 'Pan'), [start + (end - start) * 0.75], 2);
-    /* another cue in the middle: nothing jumps */
     bench.run('Cue 1 Seq 5');
     Sequences.updateCue(5, 1, { fade: 0 });
     bench.wait(3000);

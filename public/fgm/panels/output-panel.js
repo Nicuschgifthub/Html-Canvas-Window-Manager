@@ -1,8 +1,3 @@
-/*
- * FGMOutputPanel: DMX monitor of one universe (every patched address with
- * fixture, attribute and value), as a panel or a window that stays open.
- */
-
 class FGMOutputPanel {
     static open() {
         return FGMNetwork.open('artnet');

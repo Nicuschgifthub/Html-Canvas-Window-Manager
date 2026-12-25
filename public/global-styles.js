@@ -1,8 +1,3 @@
-/*
- * GLOBAL_STYLES (alias GS): every colour and font of the webpage, from the base
- * palette to field specific styles.
- */
-
 class GLOBAL_STYLES {
     static get VERSION() { return '0.0.2'; }
 
@@ -617,7 +612,6 @@ class GLOBAL_STYLES {
                 FRONT: '#00ff9580',
                 EDGE: '#6a6a70',
                 SELECTED: P.ACCENT_GREEN,
-                /* Stage objects in Build. */
                 PICKED: '#ffb347',
                 LABEL_BG: '#000000aa',
                 TEXT: P.TEXT_PRIMARY,
@@ -626,7 +620,6 @@ class GLOBAL_STYLES {
                 BUTTON_MOVE: '#3a2c10',
                 BUTTON_BORDER: U.TILE_BORDER,
                 BOX: '#00ff9522',
-                /* Left / right, front / back, up / down. */
                 AXES: { x: '#ff5a5a', y: '#7ddc3c', z: '#4aa3ff' }
             },
             XY_PAD: {

@@ -1,8 +1,3 @@
-/*
- * EffectCurve: the shape of one effect cycle (built-in waves and custom curves,
- * phase spread over fixtures). Shared by the console server and the webpage.
- */
-
 class EffectCurve {
     static get WAVES() {
         return ['sine', 'triangle', 'ramp', 'saw', 'square', 'random', 'custom', 'steps'];
@@ -35,10 +30,6 @@ class EffectCurve {
         return (x >>> 0) / 4294967295;
     }
 
-    /*
-     * Place of a light in the wave from 0 to 1. Groups: the wave starts again after
-     * that many lights. Blocks: neighbours do the same. Wings: mirrored parts.
-     */
     static order(index, count, wings = 1, blocks = 1, groups = 0) {
         if (groups > 0 && groups < count) { index %= groups; count = groups; }
         if (blocks > 1) { index = Math.floor(index / blocks); count = Math.ceil(count / blocks); }
@@ -58,7 +49,6 @@ class EffectCurve {
 
     static _slotCounts = new WeakMap();
 
-    /* Asked for every fixture in every frame. Slot lists are replaced, never edited, so the result is kept. */
     static slotCount(effect) {
         const s = effect.slots;
         const n = (effect.fids || []).length;
@@ -125,7 +115,6 @@ class EffectCurve {
         return EffectCurve.wave(effect.wave, p, duty, seed);
     }
 
-    /* Value from 0 to 1, null when a phaser has no step for this light. */
     static valueAt(effect, index, cycles) {
         const p = EffectCurve.phaseOf(effect, index, cycles);
         if (effect.wave === 'steps') {

@@ -1,9 +1,3 @@
-/*
- * FGMPatchPanel: list, add, edit and remove patched fixtures (FID, name, type,
- * mode, address, pan / tilt invert, place on the stage) and the tools for many
- * lights at once: clone, renumber, copy data, line up.
- */
-
 class FGMPatchPanel {
     static open() {
         return FGMPanels.open('patch');
@@ -61,7 +55,6 @@ class FGMPatchPanel {
         return answer === 'yes';
     }
 
-    /* A light that is selected stands for the whole selection. */
     static _targets(f) {
         return Programmer.isSelected(f.fid) ? FixturePatch.fidsOf(Programmer.selection) : [f.fid];
     }
@@ -218,7 +211,6 @@ class FGMPatchPanel {
         return clash.length ? `⚠ ${fid} overlaps ${this.rangeText(clash.map(c => c.fid))}` : null;
     }
 
-    /* [1, 2, 3, 7] → "1 Thru 3 + 7" */
     static rangeText(fids) {
         const out = [];
         fids.forEach(fid => {

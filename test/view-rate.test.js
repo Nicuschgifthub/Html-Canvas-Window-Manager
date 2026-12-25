@@ -1,4 +1,3 @@
-/* The light values for the screens: each one as often as its 3D view wants them. */
 const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -21,7 +20,6 @@ class Screen extends EventEmitter {
 }
 
 let now = 1e6;
-/* Frames of the output loop, `changes` = every frame has other values. */
 const run = (seconds, rate = 30, changes = true) => {
     engine.settings = { ...engine.settings, rate };
     for (let i = 0; i < seconds * rate; i++) {

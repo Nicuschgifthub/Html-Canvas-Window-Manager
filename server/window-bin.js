@@ -1,11 +1,4 @@
-/*
- * WindowBin: takes a window out of a layout of the show and puts it back for
- * Undo, together with what was assigned to it. Layouts belong to the screens,
- * so a deleted window is the only change of them the server makes itself.
- */
-
 class WindowBin {
-    /* Pages of a layout, null = the one all screens share. */
     static _pages(show, layout) {
         if (layout === null) return show.pages.content;
         return Object.hasOwn(show.layouts, layout) ? show.layouts[layout] : null;
@@ -24,7 +17,6 @@ class WindowBin {
         return new Set(layouts.flatMap(name => WindowBin._windows(WindowBin._pages(show, name))).map(WindowBin._location));
     }
 
-    /* Removes the window and returns what is needed to put it back, null when it is not there. */
     static take(show, layout, id) {
         const pages = WindowBin._pages(show, layout);
         const page = Object.keys(pages || {}).find(p => Array.isArray(pages[p]) && pages[p].some(w => w.id === id));
@@ -35,7 +27,6 @@ class WindowBin {
 
         const location = WindowBin._location(data);
         const bin = { layout, page, data, assignment: null, value: null, shared: WindowBin._locations(show).has(location) };
-        /* The same control in the layout of another screen keeps its assignment. */
         if (location !== null && !bin.shared) {
             bin.assignment = Mapping.get(location);
             bin.value = Mapping.controlValues()[location] || null;
@@ -44,17 +35,14 @@ class WindowBin {
         return bin;
     }
 
-    /* Returns the window as it is now in the layout, null when there is no place for it any more. */
     static put(show, bin) {
         const pages = WindowBin._pages(show, bin.layout);
         if (!pages) return null;
         const IDS = GLOBAL_CORE.DEFS.ALL_IDS;
         const data = JSON.parse(JSON.stringify(bin.data));
 
-        /* A window that was made in the meantime can have the same numbers. */
         const ids = new Set(WindowBin._windows(pages).map(w => w.id));
         if (ids.has(data.id)) {
-            /* The menus exist only once, somebody made it again. */
             if (data.id < IDS.START_UNRESERVED_WINDOW_IDS) return null;
             data.id = IDS.START_UNRESERVED_WINDOW_IDS;
             while (ids.has(data.id)) data.id++;

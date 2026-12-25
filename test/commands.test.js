@@ -1,4 +1,3 @@
-/* The command line: what can be typed and what it answers. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();
@@ -131,6 +130,23 @@ test('the input: the next line can be typed while the first one is on its way', 
         globalThis.ConsoleLink = before;
         L.setText('');
     }
+});
+
+test('an error tells its own reason, not an older message', () => {
+    bench.run('101 At 40'); bench.run('Store Cue 1 Seq 21');
+    bench.clear();
+    ['Off Seq 21', 'Pause Seq 21', 'Back Seq 21'].forEach(line => {
+        Pools.info('Undone: clear');
+        assert.equal(bench.error(line), 'Sequence 21 is off', line);
+    });
+    Pools.info('Undone: clear');
+    assert.equal(bench.error('Go Seq 22'), 'Sequence 22 has no cues');
+    Pools.info('Undone: clear');
+    assert.equal(bench.error('Copy Color 98 At 99'), 'Color 98 is empty');
+    bench.run('Go Seq 21');
+    assert.equal(bench.error('Back Seq 21'), `${Sequences.get(21).name}: first cue`);
+    bench.run('Off Seq 21'); bench.wait(3000);
+    bench.clear();
 });
 
 test('Ctrl+Z works on every page, but not while something else reads the keys', async () => {

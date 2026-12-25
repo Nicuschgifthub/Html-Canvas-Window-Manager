@@ -1,9 +1,3 @@
-/*
- * HCWSetup / HCWDB / HCWPointerOverride: creates the canvas window manager,
- * stores all windows (add, remove, find by id or location, z-order) and
- * generates new ids.
- */
-
 let HCW = {
     HCWClassInstance: null,
     canvas: null,

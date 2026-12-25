@@ -1,8 +1,3 @@
-/*
- * GLOBAL_TYPES: shared enums and constants (keywords, action types, DMX value
- * types, field types …). Used by the webpage and by the console server.
- */
-
 let FGMShowHandler = null;
 
 class GLOBAL_TYPES {

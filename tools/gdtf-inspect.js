@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/*
- * GDTF inspector CLI: runs the browser's GDTF parser against .gdtf files and
- * prints a summary, details or check results.
- */
 
 const fs = require('fs');
 const path = require('path');

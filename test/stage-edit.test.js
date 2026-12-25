@@ -1,4 +1,3 @@
-/* Dragging lights in the 3D view and pointing moving heads at a place. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 require('../public/fgm/fgm-fixture-viewer.js');
@@ -18,7 +17,6 @@ const place = (list) => PatchTools.setPlaces(Object.entries(list).map(([fid, sta
 const stage = (fid) => PatchManager.getFixture(fid).stage;
 const scene = () => { V._scene = null; return V.scene().lights; };
 const light = (fid) => scene().find(l => l.fid === fid);
-/* How far (m) the beam of a light passes from a point. */
 const miss = (fid, point, n = 0) => {
     const { from, to } = light(fid).beams[n];
     const w = point.map((v, k) => v - from[k]);
@@ -69,7 +67,6 @@ test('turning a group and every light where it hangs', async () => {
     bench.run('1 At Full');
     bench.near(light(1).beams[0].to, [0, 0, 1], 0.01);
 
-    /* Any mix of turns gives the same rotation when it is written as three angles. */
     for (const s of [at(0, 0, 0, { rx: 40, ry: 20, rz: -110 }), at(0, 0, 0, { rx: 170, ry: -60, rz: 33 }), at(0, 0, 0, { rx: 25, ry: 90, rz: 10 })]) {
         const { r } = V._stagePlace(s);
         bench.near(V._stagePlace({ x: 0, y: 0, z: 0, ...E.anglesOf(r) }).r, r, 1e-4);
@@ -104,7 +101,6 @@ test('heads take the short way and keep their shape when they move together', as
     assert.ok(Math.abs(Programmer.getAttributeState('Pan', [1]).physical - before) < 10, 'over the middle: tilt, no pan by 180°');
 
     bench.clear();
-    /* Where they shine at first, about straight down. */
     const spots = [1, 2, 3, 4].map(fid => { const { from, to } = light(fid).beams[0]; return E.onPlane({ from, dir: to }, [0, 0, 0], [0, 0, 1]); });
     await aim([1, 2, 3, 4], null, [0, 3, 0]);
     spots.forEach(([x, y], i) => bench.near(miss(i + 1, [x, y + 3, 0]), 0, 0.01));

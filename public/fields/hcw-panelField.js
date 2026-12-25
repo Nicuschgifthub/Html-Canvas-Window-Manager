@@ -1,9 +1,3 @@
-/*
- * HCWPanelField: base class of the full-screen panel fields (Output & Network,
- * Show loader): title bar, nav column, scrolling pages, in-field dialogs and
- * pickers.
- */
-
 class HCWPanelField extends HCWBaseField {
     constructor(label = 'Panel') {
         super(label);

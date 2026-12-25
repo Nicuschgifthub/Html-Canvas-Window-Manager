@@ -6,7 +6,6 @@ const os = require('node:os');
 const path = require('node:path');
 const GdtfShare = require('../server/gdtf-share.js');
 
-/* A small stand-in for gdtf-share.com that answers as its documentation says. */
 const list = [
     { rid: 1, fixture: 'Robin Pointe', manufacturer: 'Robe Lighting', revision: 'user', uploader: 'User', rating: '5.0', lastModified: '3', filesize: 10, modes: [{}, {}] },
     { rid: 2, fixture: 'Robin Pointe', manufacturer: 'Robe Lighting', revision: '../../v2: new/', uploader: 'Manuf.', rating: '4.1', lastModified: '2', filesize: 10, modes: [{}] },

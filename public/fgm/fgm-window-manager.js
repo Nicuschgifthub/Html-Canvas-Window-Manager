@@ -1,8 +1,3 @@
-/*
- * FGMWindowManager: builds the default window setup (page menu, config menu)
- * and creates new windows when the user drags a box on the background.
- */
-
 class FGMWindowManager {
     static buildDefaultSetup(onlyReturnWindows = false) {
         const windows = [this._getPageMenu(), this._getSettingsMenu()];

@@ -1,12 +1,3 @@
-/*
- * FGMStageGL: draws the stage for the 3D view with the graphics card (WebGL 2).
- * First everything solid (lights, stage objects, floor) into textures with its
- * colour, direction and depth. Then every beam as a cone that reads them: it adds
- * light to the haze as far as one can see into it and to the surface it hits,
- * both with the gobo in it. At the end both are put together. FGMStageCanvas is
- * used instead when draw() returns false.
- */
-
 class FGMStageGL {
     static _gl = null;
     static _failed = false;
@@ -17,10 +8,7 @@ class FGMStageGL {
 
     static get GOBO_SIZE() { return 128; }
     static get GOBO_LAYERS() { return 96; }
-    /* Beams that hit no floor end after this way (m). */
     static get THROW() { return 45; }
-
-    /* ---- setup ---- */
 
     static _start() {
         if (this._gl || this._failed) return this._gl;
@@ -70,8 +58,6 @@ class FGMStageGL {
         return { program, uniforms };
     }
 
-    /* ---- shapes: 1 m large, around their middle, [place, direction, u, v] per corner ---- */
-
     static _boxMesh() {
         const out = [];
         [[0, 1, 2], [1, 2, 0], [2, 0, 1]].forEach(([n, u, v]) => [1, -1].forEach(way => {
@@ -103,7 +89,6 @@ class FGMStageGL {
         return out;
     }
 
-    /* [around x, around y, along]: a closed cone, seen from outside. */
     static _coneMesh() {
         const out = [], n = 16, at = (i, t) => [Math.cos(i / n * 2 * Math.PI) / Math.cos(Math.PI / n), Math.sin(i / n * 2 * Math.PI) / Math.cos(Math.PI / n), t];
         for (let i = 0; i < n; i++) {
@@ -123,7 +108,6 @@ class FGMStageGL {
             gl.enableVertexAttribArray(place);
             gl.vertexAttribPointer(place, size, gl.FLOAT, false, floats * 4, offset);
         });
-        /* Behind them six groups of four numbers per drawn thing. */
         gl.bindBuffer(gl.ARRAY_BUFFER, each);
         for (let i = 0; i < 6; i++) {
             gl.enableVertexAttribArray(3 + i);
@@ -146,8 +130,6 @@ class FGMStageGL {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.corners, mesh.count);
     }
 
-    /* ---- textures ---- */
-
     static _texture(gl, kind, filter, wrap = gl.CLAMP_TO_EDGE) {
         const texture = gl.createTexture();
         gl.bindTexture(kind, texture);
@@ -156,7 +138,6 @@ class FGMStageGL {
         return texture;
     }
 
-    /* Haze is not the same everywhere. */
     static _makeNoise(gl) {
         const n = 24, data = new Uint8Array(n ** 3);
         let seed = 7;
@@ -175,7 +156,6 @@ class FGMStageGL {
         this._stencil = document.createElement('canvas');
         this._stencil.width = this._stencil.height = n;
         this._goboLayer(gl, 'open', (ctx) => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, n, n); });
-        /* For gobos nobody has a picture of. */
         this._goboLayer(gl, 'blades', (ctx) => {
             ctx.fillStyle = '#fff';
             ctx.fillRect(0, 0, n, n);
@@ -199,7 +179,6 @@ class FGMStageGL {
         return layer;
     }
 
-    /* The layer with the picture of a gobo, "open" while it is still loading. */
     static _goboOf(gl, gobo) {
         const key = gobo.image || 'blades';
         if (this._gobos.has(key)) return this._gobos.get(key);
@@ -209,7 +188,6 @@ class FGMStageGL {
         const n = this.GOBO_SIZE;
         return this._goboLayer(gl, key, (ctx) => {
             ctx.drawImage(image, 0, 0, n, n);
-            /* Black glass on a clear picture, or a white picture on nothing? */
             const { data } = ctx.getImageData(0, 0, n, n);
             let dark = 0, clear = 0;
             for (let y = 8; y < n; y += 8) for (let x = 8; x < n; x += 8) {
@@ -224,7 +202,6 @@ class FGMStageGL {
         });
     }
 
-    /* What is drawn into for one size of a view: { solid, light }. `fine` = more pixels for smooth edges. */
     static _target(gl, w, h, fine, scale) {
         const key = [w, h, fine, scale].join(' ');
         let t = this._targets.get(key);
@@ -261,9 +238,6 @@ class FGMStageGL {
         return t;
     }
 
-    /* ---- drawing ---- */
-
-    /* `scene` from FGMStageView, `haze` 0 … 1.5, `floor` = { x1, y1, x2, y2, step }, `picked` = ids of stage objects. */
     static draw(ctx, lens, scene, { haze, floor, picked = [] }) {
         const gl = this._start();
         if (!gl) return false;
@@ -337,7 +311,6 @@ class FGMStageGL {
         gl.clearBufferfv(gl.DEPTH, 0, [1]);
         this._use(gl, 'solid', { uCamera: camera, uEdge: this._rgb(C.EDGE), uSelected: this._rgb(C.SELECTED), uPicked: this._rgb(C.PICKED), uThick: fine });
         Object.values(this._meshes).forEach(mesh => this._show(gl, mesh));
-        /* From below one looks through the floor. */
         if (lens.from[2] > 0) {
             this._use(gl, 'floor', {
                 uCamera: camera, uArea: [floor.x1, floor.y1, floor.x2, floor.y2], uStep: floor.step, uThick: fine,
@@ -349,7 +322,6 @@ class FGMStageGL {
         }
     }
 
-    /* The boxes, tubes and balls, only when something moved. */
     static _fillSolid(gl, scene, picked) {
         const key = [scene.lights, scene.things, picked.join(' ')];
         if (this._solid && this._solid.every((v, i) => v === key[i])) return;
@@ -370,7 +342,6 @@ class FGMStageGL {
         this._solid = key;
     }
 
-    /* The numbers for all cones and light sources: { cones, sources }. */
     static _beams(gl, { lights }) {
         const cones = [], sources = [], now = performance.now() / 1000;
         const turned = (gobo) => ((gobo.angle || 0) + (gobo.spin ? (now * gobo.spin) % 360 : 0)) * Math.PI / 180;
@@ -395,7 +366,6 @@ class FGMStageGL {
                 const lean = Math.tan(Math.max(4, beam.angle * 0.55) * Math.PI / 180);
                 const { facets, linear } = beam.prism, first = turned(beam.prism);
                 for (let i = 0; i < facets; i++) {
-                    /* All around the middle, or in a row. */
                     const a = first + (linear ? 0 : i / facets * 2 * Math.PI), away = lean * (linear ? (i / (facets - 1) * 2 - 1) * 1.6 : 1);
                     const c = Math.cos(a) * away, s = Math.sin(a) * away;
                     const to = FGMStageEdit._unit(beam.to.map((v, k) => v + beam.side[k] * c + other[k] * s));
@@ -403,7 +373,6 @@ class FGMStageGL {
                     cone(beam.from, to, side, { ...look, power: look.power / Math.sqrt(facets) });
                 }
             });
-            /* Pixels, tubes and panels light up what is in front of them all together. */
             if (!wide.length) return;
             const sum = wide.reduce((n, b) => n + b.power, 0), middle = (of) => [0, 1, 2].map(k => wide.reduce((n, b) => n + of(b)[k] * b.power, 0) / sum);
             const way = middle(b => b.beam.to);
@@ -414,7 +383,6 @@ class FGMStageGL {
         return { cones, sources };
     }
 
-    /* How long a cone has to be: until all of it is under the floor. */
     static _reach(from, to, radius, spread) {
         const flat = Math.sqrt(Math.max(0, 1 - to[2] ** 2)), sinks = -to[2] - spread * flat;
         return from[2] > 0 && sinks > 0.02 ? Math.min(this.THROW, (from[2] + radius * flat) / sinks + 0.1) : this.THROW;
@@ -446,7 +414,6 @@ class FGMStageGL {
             this._bind(gl, this._use(gl, 'beam', { ...camera, uHaze: haze, uSteps: many ? 6 : 10, uGoboSteps: many ? 14 : 28 }), {
                 ...seen, uGobos: [gl.TEXTURE_2D_ARRAY, this._goboTexture], uNoise: [gl.TEXTURE_3D, this._noise]
             });
-            /* The far side of the cone, so it also works from inside. */
             gl.enable(gl.CULL_FACE);
             gl.cullFace(gl.FRONT);
             this._show(gl, this._cone);
@@ -470,10 +437,7 @@ class FGMStageGL {
         gl.bindVertexArray(null);
     }
 
-    /* ---- what runs on the graphics card: [corners, pixels] ---- */
-
     static get SHADERS() {
-        /* How far away (along `uForward`) the solid thing in this pixel is. */
         const seen = `
             uniform vec3 uFrom, uRight, uUp, uForward;
             uniform vec2 uSize;
@@ -585,7 +549,6 @@ class FGMStageGL {
                     return light;
                 }
 
-                /* The light at a point of the beam, s = along it, with its size there in r. */
                 vec3 at(vec3 way, float s, float blur, out float r) {
                     r = vFrom.w + vTo.w * s;
                     vec3 beside = (way - vTo.xyz * s) / r;
@@ -603,7 +566,6 @@ class FGMStageGL {
                     float spread = vTo.w, os = dot(o, vTo.xyz), rs = dot(ray, vTo.xyz), start = vFrom.w + spread * os;
                     vec3 light = vec3(0.0);
 
-                    /* On the surface behind. */
                     if (depth < 1.0) {
                         vec3 way = o + ray * solid;
                         float s = dot(way, vTo.xyz), r;
@@ -615,7 +577,6 @@ class FGMStageGL {
                         }
                     }
 
-                    /* In the haze, between where this line of sight goes into the cone and out of it. */
                     float a = dot(ray, ray) - rs * rs * (1.0 + spread * spread);
                     float b = dot(o, ray) - os * rs - spread * rs * start;
                     float c = dot(o, o) - os * os - start * start;
@@ -677,7 +638,6 @@ class FGMStageGL {
                         p += iSide.xyz * aAt.x * iSide.w + iOther.xyz * aAt.y * iOther.w;
                         vLight = vec4(iColor.rgb * (0.25 + 2.2 * iFrom.w), 1.0);
                     }
-                    /* A lens can sit a bit inside the box around its head, but never shines out of its back. */
                     vAway = dot(iFrom.xyz - uFrom, uForward) - (facing > 0.0 ? 0.25 : -0.02);
                     gl_Position = uCamera * vec4(p, 1.0);
                 }`, `${seen}

@@ -1,9 +1,3 @@
-/*
- * KYECustomEncoder: executes "CustomEncoder <location> At outer <byte> inner
- * <byte>" commands for the gobo / colour wheel encoder and drives the assigned
- * wheel attribute.
- */
-
 class KYECustomEncoder {
     static command(params) {
         if (!params || !params.locationId) return;

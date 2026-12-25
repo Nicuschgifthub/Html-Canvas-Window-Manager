@@ -1,8 +1,3 @@
-/*
- * KYEFader: executes "Fader" commands. Updates the fader field and drives
- * whatever the control is assigned to.
- */
-
 class KYEFader {
     static command(params) {
         if (!params || !params.locationId) return;

@@ -1,8 +1,3 @@
-/*
- * KYEEncoder: executes "Encoder" commands. Updates the encoder field and drives
- * whatever the control is assigned to.
- */
-
 class KYEEncoder {
     static command(params) {
         if (!params || !params.locationId) return;

@@ -1,9 +1,3 @@
-/*
- * FGMLoadFiles: loads all FGM scripts (build structs, managers, panels, input
- * devices, key word executors) in order. FGMLoadFiles.ready resolves when
- * everything is loaded.
- */
-
 class FGMLoadFiles {
     static files() {
         return [

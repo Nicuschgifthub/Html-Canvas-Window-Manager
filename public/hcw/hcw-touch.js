@@ -1,9 +1,3 @@
-/*
- * HCWTouch and helpers: mouse / touch input of the canvas. Hit testing, moving
- * and resizing windows, background clicks and drag boxes, forwarding input to
- * context fields.
- */
-
 class HCWInteraction {
     static _windowsFilteredByMouseCoords(mouseX, mouseY) {
         return HCW.windows.filter(window =>
@@ -14,7 +8,6 @@ class HCWInteraction {
         )
     }
 
-    /* Windows are drawn in array order, so the last hit is the one on top. */
     static topWindowAt(mouseX, mouseY) {
         const hits = this._windowsFilteredByMouseCoords(mouseX, mouseY);
         return hits[hits.length - 1] || null;
@@ -214,7 +207,6 @@ class HCWWindowActions {
 }
 
 class HCWBackgroundActions {
-    /* A finger never lifts exactly where it landed: below this distance (px) it is a tap. */
     static get MIN_DRAG() { return 12; }
 
     static backgroundPressed() {
@@ -271,24 +263,13 @@ class HCWBackgroundActions {
     }
 }
 
-/*
- * Every finger (and the mouse) is a pointer of its own and drives what it
- * touched: a field, a window or the background. So two faders move at once. A
- * second finger on the same field pinches it when the field can do that,
- * otherwise it takes over. The middle mouse button looks around in a field that
- * can do that, whatever else is going on.
- */
 class HCWTouch {
-    /* Held this long without moving = edit, like a right click. */
     static get HOLD_MS() { return 600; }
-    /* A finger shakes: up to this many px it did not move. */
     static get HOLD_SLOP() { return 8; }
-    /* Two fingers turn when they were twisted this far (radians), they never pinch quite straight. */
     static get TWIST_SLOP() { return 0.2; }
 
     static _pointers = new Map();
     static _pinch = null;
-    /* The middle button: { field, x, y }. */
     static _look = null;
 
     static _toCanvas(point) {
@@ -299,7 +280,6 @@ class HCWTouch {
         };
     }
 
-    /* Somebody holds this field right now, so no feedback may move it. */
     static isHeld(field) {
         return this._of(field).length > 0;
     }
@@ -395,7 +375,6 @@ class HCWTouch {
         pointer.timer = null;
     }
 
-    /* The finger leaves its field. `cancel`: whatever it was about to press does not happen. */
     static _letGo(pointer, cancel = false) {
         const { field } = pointer;
         this._stopTimer(pointer);
@@ -432,7 +411,6 @@ class HCWTouch {
         this._pinch = null;
     }
 
-    /* The middle button went down: Shift slides, Ctrl zooms, without a key it turns. */
     static _startLook(e) {
         const { mouseX, mouseY } = this._toCanvas(e);
         const { field } = HCWInteraction.getContextHitByCords(mouseX, mouseY);
@@ -441,7 +419,6 @@ class HCWTouch {
     }
 
     static _moveLook(e) {
-        /* Let go outside of the browser. */
         if (!(e.buttons & 4)) { this._endLook(); return; }
         const { mouseX, mouseY } = this._toCanvas(e);
         const { field, x, y } = this._look;
@@ -466,10 +443,6 @@ class HCWTouch {
         HCWRender.updateFrame();
     }
 
-    /*
-     * What a long press or right click edits: what the field offers there, or the
-     * window (long press only on the title, so nobody loses a fader while holding it).
-     */
     static _editAction(window, field, x, y, anywhere) {
         const own = field ? field.holdAction(x, y, anywhere) : null;
         if (own) return own;
@@ -479,7 +452,6 @@ class HCWTouch {
         return () => FGMEvents.onAction(CLICKED, { window });
     }
 
-    /* The page lost the pointers: everything stays where it is, nothing gets pressed. */
     static _cancelPointers(ids = [...this._pointers.keys()]) {
         ids.forEach(id => {
             const pointer = this._pointers.get(id);
@@ -507,14 +479,12 @@ class HCWTouch {
             const { mouseX, mouseY } = this._toCanvas(t);
             this[action](t.identifier, mouseX, mouseY);
         });
-        /* Both fingers first, one alone would look like a twist. */
         if (this._pinch && this._pinch.moved) this._movePinch();
         HCWRender.updateFrame();
     }
 
     static _handleContextMenu(e) {
         e.preventDefault();
-        /* The right button while the left one drags something in there: give it up. */
         const held = this._pointers.get('mouse');
         if (held && held.kind === 'field' && held.field.canLook) { this._letGo(held, true); HCWRender.updateFrame(); }
         if (this._pointers.size) return;

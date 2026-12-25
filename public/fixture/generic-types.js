@@ -1,9 +1,3 @@
-/*
- * GenericTypes: simple built-in lights for everything without a GDTF file
- * (dimmer, RGB, RGBW, a single channel …). They are written as a small GDTF
- * description, so the rest of the console treats them like any other type.
- */
-
 class GenericTypes {
     static get ATTRIBUTES() {
         return {
@@ -28,7 +22,6 @@ class GenericTypes {
         };
     }
 
-    /* Mode: letters separated by spaces, "2" behind one = 16 bit, "-" = unused channel. */
     static get LIST() {
         return [
             { name: 'Dimmer', modes: { '8 bit': 'D', '16 bit': 'D2' } },

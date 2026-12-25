@@ -1,19 +1,9 @@
-/*
- * UndoHistory: Undo / Redo for the programmer, the patch and everything that is
- * stored (presets, groups, cues, effects, fixture grid, stage objects, parked
- * lights). The console server hands it the state before and after every change, a
- * step keeps only what is different. Playback, masters and settings are not part of it, only
- * the fader level and the assigned keys of a sequence that was deleted or moved
- * come back with it. Of the windows only a deleted one is a step, not moving them.
- */
-
 const CueTexts = require('./cue-texts.js');
 
 class UndoHistory {
     static get MEMORY_KEYS() { return ['pools', 'effects', 'fixtureGrid', 'scenery', 'parked']; }
     static get MAX_STEPS() { return 100; }
     static get MAX_CHARS() { return 40e6; }
-    /* Moving a fader or a slider is one step as long as no pause is longer than this. */
     static get PAUSE_MS() { return 1200; }
 
     constructor(restore) {
@@ -26,7 +16,6 @@ class UndoHistory {
         this.undone = [];
     }
 
-    /* What a message from a remote does, asked before it runs. */
     static actionOf(msg) {
         if (msg.type === 'cmd' || (msg.type === 'call' && msg.target === 'Console')) {
             const line = String(msg.type === 'cmd' ? msg.line : (msg.args || [])[0]).trim();
@@ -65,10 +54,6 @@ class UndoHistory {
         return { key: moving ? [name, ...(msg.target === 'Programmer' ? about.slice(0, 1) : about), ...fields].join(' ') : `${name}#${msg.id}`, label: labels[name] || byTarget[msg.target] || name, moving };
     }
 
-    /*
-     * `before` / `after` are snapshots of the console server, `values` the programmer
-     * values that differ as [key, before, after].
-     */
     record(before, after, values, action) {
         const step = { key: action ? action.key : null, label: action ? action.label : 'Change', moving: !!(action && action.moving), at: Date.now(), memory: {}, patch: null, cues: CueTexts.pairs(before.cues, after.cues) };
         UndoHistory.MEMORY_KEYS.forEach(k => {
@@ -96,20 +81,17 @@ class UndoHistory {
         this._trim();
     }
 
-    /* A deleted window, `bin` is what WindowBin took out. */
     recordWindow(bin) {
         const name = bin.data.contextfield?.label;
         this._add({ key: null, label: name ? `Delete window "${name}"` : 'Delete window', moving: false, at: Date.now(), memory: {}, patch: null, cues: null, values: new Map(), window: bin });
     }
 
-    /* A deleted layout: its windows have no place to come back to. */
     forgetLayout(name) {
         const keep = (step) => !step.window || step.window.layout !== name;
         this.done = this.done.filter(keep);
         this.undone = this.undone.filter(keep);
     }
 
-    /* Executor levels and assigned faders / keys that a change of the sequences moved: [store, key, before, after]. */
     static _beside(before, after) {
         const list = [];
         ['executor', 'mapping', 'inputs'].forEach(store => {

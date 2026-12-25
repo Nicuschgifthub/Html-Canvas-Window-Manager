@@ -1,14 +1,3 @@
-/*
- * FixturePatch: one patched fixture (fixture type, DMX mode, FID, address).
- * Knows its channels, DMX footprint and how attributes map to DMX addresses.
- *
- * Fixtures with several heads / pixels have children ("cells"). A cell is a view
- * on the fixture that only shows its own channels, so everything that works on a
- * fixture (programmer, effects …) works on a cell too. Selections, groups and
- * effects store a ref: 101 is the whole fixture, "101.3" its third cell. The ref
- * of a cell is a string because 101.1 and 101.10 are the same number.
- */
-
 class FixturePatch {
     constructor({ fid, name, typeKey, type, modeName, universe, address, invertPan = false, invertTilt = false, breakStarts = null, stage = null }) {
         this.fid = fid;
@@ -28,9 +17,7 @@ class FixturePatch {
         this.invertPan = !!invertPan;
         this.invertTilt = !!invertTilt;
 
-        /* { 2: { universe, address } }: own addresses of the 2nd, 3rd … DMX input, without one it follows the input before. */
         this.breakStarts = FixturePatch._cleanBreaks(breakStarts, this.mode);
-        /* Place on the stage: { x, y, z, rx, ry, rz } in metres and degrees, null = not placed. */
         this.stage = stage && typeof stage === 'object' ? { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, ...stage } : null;
 
         this._buildIndex();
@@ -45,7 +32,6 @@ class FixturePatch {
         return out;
     }
 
-    /* DMX inputs with channels: [{ dmxBreak, size, universe, address, own }]. */
     get dmxInputs() {
         return Object.keys(this.mode ? this.mode.breaks : {}).map(Number).sort((a, b) => a - b)
             .map(b => ({ dmxBreak: b, size: this.mode.breaks[b], ...this.getBreakStart(b), own: b === 1 || !!this.breakStarts[b] }));
@@ -59,7 +45,6 @@ class FixturePatch {
         this._channelByKey = {};
         this._channelByName = {};
         this._byAttribute = FixturePatch._indexAttributes(this.channels);
-        /* Under a real master dimmer the whole fixture dims with that one only. */
         const covered = new Set(info.dimmers.filter(d => d.covered).map(d => d.channel));
         if (covered.size) this._byAttribute.Dimmer = this._byAttribute.Dimmer.filter(ch => !covered.has(ch));
         this._cells = null;
@@ -109,7 +94,6 @@ class FixturePatch {
         return r.cell === null ? newFid : `${newFid}.${r.cell}`;
     }
 
-    /* The whole fixture, also when this is one of its cells. */
     get root() {
         return this.parent || this;
     }
@@ -124,12 +108,10 @@ class FixturePatch {
         return this.cells[index - 1] || null;
     }
 
-    /* { cols, rows, items: [{ x, y }] }: where the cells sit on the fixture, 1 = one cell wide. */
     get cellLayout() {
         return FixturePatch._modeInfo(this.type, this.mode).layout;
     }
 
-    /* Channels that belong to no cell, e.g. a master dimmer. */
     get sharedChannels() {
         const root = this.root;
         if (!root._shared) {
@@ -151,7 +133,6 @@ class FixturePatch {
 
     static _modeCache = new WeakMap();
 
-    /* Everything derived from a mode: channels with virtual dimmers, cells and their layout. */
     static _modeInfo(type, mode) {
         if (!mode) return { channels: [], cells: [], dimmers: [], masters: [], layout: null };
         let info = FixturePatch._modeCache.get(mode);
@@ -166,12 +147,6 @@ class FixturePatch {
         return info;
     }
 
-    /*
-     * GDTF describes repeated heads / pixels with geometry references (the parser
-     * sets ch.instance). Files without them repeat the attribute on several
-     * geometries: there the n-th geometry of an attribute is cell n, together
-     * with everything mounted on it.
-     */
     static _findCells(type, channels) {
         const byInstance = new Map();
         channels.forEach(ch => {
@@ -368,7 +343,6 @@ class FixturePatch {
         return Math.max(0, Math.min(1, (raw - fn.dmxFrom) / span));
     }
 
-    /* What a DMX profile makes of a channel at x (0 … 1). */
     static curveAt(curve, x) {
         const point = curve.findLast(p => p[0] <= x + 1e-9);
         if (!point) return 0;
@@ -376,7 +350,6 @@ class FixturePatch {
         return point[1] + d * (point[2] + d * (point[3] + d * point[4]));
     }
 
-    /* Where a DMX profile gives y: the closest step, then closer in between. */
     static curveInverse(curve, y) {
         const steps = 256;
         const off = (x) => Math.abs(FixturePatch.curveAt(curve, x) - y);
@@ -400,7 +373,6 @@ class FixturePatch {
         return fn.physicalFrom + (fn.curve ? FixturePatch.curveAt(fn.curve, n) : n) * (fn.physicalTo - fn.physicalFrom);
     }
 
-    /* Macros of the fixture type in this mode: [{ name, steps }]. */
     get macros() {
         return this.mode?.macros || [];
     }

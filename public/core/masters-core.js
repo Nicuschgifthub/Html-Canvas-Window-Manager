@@ -1,14 +1,7 @@
-/*
- * MastersCore (global `Masters`): grand master, blackout and the master level
- * of every sequence (executor faders). Grand master, blackout and programmer time belong to the
- * running console and are not saved, the sequence masters are part of the show.
- */
-
 class MastersCore {
     constructor() {
         this.grandMaster = 1;
         this.blackout = false;
-        /* Seconds typed values, presets and Clear need to fade in the programmer. */
         this.programmerTime = 0;
         this._listeners = [];
     }
@@ -18,7 +11,6 @@ class MastersCore {
         return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
     }
 
-    /* What the whole rig is scaled with, but for the dimmers the programmer has and parked ones. */
     get level() {
         return this.blackout ? 0 : this.grandMaster;
     }
@@ -36,7 +28,6 @@ class MastersCore {
         this._emit('grandMaster', {});
     }
 
-    /* Said with a Blackout: which lights do not go dark, '' when all of them do. */
     blackoutNote() {
         const n = Programmer.litByHand().length;
         return [Park.note(), n ? `${n} light${n === 1 ? '' : 's'} in the programmer stay${n === 1 ? 's' : ''} on` : ''].filter(Boolean).join(', ');
@@ -58,7 +49,6 @@ class MastersCore {
         return show.memory.executor;
     }
 
-    /* Master of a sequence, 1 until somebody moved it. */
     sequence(slot) {
         const e = this._executors()[String(slot)];
         return e && Number.isFinite(e.master) ? e.master : 1;

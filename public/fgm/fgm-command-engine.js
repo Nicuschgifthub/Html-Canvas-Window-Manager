@@ -1,9 +1,3 @@
-/*
- * FGMCommandEngine: parses a command line string (e.g. "Fader 1.101 At value
- * 0.5") into keyword, location id, action and values and hands it to the
- * matching key word executor.
- */
-
 class FGMCommandEngine {
     static command(rawString) {
         const userActionKeyword = '<UserAction>';

@@ -1,9 +1,3 @@
-/*
- * HCWNetworkField: Output & Network panel. Art-Net / sACN output settings,
- * universe routing and the Art-Net nodes found on the network. Controlled by
- * FGMNetwork.
- */
-
 class HCWNetworkField extends HCWPanelField {
     constructor(label = 'Output & Network') {
         super(label);

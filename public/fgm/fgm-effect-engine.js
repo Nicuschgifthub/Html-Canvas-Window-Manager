@@ -1,9 +1,3 @@
-/*
- * FGMEffectEngine: logic behind the Effect Engine window
- * (HCWEffectEngineField). Turns touches into effect edits on the server, feeds
- * the field with effect state, live values and the effects pool tiles.
- */
-
 class FGMEffectEngine {
     static _timer = null;
 
@@ -48,7 +42,6 @@ class FGMEffectEngine {
 
     static _live = new WeakMap();
 
-    /* The effect with the curves of its phaser steps, to draw what every light does. */
     static live(effect) {
         if (effect.wave !== 'steps') return effect;
         if (!this._live.has(effect)) this._live.set(effect, { ...effect, lightPoints: EffectsStore.lightPoints(effect) });
@@ -127,7 +120,6 @@ class FGMEffectEngine {
         ];
     }
 
-    /* The curve of the first light a phaser has values for. */
     static _firstPoints(e) {
         return (this.live(e).lightPoints || []).find(p => p.length) || [{ pos: 0, value: 0, curve: 'smooth' }];
     }
@@ -406,7 +398,6 @@ class FGMEffectEngine {
         return created && created[0] ? Effects.get(created[0].id) || created[0] : null;
     }
 
-    /* The steps of a phaser in the order they were tapped, null when there are less than two. */
     static async chooseSteps(current = []) {
         const now = EffectsStore.programmerStep();
         const key = (s) => `${s.pool}|${s.slot}`;

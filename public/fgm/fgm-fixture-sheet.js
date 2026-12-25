@@ -1,10 +1,3 @@
-/*
- * FGMFixtureSheet: fills every HCWFixtureSheetField with one row per patched
- * fixture and one column per channel attribute, using parked, programmer, sequence
- * and default values. A tap on a value asks for a new one, a tap on a column header
- * chooses that attribute.
- */
-
 class FGMFixtureSheet {
     static get GROUP_ORDER() {
         return ['Dimmer', 'Position', 'Color', 'Gobo', 'Beam', 'Focus', 'Shapers', 'Video', 'Control'];
@@ -51,7 +44,6 @@ class FGMFixtureSheet {
         this.refreshField(field);
     }
 
-    /* "auto" follows the setting of the show, where percent means real units if there are any. */
     static displayMode(display) {
         if (display && display !== 'auto') return display;
         const V = GLOBAL_TYPES.DMX_VALUE_TYPE;
@@ -67,7 +59,6 @@ class FGMFixtureSheet {
         Sequences.on((event) => { if (event === 'values' || event === 'changed') queue(); });
         Effects.on(queue);
         Park.on(queue);
-        /* The playback state changes all the time while a cue fades, the sheet only cares which cues are on. */
         let running = null;
         Sequences.on((event) => {
             if (event !== 'runtime') return;
@@ -216,7 +207,6 @@ class FGMFixtureSheet {
         return { text, sub, color: programmedColor, bg };
     }
 
-    /* Units that are shown instead of percent, `digits` after the point. */
     static get UNITS() {
         return {
             Angle: { sign: '°', digits: 0 },
@@ -250,7 +240,6 @@ class FGMFixtureSheet {
         else if (type === A.CELL_PRESS) this.editCell(field, data.rowId, data.attribute).catch(e => console.error('Fixture sheet:', e));
     }
 
-    /* Asks for the value of a cell. A selected light stands for the whole selection. */
     static async editCell(field, ref, attribute) {
         const light = PatchManager.getTarget(ref);
         const channel = light && light.getChannelsForAttribute(attribute)[0];
@@ -280,7 +269,6 @@ class FGMFixtureSheet {
         return light.getChannelsForAttribute(attribute).some(ch => Park.rawOf(light.fid, ch.key) !== undefined);
     }
 
-    /* A new value in the programmer changes nothing on the stage while the channel is parked. True = type one all the same. */
     static async _askParked({ attribute, fids, title }) {
         const answer = await FGMModal.choose({
             title: `${title} is parked`,
@@ -297,7 +285,6 @@ class FGMFixtureSheet {
         return channel.functions.filter(fn => fn.attribute && fn.attribute !== 'NoFeature');
     }
 
-    /* Wheels, shutters and the like are chosen from a list, plain faders are typed. */
     static _hasChoices(channel) {
         const fns = this._functions(channel);
         return fns.some(fn => fn.wheel) || (new Set(fns.map(fn => fn.attribute)).size > 1 && fns.some(fn => fn.sets.some(s => s.name)));

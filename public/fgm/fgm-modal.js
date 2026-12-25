@@ -1,9 +1,3 @@
-/*
- * FGMModal: helpers for full-screen modal flows (tables, settings menus,
- * keyboards, pickers) built on GlobalInterrupter. Used by the patch, assign,
- * library and other panels.
- */
-
 class FGMModal {
     static get TABLE() { return { ID: 1010, LOCATION_ID: '0.010' }; }
     static get MENU() { return { ID: 1011, LOCATION_ID: '0.011' }; }
@@ -132,7 +126,6 @@ class FGMModal {
         }
     }
 
-    /* `ordered`: with `multi`, the chosen ones show their place in the order they were tapped. */
     static async choose({ title, options, multi = false, ordered = false, selected = [], doneLabel = 'Done' }) {
         const { x, y, sx, sy } = this._focusRect();
         const field = new HCWPresetField(title).setLocationId(FGMModal.MENU.LOCATION_ID);
@@ -194,10 +187,6 @@ class FGMModal {
         return result;
     }
 
-    /*
-     * Asks for a text. Numbers get a numpad: with `numeric`, or by themselves when
-     * `verify` is one of the number checks. `keys: 'lights'` = 1 Thru 5 + 7.
-     */
     static async input({ label, initial = '', verify = null, numeric = !!(verify && verify.numeric), keys = null, secret = false }) {
         const settings = FGMKeyboardInteractionSettings.create()
             .setLabel(label)
@@ -208,7 +197,6 @@ class FGMModal {
         return FGMKeyboardInteraction.openKeyboard(settings);
     }
 
-    /* A check for numbers, inputs with it show the numpad. */
     static _numeric(verify) {
         return Object.assign(verify, { numeric: true });
     }
@@ -223,7 +211,6 @@ class FGMModal {
         });
     }
 
-    /* "1 Thru 5 + 7 - 3" → FIDs of patched lights, null when it is not a list. */
     static parseLights(text) {
         const s = String(text).toLowerCase().replace(/thru|through/g, '>').replace(/\s*([>+-])\s*/g, '$1').replace(/[\s,]+/g, '+').replace(/^\+|\+$/g, '');
         if (!/^\d+(>\d+)?([+-]\d+(>\d+)?)*$/.test(s)) return null;

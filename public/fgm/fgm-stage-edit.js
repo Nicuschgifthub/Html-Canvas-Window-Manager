@@ -1,14 +1,5 @@
-/*
- * FGMStageEdit: what the 3D view does with lights: slides and turns the
- * selected ones and points moving heads at a place on the stage. While
- * something is dragged only this screen shows it, letting go sends it to the
- * console once.
- */
-
 class FGMStageEdit {
-    /* The lights (or with `things` the stage objects) that are being dragged: { from: Map(fid → place), to: Map, anchor, middle, things }, null = none. */
     static drag = null;
-    /* Lights the last aim did not reach. */
     static missed = [];
     static _aim = null;
     static _busy = false;
@@ -16,15 +7,12 @@ class FGMStageEdit {
 
     static get AXES() { return { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }; }
 
-    /* ---- lines of sight: { from, dir } ---- */
-
     static _dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
     static _cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
 
     static _unit(a) { const l = Math.hypot(...a) || 1; return a.map(v => v / l); }
 
-    /* Where a line of sight goes through a plane, null when it never does. */
     static onPlane({ from, dir }, point, normal) {
         const slope = this._dot(dir, normal);
         if (Math.abs(slope) < 1e-4) return null;
@@ -32,16 +20,12 @@ class FGMStageEdit {
         return t > 0 && t < 500 ? from.map((v, k) => v + dir[k] * t) : null;
     }
 
-    /* How far along an axis through `point` a line of sight comes closest to it, null when it looks along the axis. */
     static alongAxis({ from, dir }, point, axis) {
         const d = this._unit(dir), w = point.map((v, k) => v - from[k]);
         const b = this._dot(axis, d), rest = 1 - b * b;
         return rest < 0.003 ? null : (b * this._dot(d, w) - this._dot(axis, w)) / rest;
     }
 
-    /* ---- slide and turn ---- */
-
-    /* The places keep the order of `fids`. */
     static begin(fids, anchorFid = null, things = false) {
         const scene = FGMStageView.scene();
         const known = new Map(things ? scene.things.map(({ id, x, y, z, rz }) => [id, { x, y, z, rx: 0, ry: 0, rz }]) : scene.lights.map(l => [l.fid, l.stage]));
@@ -53,7 +37,6 @@ class FGMStageEdit {
         return true;
     }
 
-    /* `way` in metres. The light that was grabbed lands on the raster, the others keep their distance to it. */
     static slide(way, step = 0) {
         const { from, anchor } = this.drag;
         const [dx, dy, dz] = ['x', 'y', 'z'].map((k, i) => {
@@ -65,7 +48,6 @@ class FGMStageEdit {
         return [dx, dy, dz];
     }
 
-    /* Turns the lights as a group, with `each` every light where it hangs. */
     static turn(axis, degrees, step = 0, each = false) {
         const { from, middle } = this.drag;
         const by = step ? Math.round(degrees / step) * step : Math.round(degrees);
@@ -79,14 +61,12 @@ class FGMStageEdit {
         return by;
     }
 
-    /* Hanging lights stand, standing ones hang. */
     static async flip(fids) {
         if (!this.begin(fids)) return;
         this._show(new Map([...this.drag.from].map(([fid, s]) => [fid, this._clean({ ...s, rx: s.rx + (s.rx > 0 ? -180 : 180) })])));
         await this.commit();
     }
 
-    /* The three angles of a rotation, made of turns around x, then y, then z. */
     static anglesOf(m) {
         const angle = (a) => a * 180 / Math.PI;
         const flat = Math.abs(m[6]) < 0.99999;
@@ -126,17 +106,10 @@ class FGMStageEdit {
             if (moved.length && things) await Scenery.change(moved.map(([id, { x, y, z, rz }]) => ({ id, x, y, z, rz })));
             else if (moved.length) await PatchTools.setPlaces(moved.map(([fid, stage]) => ({ fid, stage })));
         } finally {
-            /* Somebody can already drag again. */
             if (!this.drag) this._preview(things, null);
         }
     }
 
-    /* ---- point moving heads at something ---- */
-
-    /*
-     * The heads of a light: { pan, tilt, path }, pan / tilt = part that turns or null,
-     * path = the parts from the light to where the head shines.
-     */
     static _heads(fixture) {
         const whole = Programmer.isSelected(fixture.fid);
         const found = new Map();
@@ -153,11 +126,9 @@ class FGMStageEdit {
             part.children.forEach(c => walk(c, path));
         };
         walk(FGMStageView._planOf(fixture), []);
-        /* Of many pixels in a head the middle one points. */
         return [...found.values()].map(({ pan, tilt, paths }) => ({ pan, tilt, path: paths[Math.floor(paths.length / 2)] }));
     }
 
-    /* Where the head is and shines with these angles. */
     static _beamAt(head, place, pan, tilt) {
         let here = place;
         head.path.forEach(part => {
@@ -168,7 +139,6 @@ class FGMStageEdit {
         return { from: here.t, to: FGMStageView.turn(here.r, [0, 0, -1]) };
     }
 
-    /* The function a pan or tilt channel uses now and the angles it can reach on the stage. */
     static _axis(fixture, read, attribute, part) {
         const channel = part && part[attribute.toLowerCase()].map(key => fixture.getChannel(key)).find(Boolean);
         const fn = channel && fixture.pickFunction(channel, attribute, read);
@@ -181,7 +151,6 @@ class FGMStageEdit {
         };
     }
 
-    /* Moves the angles in small steps until the head points at the target: { pan, tilt, off } (off in degrees). */
     static _refine(head, place, target, pan, tilt) {
         const q = [pan, tilt];
         const miss = (p, t) => {
@@ -206,15 +175,10 @@ class FGMStageEdit {
         return { pan: q[0], tilt: q[1], off: 2 * Math.asin(Math.min(1, Math.hypot(...e) / 2)) * 180 / Math.PI };
     }
 
-    /*
-     * The angles that point a head at a target, the shortest way from where it is
-     * now. When it cannot get there it goes as near as it can: `reached` false.
-     */
     static solve(head, place, target, pan, tilt) {
         const [p0, t0] = [pan ? pan.now : 0, tilt ? tilt.now : 0];
         const starts = [[p0, t0]];
         if (pan && tilt) {
-            /* The place before pan turns it: the usual head has two ways to look at a point. */
             let here = place;
             for (const part of head.path) { here = FGMStageView._join(here, part.local); if (part === head.pan) break; }
             const v = this._unit(FGMStageView.at(FGMStageView._back(here), target));
@@ -228,7 +192,6 @@ class FGMStageEdit {
         let best = null;
         const attempt = ([p, t]) => {
             const r = this._refine(head, place, target, p, t);
-            /* A turn more or less looks the same, one of them is the shortest way. */
             const turns = pan ? [-2, -1, 0, 1, 2].map(n => r.pan + n * 360) : [0];
             const tilts = tilt ? [-1, 0, 1].map(n => r.tilt + n * 360) : [0];
             turns.forEach(a => tilts.forEach(b => {
@@ -249,7 +212,6 @@ class FGMStageEdit {
         return Math.acos(Math.max(-1, Math.min(1, this._dot(to, this._unit(target.map((v, k) => v - from[k])))))) * 180 / Math.PI;
     }
 
-    /* Collects the selected moving heads and where they point now, at `height` over the floor. */
     static beginAim(height = 0) {
         this.missed = [];
         const scene = FGMStageView.scene().lights;
@@ -268,7 +230,6 @@ class FGMStageEdit {
         return !!this._aim;
     }
 
-    /* All heads to one point, or with `way` every head that far from where it pointed. */
     static aim(point, way = null) {
         if (!this._aim) return;
         const missed = new Set(), entries = [];
@@ -286,7 +247,6 @@ class FGMStageEdit {
         this._send(entries);
     }
 
-    /* The middle of the places the heads pointed at when the aim began. */
     static get middle() {
         return this._aim.middle;
     }
@@ -295,7 +255,6 @@ class FGMStageEdit {
         this._aim = null;
     }
 
-    /* One message at a time, of those that pile up only the newest. */
     static _send(entries) {
         if (this._busy) { this._next = entries; return; }
         this._busy = true;

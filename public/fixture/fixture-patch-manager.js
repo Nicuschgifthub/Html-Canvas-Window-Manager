@@ -1,14 +1,8 @@
-/*
- * FixturePatchManager (global `PatchManager`): the fixture type library plus
- * the patch (add / replace types, patch, unpatch, change FID or address).
- */
-
 class FixturePatchManager {
     constructor() {
         this._types = {};
         this._fixtures = new Map();
         this._listeners = [];
-        /* (before, after) => done: moves the data of a light to its new type or mode. */
         this.onSwap = null;
     }
 
@@ -111,11 +105,6 @@ class FixturePatchManager {
         return highest;
     }
 
-    /*
-     * Many lights at once, told as one change: new ones and other data for patched
-     * ones. A light without an address keeps its own or gets the next free one.
-     * With `only` all other lights are unpatched.
-     */
     place(entries, { only = false } = {}) {
         const wanted = new Set(entries.map(e => e.fid));
         const removed = only ? [...this._fixtures.keys()].filter(fid => !wanted.has(fid)) : [];
@@ -184,7 +173,6 @@ class FixturePatchManager {
         return [...this._fixtures.values()];
     }
 
-    /* A fixture (101) or one of its cells ("101.3"). */
     getTarget(ref) {
         const r = FixturePatch.parseRef(ref);
         const fixture = r && this._fixtures.get(r.fid);
@@ -192,23 +180,16 @@ class FixturePatchManager {
         return r.cell === null ? fixture : fixture.getCell(r.cell);
     }
 
-    /* Every fixture split into its cells, fixtures without cells as they are. */
     getAllUnits() {
         return this.getAllFixtures().flatMap(f => (f.cells.length ? f.cells : [f]));
     }
 
-    /* Is this fixture / cell in the list: itself, through its fixture or with all of its cells? */
     refsCover(refs, target) {
         return refs.includes(target.ref)
             || (!!target.parent && refs.includes(target.parent.ref))
             || (target.cells.length > 0 && target.cells.every(c => refs.includes(c.ref)));
     }
 
-    /*
-     * Changes a list of refs ('replace' | 'add' | 'remove' | 'toggle'). A fixture
-     * and its cells are never in the list together: adding the fixture replaces
-     * its cells, taking one cell out of a fixture leaves the other cells.
-     */
     combineRefs(current, refs, mode = 'replace') {
         let next = mode === 'replace' ? [] : [...current];
         (Array.isArray(refs) ? refs : [refs]).forEach(ref => {
@@ -264,7 +245,6 @@ class FixturePatchManager {
             f.getOccupiedAddresses().some(a => mine.has(`${a.universe}.${a.address}`)));
     }
 
-    /* Every light that shares an address with another one. */
     overlappingFids() {
         const owner = new Map();
         const out = new Set();
@@ -329,7 +309,6 @@ class FixturePatchManager {
         }
     }
 
-    /* Undo / Redo of the patch, the fixture types stay as they are. */
     restorePatch(entries) {
         this.hydrate({ patch: entries });
     }

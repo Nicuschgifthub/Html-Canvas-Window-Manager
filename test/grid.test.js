@@ -1,4 +1,3 @@
-/* The background grid: drawn once, again only when the size or the grid setting changes. */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -25,7 +24,6 @@ globalThis.HCW = {
 const file = path.join(__dirname, '../public/hcw/hcw-render.js');
 const HCWRender = vm.runInThisContext(`${fs.readFileSync(file, 'utf8')}\nHCWRender;`, { filename: file });
 
-/* How many crosses were drawn for this frame. */
 const frame = () => {
     const before = pictures[0]?.rects || 0;
     HCWRender.drawGrid();

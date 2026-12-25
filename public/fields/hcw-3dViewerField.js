@@ -1,25 +1,13 @@
-/*
- * HCW3DViewerField: shows the stage with all patched lights and their beams in
- * 3D (scene from FGMStageView, drawn by FGMStageGL). The middle mouse button
- * turns the view, with Shift it slides, the wheel zooms. Two fingers slide, zoom
- * and turn. What one finger or the left button does depends on the mode at the
- * bottom: View turns, Select draws a box, Move drags lights, Aim points moving
- * heads and Build puts truss, stage and people there.
- */
-
 class HCW3DViewerField extends HCWBaseField {
     constructor(label = '3D Stage View') {
         super(label);
         this.className = 'HCW3DViewerField';
         this._insertClassKeyword();
 
-        /* { yaw, pitch, distance, x, y, z }: looks at x / y / z, null = everything in view from the front. */
         this.camera = null;
         this.haze = 0.7;
         this.showNumbers = true;
-        /* New light values per second, see FGMStageView.RATES. */
         this.updateRate = 10;
-        /* Raster in metres and steps in degrees for moved lights, 0 = none. */
         this.snap = 0.1;
         this.turnStep = 15;
         this.turnEach = false;
@@ -31,14 +19,10 @@ class HCW3DViewerField extends HCWBaseField {
 
         this._eye = null;
         this._drag = null;
-        /* Not saved: a view never comes back in a mode that moves lights. */
         this._mode = 'view';
-        /* What Move and Build do: slide, turn or (only lights) arrange. */
         this._tool = 'slide';
-        /* Arrange: line or circle can be dragged, the circle is { fids, middle, radius, start, arc, face }. */
         this._figure = null;
         this._circle = null;
-        /* Stage objects that are picked in Build, only on this screen. */
         this._things = new Set();
         this._adds = false;
         this._aimed = null;
@@ -68,12 +52,9 @@ class HCW3DViewerField extends HCWBaseField {
 
     static get RASTERS() { return [0.1, 0.25, 0.5, 1, 0]; }
     static get TURN_STEPS() { return [15, 45, 90, 1, 5]; }
-    /* Parts of a circle in degrees. */
     static get ARCS() { return [360, 180, 90, 270]; }
     static get FACES() { return [{ key: 'keep', label: 'Fronts: as is' }, { key: 'in', label: 'Fronts: in' }, { key: 'out', label: 'Fronts: out' }]; }
-    /* Height of a face, for Aim (m). */
     static get FACE() { return 1.7; }
-    /* Two taps within this time (ms) are a double tap. */
     static get DOUBLE_TAP() { return 350; }
 
     getType() {
@@ -86,9 +67,7 @@ class HCW3DViewerField extends HCWBaseField {
 
     fromJSON(json) {
         super.fromJSON(json);
-        /* Windows of the old demo view. */
         ['yaw', 'pitch', 'zoom', 'autoRotate', 'activePreset', 'headerHeight', 'presetBarHeight', 'presets'].forEach(key => delete this[key]);
-        /* There was only on and off before. */
         if (this.showBeams === false) this.haze = 0;
         delete this.showBeams;
         return this;
@@ -100,7 +79,6 @@ class HCW3DViewerField extends HCWBaseField {
 
     get holdTitleHeight() { return this.titleHeight; }
 
-    /* A finger that rests on a light before it drags it does not open anything. */
     holdAction(x, y, rightClick = false) {
         if (!rightClick && ['move', 'aim', 'build'].includes(this._mode)) return null;
         if (this._mode === 'build') {
@@ -120,9 +98,6 @@ class HCW3DViewerField extends HCWBaseField {
         setTimeout(() => this.updateFrame(), 2550);
     }
 
-    /* ---- camera ---- */
-
-    /* Middle and size of everything there is to see. */
     _bounds({ lights, things }) {
         const low = [-3, -2, 0], high = [3, 2, 3];
         const add = (place, radius) => place.forEach((v, i) => {
@@ -134,7 +109,6 @@ class HCW3DViewerField extends HCWBaseField {
         return { low, high, middle: low.map((v, i) => (v + high[i]) / 2) };
     }
 
-    /* The floor with its raster, a bit larger than what stands on it. */
     _floor({ low, high }) {
         const step = Math.max(high[0] - low[0], high[1] - low[1]) > 40 ? 5 : 1;
         const [x1, y1] = [low[0], low[1]].map(v => Math.floor((v - 1) / step) * step);
@@ -142,7 +116,6 @@ class HCW3DViewerField extends HCWBaseField {
         return { x1, y1, x2, y2, step };
     }
 
-    /* The camera that sees everything from this side. */
     _lookFrom(yaw, pitch) {
         const { low, high, middle } = this._bounds(FGMStageView.scene());
         const { w, h } = this.renderProps.view || { w: 400, h: 300 };
@@ -160,7 +133,6 @@ class HCW3DViewerField extends HCWBaseField {
         return eye;
     }
 
-    /* Moves the camera there in a moment instead of jumping. */
     _flyTo(eye) {
         this._land();
         const from = { ...this._eye }, start = Date.now();
@@ -191,7 +163,6 @@ class HCW3DViewerField extends HCWBaseField {
         ['x', 'y', 'z'].forEach((k, i) => { this._eye[k] += (up[i] * dy - right[i] * dx) * scale; });
     }
 
-    /* What lies under the pointer stays under it. */
     _zoom(factor, x = null, y = null) {
         const before = this._eye.distance;
         this._eye.distance = Math.max(0.5, Math.min(300, before / factor));
@@ -200,13 +171,11 @@ class HCW3DViewerField extends HCWBaseField {
         ['x', 'y', 'z'].forEach((k, i) => { this._eye[k] += (right[i] * a + up[i] * b) * (before - this._eye.distance); });
     }
 
-    /* How far a point on the screen is from the middle of the view, one metre in front of the camera. */
     _offset(x, y) {
         const v = this.renderProps.view, focal = FGMStageLens.focalOf(v);
         return [(x - v.x - v.w / 2) / focal, (v.y + v.h / 2 - y) / focal];
     }
 
-    /* The line of sight through a point on the screen. */
     _rayAt(x, y) {
         const eye = this._eye, { forward, right, up } = FGMStageLens.axes(eye), [a, b] = this._offset(x, y);
         return { from: [eye.x, eye.y, eye.z].map((v, k) => v - forward[k] * eye.distance), dir: forward.map((v, k) => v + right[k] * a + up[k] * b) };
@@ -255,7 +224,6 @@ class HCW3DViewerField extends HCWBaseField {
         return { numbers: this.showNumbers, [this._mode]: true }[key] || false;
     }
 
-    /* The buttons at the top, only for the mode that is on. */
     _tools() {
         if (this._mode === 'select') return [{ key: 'all', label: 'All' }, { key: 'none', label: 'None' }, { key: 'add', label: 'Box adds', short: 'Add', on: this._adds }];
         if (this._mode === 'aim') {
@@ -299,7 +267,6 @@ class HCW3DViewerField extends HCWBaseField {
         return FGMStageView.scene().lights.filter(l => l.selected);
     }
 
-    /* The selected lights in the order they were selected. */
     _fids() {
         const known = new Set(this._selected().map(l => l.fid));
         return FixturePatch.fidsOf(Programmer.selection).filter(fid => known.has(fid));
@@ -314,7 +281,6 @@ class HCW3DViewerField extends HCWBaseField {
         this.updateFrame();
     }
 
-    /* The stage object under the pointer: of several the one that looks smallest. */
     _thingAt(x, y) {
         const v = this.renderProps.view;
         if (!v || y < v.y || y > v.y + v.h) return null;
@@ -322,7 +288,6 @@ class HCW3DViewerField extends HCWBaseField {
             const q = outline[(i + 1) % outline.length];
             return (p.y > y) !== (q.y > y) && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x ? !is : is;
         }, false);
-        /* A thin truss can be missed by a finger. */
         const near = (t) => (t.w < 24 || t.h < 24) && t.outline.some((p, i) => HCW3DViewerField._offLine(x, y, p, t.outline[(i + 1) % t.outline.length]) < 8);
         return this.renderProps.things.filter(t => inside(t) || near(t)).sort((a, b) => a.area - b.area)[0] || null;
     }
@@ -385,8 +350,6 @@ class HCW3DViewerField extends HCWBaseField {
         }
     }
 
-    /* ---- one finger or the left button ---- */
-
     _grab(x, y, shift) {
         const button = this.renderProps.buttons.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
         const d = this._drag = { x, y, lastX: x, lastY: y, moved: false, shift, button: button ? button.key : null, kind: null, handle: null, light: null, thing: null };
@@ -397,7 +360,6 @@ class HCW3DViewerField extends HCWBaseField {
             d.handle = this._handleAt(x, y) || (d.thing && !this._turns ? 'free' : null);
         } else d.light = this._lightAt(x, y);
         if (this._mode === 'move') {
-            /* The arrows start at the lights they move: whichever is nearer to the pointer is meant. */
             const own = d.light && this._tool === 'slide' && this._selected().some(l => l.fid === d.light.fid);
             d.handle = this._handleAt(x, y, own ? Math.min(14, d.light.off) : 14) || (d.light && !this._turns ? 'free' : null);
         }
@@ -424,7 +386,6 @@ class HCW3DViewerField extends HCWBaseField {
 
     _drop(d) {
         if (this._muted) {
-            /* A second finger came or the page lost the pointer. */
             if (d.kind === 'move' && d.moved) FGMStageEdit.cancel();
             else if (d.kind === 'aim') FGMStageEdit.endAim();
             else if (d.kind === 'turn') this._keepCamera();
@@ -446,7 +407,6 @@ class HCW3DViewerField extends HCWBaseField {
         }
     }
 
-    /* A tap selects a light, two taps fly to it or show everything again. In Aim a tap beside the lights points there. */
     _tap(d) {
         if (!d.kind || (d.handle && d.handle !== 'free')) return;
         const fid = d.light ? d.light.fid : d.thing ? `thing ${d.thing.id}` : null, last = this._lastTap, now = Date.now();
@@ -470,8 +430,6 @@ class HCW3DViewerField extends HCWBaseField {
         else if (this._mode === 'build') this._things.clear();
     }
 
-    /* ---- Move ---- */
-
     _startMove(d) {
         const build = this._mode === 'build', grabbed = build ? d.thing?.id : d.light?.fid;
         let ids = build ? this._thingIds() : this._fids();
@@ -485,7 +443,6 @@ class HCW3DViewerField extends HCWBaseField {
         const places = [...from.values()], figure = this._figurePoint(d.handle, places);
         d.point = figure || (d.handle === 'free' ? FGMStageTools.at(anchor) : build ? this._topOf(ids.map(id => Scenery.get(id))) : middle);
         if (d.handle === 'free' || figure) {
-            /* On the floor plan when seen from above, else upright across the view. Stage objects and circles always keep their height. */
             d.level = build || ['figure-middle', 'figure-rim'].includes(d.handle);
             const steep = d.level ? Math.abs(FGMStageEdit._unit(this._rayAt(d.x, d.y).dir)[2]) > 0.2 : Math.abs(forward[2]) > 0.55;
             d.axis = steep ? axes.z : Math.abs(forward[1]) >= Math.abs(forward[0]) ? axes.y : axes.x;
@@ -494,7 +451,6 @@ class HCW3DViewerField extends HCWBaseField {
         d.start = this._measure(d, d.x, d.y);
     }
 
-    /* Where the pointer is for this handle: a point on the plane, metres along the arrow or degrees around the ring. */
     _measure(d, x, y) {
         const ray = this._rayAt(x, y), E = FGMStageEdit;
         if (d.handle === 'free' || d.handle.startsWith('figure')) return E.onPlane(ray, d.point, d.axis);
@@ -513,7 +469,6 @@ class HCW3DViewerField extends HCWBaseField {
             const last = d.last ?? d.start;
             if (at !== null && last !== null) d.turned += ((at - last + 540) % 360) - 180;
             else {
-                /* The ring is seen from its edge: along the edge turns it. */
                 const { right, up, forward } = FGMStageLens.axes(this._eye), way = FGMStageEdit._cross(d.axis, forward).map(v => -v);
                 d.turned += ((x - d.lastX) * FGMStageEdit._dot(way, right) - (y - d.lastY) * FGMStageEdit._dot(way, up)) / this._handleSize() * 180 / Math.PI;
             }
@@ -528,9 +483,6 @@ class HCW3DViewerField extends HCWBaseField {
         d.text = words(FGMStageEdit.slide(way.map(v => Math.max(-100, Math.min(100, v))), this.snap));
     }
 
-    /* ---- Arrange ---- */
-
-    /* 'line' or 'circle' while the selected lights still are one, null otherwise. */
     _figureNow() {
         if (this._mode !== 'move' || this._tool !== 'arrange' || !this._figure) return null;
         const fids = this._fids();
@@ -544,7 +496,6 @@ class HCW3DViewerField extends HCWBaseField {
         return Math.hypot(first[0] - c.middle[0] - Math.cos(a) * c.radius, first[1] - c.middle[1] - Math.sin(a) * c.radius) < 0.03 ? 'circle' : null;
     }
 
-    /* Where a round handle is: the ends of the line, the middle of the circle or its first light. null = another handle. */
     _figurePoint(handle, places) {
         switch (handle) {
             case 'figure-first': case 'figure-rim': return FGMStageTools.at(places[0]);
@@ -577,7 +528,6 @@ class HCW3DViewerField extends HCWBaseField {
         FGMStageTools.circle(this._circle);
     }
 
-    /* A button of Arrange. Everything it does at once is one step for Undo. */
     async _arrange(key) {
         const T = FGMStageTools, fids = this._fids(), next = (list, now) => list[(list.indexOf(now) + 1) % list.length];
         if ((key === 'line' || key === 'circle') && this._figureNow() === key) { this._figure = null; return; }
@@ -640,9 +590,6 @@ class HCW3DViewerField extends HCWBaseField {
         }
     }
 
-    /* ---- Build ---- */
-
-    /* A new stage object in the middle of what one looks at. */
     async _put() {
         const kind = await FGMStageTools.askKind();
         if (!kind) return;
@@ -651,8 +598,6 @@ class HCW3DViewerField extends HCWBaseField {
         this._tool = 'slide';
     }
 
-    /* ---- Aim ---- */
-
     _startAim() {
         if (FGMStageEdit.beginAim(this.aimHigh ? HCW3DViewerField.FACE : 0)) return true;
         this._aimed = null;
@@ -660,25 +605,17 @@ class HCW3DViewerField extends HCWBaseField {
         return false;
     }
 
-    /*
-     * The place under the pointer: on the floor, a stage deck, a wall or a person,
-     * or in the height of a face over floor or deck. Over the horizon far away in the air.
-     */
     _aimAt(x, y) {
         const { from, dir: way } = this._rayAt(x, y), ray = { from, dir: FGMStageEdit._unit(way) };
         const high = this.aimHigh ? HCW3DViewerField.FACE : 0, things = this.aimShape ? [] : FGMStageView.scene().things;
         const floor = FGMStageEdit.onPlane(ray, [0, 0, high], [0, 0, 1]);
         const ways = [60, floor ? Math.hypot(...floor.map((v, k) => v - from[k])) : null];
-        /* With `high` a deck is a thin plate in the height of the faces of those who stand on it. */
         if (high) things.filter(t => t.kind === 'stage').forEach(t => ways.push(FGMStageParts.distanceTo({ ...t, z: t.z + t.h + high, h: 0.001 }, ray)));
         else things.filter(t => !['truss', 'tower'].includes(t.kind)).forEach(t => ways.push(FGMStageParts.distanceTo(t, ray)));
         const far = Math.min(...ways.filter(v => v !== null));
         return from.map((v, k) => v + ray.dir[k] * far);
     }
 
-    /* ---- drawing ---- */
-
-    /* Where lights and stage objects are on the screen, with the numbers of the lights. */
     _findPlaces(ctx, lens, { lights, things }) {
         const C = GS.FIELDS.VIEWER_3D;
         const numbers = [];
@@ -693,7 +630,6 @@ class HCW3DViewerField extends HCWBaseField {
             const r = l.radius * lens.scaleAt(seen[2]);
             this.renderProps.lights.push({ fid: l.fid, x: p.x, y: p.y, r });
             if (l.selected) {
-                /* A line to the floor shows how high and where it is. */
                 ctx.strokeStyle = C.SELECTED;
                 ctx.lineWidth = 1;
                 ctx.setLineDash([3, 4]);
@@ -717,7 +653,6 @@ class HCW3DViewerField extends HCWBaseField {
         });
     }
 
-    /* Selected and near lights first, a number that would cover another one is left out. */
     _drawNumbers(ctx, numbers) {
         const C = GS.FIELDS.VIEWER_3D;
         const drawn = [];
@@ -732,8 +667,6 @@ class HCW3DViewerField extends HCWBaseField {
             ctx.fillText(n.text, n.x, n.y + 1);
         });
     }
-
-    /* ---- what belongs to the modes ---- */
 
     _handleSize() {
         const { w, h } = this.renderProps.view;
@@ -790,7 +723,6 @@ class HCW3DViewerField extends HCWBaseField {
         return `${SceneryCore.kindOf(kind)?.label || kind} ${size}${z ? ` · ${m(z)} up` : ''}`;
     }
 
-    /* The line or circle the lights are on, with round handles. */
     _drawFigure(ctx, figure) {
         const lens = this._lens, places = this._fids().map(fid => FGMStageView.scene().lights.find(l => l.fid === fid).place);
         const c = this._circle;
@@ -821,12 +753,10 @@ class HCW3DViewerField extends HCWBaseField {
         });
     }
 
-    /* The arrows of stage objects are over them, inside they would be in the way. */
     _topOf(things) {
         return [t => t.x, t => t.y, t => t.z + t.h].map(of => things.reduce((n, t) => n + of(t), 0) / things.length);
     }
 
-    /* Arrows (or rings) at this place, always the same size on the screen. */
     _drawHandles(ctx, middle) {
         const C = GS.FIELDS.VIEWER_3D, lens = this._lens;
         const drag = this._drag && this._drag.kind === 'move' && this._drag.moved ? this._drag : null;
@@ -844,7 +774,6 @@ class HCW3DViewerField extends HCWBaseField {
             if (eyes.some(p => p[2] < FGMStageLens.NEAR)) return;
             const points = eyes.map(p => lens.flat(p));
             const [a, b] = points;
-            /* An arrow that points at the camera cannot be dragged. */
             if (!this._turns && Math.hypot(b.x - a.x, b.y - a.y) < 14) return;
             ctx.strokeStyle = ctx.fillStyle = C.AXES[key];
             ctx.lineWidth = drag ? 4 : 3;
@@ -860,7 +789,6 @@ class HCW3DViewerField extends HCWBaseField {
         });
     }
 
-    /* A cross where the heads point, with a line down when it is not on the floor. */
     _drawTarget(ctx, [x, y, z]) {
         const seen = this._lens.see([x, y, z]);
         if (seen[2] < FGMStageLens.NEAR) return;

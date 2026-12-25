@@ -1,8 +1,3 @@
-/*
- * HCWBackup: saves the layout (position, size, id) of all windows to JSON and
- * restores it.
- */
-
 class HCWBackup {
     static save() {
         const layout = HCW.windows.map(win => {

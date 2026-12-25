@@ -1,10 +1,3 @@
-/*
- * MappingCore (global `Mapping`): stores what every control on the surface
- * (fader, encoder, XY pad, colour map, preset group) is assigned to and
- * executes control commands on the console server. Shared by server and
- * webpage.
- */
-
 class MappingCore {
     constructor() {
         this._listeners = [];
@@ -31,7 +24,6 @@ class MappingCore {
 
     get TYPES() { return MappingCore.TYPES; }
 
-    /* How a fader, encoder or XY pad changes several lights. */
     static get MODES() {
         return [
             { key: 'absolute', label: 'Same value for all lights', short: '' },
@@ -101,13 +93,11 @@ class MappingCore {
         ];
     }
 
-    /* "Off" of an attribute group: the preset pools say which attributes belong together. */
     static get OFF_KEYS() {
         return PoolsCore.TYPES.filter(t => t.featureGroups)
             .map(t => ({ key: `off${t.short}`, label: `${t.short} Off`, color: t.color, featureGroups: t.featureGroups }));
     }
 
-    /* Tap, half, double and stop for every speed group. */
     static get SPEED_KEYS() {
         const colors = { A: '#5a4800', B: '#1d3a63', C: '#5b1f4f', D: '#2d4a22' };
         return SpeedGroups.KEYS.flatMap(k => [
@@ -174,7 +164,6 @@ class MappingCore {
         this._emit('mapping', { locationId });
     }
 
-    /* A sequence got another slot: its executor faders go with it. */
     relinkSequence(swap) {
         let changed = false;
         [...Object.values(this._controls()), ...Object.values(this._memory().inputs || {})].forEach(a => {
@@ -234,7 +223,6 @@ class MappingCore {
         }
     }
 
-    /* Attribute of a control: its own, or the one tapped in the fixture sheet. */
     static get CHOSEN() { return '*'; }
 
     static attributeOf(assignment) {
@@ -243,7 +231,6 @@ class MappingCore {
 
     static get GESTURE_PAUSE_MS() { return 1500; }
 
-    /* How far a light is moved by a fan: 0 = stays, first and last are always 2 apart. */
     static _weight(mode, index, count) {
         if (count < 2) return 0;
         const t = index / (count - 1);
@@ -252,7 +239,6 @@ class MappingCore {
         return mode === 'fan' ? 2 * t - 1 : 0;
     }
 
-    /* The straight line through the values of all lights: { slope, base }. */
     static _line(points) {
         const mean = (key) => points.reduce((n, p) => n + p[key], 0) / points.length;
         const w = mean('weight'), v = mean('norm');
@@ -269,10 +255,6 @@ class MappingCore {
         }));
     }
 
-    /*
-     * Where a control has to stand for the values on stage, null without lights. A
-     * fan control stands in the middle when all lights have the same value.
-     */
     static controlNorm(assignment, attribute, read) {
         const mode = MappingCore.modeOf(assignment).key;
         const points = MappingCore._points(attribute, assignment.fids && assignment.fids.length ? assignment.fids : null, mode, read);
@@ -281,11 +263,6 @@ class MappingCore {
         return Math.max(0, Math.min(1, mode.startsWith('fan') ? 0.5 + slope : base));
     }
 
-    /*
-     * Relative and fan start from the values the lights had when the control was
-     * grabbed. So a light that reached its limit finds back to its old distance
-     * when the control goes back.
-     */
     _setAttribute(locationId, assignment, attribute, value, fids = null) {
         const mode = MappingCore.modeOf(assignment).key;
         if (mode === 'absolute') return Programmer.setAttribute(attribute, value, fids);
@@ -314,11 +291,6 @@ class MappingCore {
         });
     }
 
-    /*
-     * Only the channels in `c` are written, e.g. { w } leaves red, green and blue
-     * alone. A colour wheel and lights that mix with white need the whole colour
-     * (`full`).
-     */
     _applyColor(c, full = c) {
         const norm = (v) => Math.max(0, Math.min(255, Number(v) || 0)) / 255;
         const mode = FGMShowHandler.getShowFile().settings?.colorMix || 'direct';
@@ -401,7 +373,6 @@ class MappingCore {
         return true;
     }
 
-    /* Does the light of a programmer key burn? */
     keyIsOn(key) {
         switch (key) {
             case 'highlight': return Programmer.highlight;
@@ -415,7 +386,6 @@ class MappingCore {
         }
     }
 
-    /* The keys Park and Unpark: for the selected lights. When nothing is selected they show what is parked. */
     park(on) {
         const refs = Programmer.selection;
         if (!refs.length) {
@@ -428,7 +398,6 @@ class MappingCore {
         Pools.info(on ? `${lights} parked${Park.darkNote(refs)}` : `${lights} not parked any more`);
     }
 
-    /* Blind on / off / the other way round. Leaving it puts the programmer on stage, so that is said. */
     blind(on = !Programmer.blind, slot = null, no = null) {
         Programmer.setBlind(on, slot, no);
         const cue = Programmer.blindCue;
@@ -437,7 +406,6 @@ class MappingCore {
         return text;
     }
 
-    /* Takes attribute groups out of the programmer, values and running effects. */
     attributesOff(featureGroups) {
         const refs = Programmer.selection.length ? [...Programmer.selection] : null;
         const removed = Programmer.clearFeature(featureGroups);

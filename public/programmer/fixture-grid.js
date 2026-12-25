@@ -1,10 +1,3 @@
-/*
- * FixtureGrid: where every fixture sits in the Effect Engine's selection grid
- * (place, move, swap, re-arrange). One layout per show. The cells of a fixture
- * have no stored place: they sit inside the tile of their fixture the way they
- * sit on the fixture, so moving the fixture moves them along.
- */
-
 class FixtureGridStore {
     constructor() {
         this._listeners = [];
@@ -51,7 +44,6 @@ class FixtureGridStore {
         return this.positions()[fid] || null;
     }
 
-    /* Centre of a fixture or cell in tiles; the centre of a fixture tile is its whole number. */
     positionOf(ref, positions = this.positions()) {
         const target = PatchManager.getTarget(ref);
         const p = target && positions[target.fid];

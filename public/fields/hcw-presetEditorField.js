@@ -1,11 +1,3 @@
-/*
- * HCWPresetEditorField: the "Inside" view of an attribute preset. A grid with a
- * frozen name column and one column per attribute, split into a Global section
- * (one row per fixture type, valid for every fixture of that type) and a
- * Selected fixtures section (one row per fixture, wins over global). It only
- * draws the view it is given and reports taps to FGMPresetEditor.
- */
-
 class HCWPresetEditorField extends HCWBaseField {
     constructor(label = 'Preset') {
         super(label);

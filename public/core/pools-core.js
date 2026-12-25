@@ -1,9 +1,3 @@
-/*
- * PoolsCore (global `Pools`): the Groups and attribute preset pools plus the
- * armed Store / Make / Delete / Label / Move actions. Runs on the console
- * server, the webpage holds a copy.
- */
-
 class PoolsCore {
     constructor() {
         this.armed = null;
@@ -14,7 +8,6 @@ class PoolsCore {
         this._listeners = [];
     }
 
-    /* What Store takes: `groups` = keys of the attribute pools, null = all attributes. They stay until changed. */
     static get STORE_OPTIONS() { return { selectedOnly: false, universal: false, groups: null }; }
 
     static get SLOT_COLORS() {
@@ -148,7 +141,6 @@ class PoolsCore {
         this._changed();
     }
 
-    /* Long press on a slot: the editor of what is in it, groups only have a name. */
     edit(poolType, slot) {
         this.disarm();
         if (this.getType(poolType)?.isGroup) this.label(poolType, slot);
@@ -177,7 +169,10 @@ class PoolsCore {
             return true;
         }
         const result = Effects.applyToSelection(slot, Programmer.selection);
-        const skipped = Programmer.selection.filter(fid => !Effects.presetEffects(slot).some(e => PatchManager.getTarget(fid)?.hasAttribute(e.attribute)));
+        const skipped = Programmer.selection.filter(ref => {
+            const target = PatchManager.getTarget(ref);
+            return !target || !Effects.presetEffects(slot).some(e => EffectsStore.supports(target, e.attribute));
+        });
         if (result === 'added' && skipped.length) this._fail(`${lead.name}: ${skipped.length} selected fixture${skipped.length === 1 ? ' has' : 's have'} no ${lead.attribute}`);
         return !!result;
     }
@@ -207,7 +202,6 @@ class PoolsCore {
         this._ask({ action: 'parked' });
     }
 
-    /* The programmer values Store takes, after the store options. `poolType` null = all attributes (a cue). */
     entriesFor(poolType = null, options = this.storeOptions) {
         const def = poolType ? this.getType(poolType) : null;
         const allowed = options.groups && options.groups.flatMap(k => this.getType(k).featureGroups);
@@ -219,7 +213,6 @@ class PoolsCore {
         });
     }
 
-    /* Is this channel selected: the whole light, or one of its children it belongs to (or that needs it)? */
     static _selectsChannel(fixture, channel) {
         if (Programmer.isSelected(fixture.ref)) return true;
         if (!Programmer.hasSelectedCells(fixture.fid)) return false;
@@ -278,7 +271,6 @@ class PoolsCore {
         return merge ? 'merge' : 'overwrite';
     }
 
-    /* What a slot keeps when it is stored again. */
     static _look(existing) {
         return existing && existing.color ? { color: existing.color } : {};
     }
@@ -353,11 +345,6 @@ class PoolsCore {
         return true;
     }
 
-    /*
-     * Update: new values for what this preset does with some lights, written where
-     * they have it from. That is the value of the light itself, the one all lights
-     * of its type share (only when all of them get the same), or a new own one.
-     */
     updateValues(poolType, slot, entries) {
         const item = this._editable(poolType, slot);
         const plain = ({ channelKey, attribute, fnIndex, raw }) => ({ channelKey, attribute, fnIndex, raw });
@@ -448,7 +435,6 @@ class PoolsCore {
         return added;
     }
 
-    /* A universal preset also works for light types it was not stored with. */
     setUniversal(poolType, slot, on) {
         const item = this._editable(poolType, slot);
         if (on) item.universal = true; else delete item.universal;
@@ -546,7 +532,6 @@ class PoolsCore {
         return true;
     }
 
-    /* `color` as #rrggbb, null = the colour the pool gives the slot. */
     setColor(poolType, slot, color) {
         const item = this.getSlot(poolType, slot);
         if (!item || (color && !/^#[0-9a-f]{6}$/i.test(color))) return false;
@@ -632,10 +617,6 @@ class PoolsCore {
         return out;
     }
 
-    /*
-     * The values of a universal preset for a light of another type: the same colour
-     * with whatever it mixes, the same angle or percentage, wheel slots by name.
-     */
     _universalEntries(item, target) {
         const donors = new Map();
         const add = (fixture, v) => {
@@ -648,7 +629,6 @@ class PoolsCore {
         return this.convertValues(donors, target);
     }
 
-    /* `donors`: Map fixture → Map(channelKey → value), what these lights do. Returns the values for another light. */
     convertValues(donors, target) {
         const out = new Map();
         const write = (ch, fn, raw) => out.set(ch.key, { fid: target.fid, channelKey: ch.key, attribute: fn.attribute, fnIndex: fn.index, raw });
@@ -744,7 +724,6 @@ class PoolsCore {
         return this._fail(message);
     }
 
-    /* Shows a message that is not an error, e.g. what Undo took back. */
     info(message) {
         this.message = { text: message, until: Date.now() + 4000 };
         this._changed();

@@ -1,9 +1,3 @@
-/*
- * FGMSequences: webpage side of the sequences. Draws the sequences pool,
- * running bars and the sequence editor and sends cue list edits and playback
- * commands to the server.
- */
-
 class FGMSequences {
 
     static get MODAL() { return { ID: 1014, LOCATION_ID: '0.014' }; }
@@ -112,7 +106,6 @@ class FGMSequences {
         return n ? `${Math.round(n * 100) / 100} s` : '';
     }
 
-    /* Time or fade of a cue, "0 … 2 s" when it runs over the lights. */
     static _times(cue, key) {
         const to = cue[`${key}To`];
         return to === undefined ? this._sec(cue[key]) : `${this._sec(cue[key]).replace(' s', '') || 0} … ${this._sec(to) || '0 s'}`;
@@ -310,7 +303,6 @@ class FGMSequences {
 
     static async editCueField(slot, cue, col) {
         const num = (label, initial) => FGMModal.input({ label, initial: String(initial ?? 0), verify: FGMEffectEngine.verifyNumber(0, 3600) });
-        /* Also "0 Thru 2": one light after the other. */
         const times = async (label, key) => {
             const v = await FGMModal.input({
                 label, initial: SequencesCore.timeText(cue, key), keys: 'times',
@@ -665,7 +657,7 @@ class FGMSequences {
                     } else if (kind === 'blind') {
                         const cueShown = Programmer.blindCue;
                         this.command(cueShown && cueShown.slot === slot && cueShown.no === cueNo ? 'Blind Off' : `Blind Seq ${slot} Cue ${cueNo}`);
-                        break; // back to the page, to change the lights there
+                        break;
                     } else if (kind === 'merge' || kind === 'overwrite') {
                         this.command(`Store Seq ${slot} Cue ${cueNo} ${kind}`);
                     } else if (kind === 'delete') {

@@ -1,21 +1,10 @@
-/*
- * FGMStageParts: what the objects of the stage (see Scenery) are made of:
- * boxes, tubes and balls for the 3D view.
- *
- * A piece is { shape: 'box' | 'tube' | 'ball', place, at, size, look }: `at` its
- * middle and `size` in the axes of `place`. A tube stands upright, `turned` lays
- * it down. `fine` marks what a simple drawing can leave out.
- */
-
 class FGMStageParts {
     static _known = new WeakMap();
 
-    /* Place of an object: its lower edge is at z. */
     static placeOf({ x, y, z, rz }) {
         return FGMStageView._stagePlace({ x, y, z, rx: 0, ry: 0, rz });
     }
 
-    /* `thing` = an object of the scene, its pieces stay as long as it is not changed. */
     static piecesOf(thing) {
         let list = this._known.get(thing);
         if (!list) {
@@ -27,7 +16,6 @@ class FGMStageParts {
         return list;
     }
 
-    /* How much of the light a surface gives back, and its own grey in the dark. */
     static get LOOKS() {
         return {
             metal: { back: 0.55, grey: 0.24 }, deck: { back: 0.5, grey: 0.15 }, side: { back: 0.25, grey: 0.1 },
@@ -48,13 +36,11 @@ class FGMStageParts {
         return [{ at: [0, 0, h - top / 2], size: [l, w, top], look: 'deck' }, ...(h > top ? [{ at: [0, 0, (h - top) / 2], size: [l - 0.06, w - 0.06, h - top], look: 'side' }] : [])];
     }
 
-    /* Four tubes with bars across, along x. */
     static _truss({ l, w, h }) {
         return this._girder(l, w, h).map(({ from, to, thick, fine }) => this._bar(from, to, thick, fine));
     }
 
     static _tower({ l, w, h }) {
-        /* The same standing up. */
         const up = ([x, y, z]) => [z - l / 2, y, x + h / 2];
         const base = { at: [0, 0, 0.01], size: [Math.max(0.6, l * 2), Math.max(0.6, w * 2), 0.02], look: 'metal' };
         return [base, ...this._girder(h, w, l).map(({ from, to, thick, fine }) => this._bar(up(from), up(to), thick, fine))];
@@ -77,7 +63,6 @@ class FGMStageParts {
         return bars;
     }
 
-    /* A tube between two points. */
     static _bar(from, to, thick, fine = false) {
         const way = to.map((v, k) => v - from[k]), length = Math.hypot(...way), up = way.map(v => v / length);
         const help = Math.abs(up[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
@@ -100,8 +85,6 @@ class FGMStageParts {
         ];
     }
 
-    /* The eight corners around an object. */
-    /* How far a line of sight { from, dir } goes until it hits an object from outside, null = misses it. */
     static distanceTo({ x, y, z, rz, l, w, h }, { from, dir }) {
         const a = rz * Math.PI / 180, [c, s] = [Math.cos(a), Math.sin(a)];
         const turned = ([u, v, up]) => [u * c + v * s, v * c - u * s, up];

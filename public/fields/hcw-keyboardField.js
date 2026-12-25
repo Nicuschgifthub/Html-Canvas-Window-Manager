@@ -1,7 +1,3 @@
-/*
- * HCWKeyboardField: on-screen text keyboard field with display box and cursor.
- */
-
 class HCWKeyboardField extends HCWBaseField {
     constructor(label = 'Keyboard') {
         super(label);
@@ -60,7 +56,6 @@ class HCWKeyboardField extends HCWBaseField {
         this._pressedKey = null;
         this._dragLastY = null;
         this._allSelected = false;
-        /* A password: dots instead of the text. */
         this.secret = false;
     }
 
@@ -153,7 +148,6 @@ class HCWKeyboardField extends HCWBaseField {
         return this;
     }
 
-    /* Marks the whole value: the next character replaces it, an arrow key or a tap into the text keeps it. */
     selectAll() {
         this._allSelected = this.value.length > 0;
         this.updateFrame();
@@ -499,7 +493,6 @@ class HCWKeyboardField extends HCWBaseField {
         ctx.font = GS.FONTS.LABEL;
         ctx.fillText(now || key, cx, cy);
 
-        /* On a small key the corner characters would sit on the main one. */
         if (r.w < 34 && r.h < 44) { ctx.textAlign = 'start'; return; }
 
         ctx.font = GS.FONTS.TINY_BOLD;

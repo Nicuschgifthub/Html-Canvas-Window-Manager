@@ -1,12 +1,3 @@
-/*
- * Inputs: controls outside of the screen. Faders, encoders and buttons of MIDI
- * controllers, OSC messages and DMX channels that come in get a function here,
- * the same ones a fader on the screen can have. The functions belong to the show
- * (memory.inputs: { control: assignment }), so do the settings (settings.input).
- *
- *   control names:  midi/nanoKONTROL2/ch1/cc7   osc/1/fader3   dmx/4/12
- */
-
 const MidiIn = require('./midi-in.js');
 const OscIn = require('./osc-in.js');
 const DmxIn = require('./dmx-in.js');
@@ -16,10 +7,6 @@ const RECENT_MS = 60000;
 const MAX_RECENT = 60;
 
 class Inputs {
-    /*
-     * `run(line, client)` runs a command, `changed(action)` is told before something
-     * changes, `toScreen(client, msg)` sends to one screen.
-     */
     constructor({ run, begin, changed, invalidate, toScreen = () => false, midi = {} }) {
         this._run = run;
         this._begin = begin;
@@ -27,7 +14,6 @@ class Inputs {
         this.recent = new Map();
         this._parsers = new Map();
         this.midi = new MidiIn((control, m) => this.receive(control, m.value, m.ticks), midi);
-        /* Controllers that are plugged into a screen: name → { client, device }. */
         this._screens = new Map();
         this._toScreen = toScreen;
         this.feedback = new MidiFeedback({
@@ -86,7 +72,6 @@ class Inputs {
         return true;
     }
 
-    /* Forgets the controls that have no function. */
     clearRecent() {
         this.recent.clear();
         return true;
@@ -103,12 +88,10 @@ class Inputs {
         const value = args.find(a => typeof a === 'number');
         if (value !== undefined) { this.receive(control, value); return; }
         if (args.length) return;
-        /* Without a value it is a button that was tapped. */
         this.receive(control, 1);
         this.receive(control, 0);
     }
 
-    /* Bytes of a controller that is plugged into a screen, none when the screen only tells that it is there. */
     screenMidi(client, device, bytes) {
         if (!Array.isArray(bytes)) return;
         const name = String(device || 'MIDI').replace(/[\/\s]+/g, ' ').trim().slice(0, 40);
@@ -149,7 +132,6 @@ class Inputs {
         const a = this._memory()[control];
         if (!a) return;
         const label = `${control.split('/').slice(1).join(' ')}`;
-        /* Masters are not part of Undo, so faders moved together need no step each. */
         const own = a.type === MappingCore.TYPES.ATTRIBUTE || Inputs.isButton(a);
         this._begin(null, { key: own ? `input ${control}` : 'input', label, moving: true });
         if (Inputs.isButton(a)) this._button(control, a, known, value);
@@ -179,7 +161,6 @@ class Inputs {
         else this._run(a.line, client);
     }
 
-    /* A controller that is pulled out must not hold a flash button. */
     _release(match) {
         this.recent.forEach((known, control) => {
             if (!known.down || !match(control)) return;
@@ -189,7 +170,6 @@ class Inputs {
         });
     }
 
-    /* Does the light of a button burn? */
     static isLit(a) {
         if (a.type === 'programmerKey') return Mapping.keyIsOn(a.key);
         const run = a.type === 'executorKey' ? Sequences.playbackOf(a.slot) : null;
@@ -197,7 +177,6 @@ class Inputs {
         return a.key === 'flash' ? run.flash : a.key === 'pause' ? run.paused : a.key === 'go' ? !run.releasing : false;
     }
 
-    /* Where the function stands now (0 – 1), null when nobody can say. */
     static current(a, read = null) {
         const T = MappingCore.TYPES;
         switch (a.type) {
@@ -210,10 +189,6 @@ class Inputs {
         }
     }
 
-    /*
-     * A fader without a motor stands somewhere else than the value it should move.
-     * With `pickup` it does nothing until it passes that value, so nothing jumps.
-     */
     _move(control, a, known, before, value) {
         if (a.pickup) {
             const now = Inputs.current(a);
@@ -246,7 +221,6 @@ class Inputs {
         Programmer.live(() => Mapping._applyValues(control, a, { value }));
     }
 
-    /* What the page shows: every control with a function and the ones that moved lately. */
     list() {
         const now = Date.now();
         const mapped = this._memory();

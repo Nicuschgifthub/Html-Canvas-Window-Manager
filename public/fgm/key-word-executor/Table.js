@@ -1,7 +1,3 @@
-/*
- * KYETable: executes "Table" commands, e.g. deleting a row of a table field.
- */
-
 class KYETable {
     static command(params) {
         if (!params || !params.locationId || params.userAction) return;

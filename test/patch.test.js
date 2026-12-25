@@ -25,7 +25,6 @@ test('another type keeps the data', () => {
     bench.near([bench.out(1, 'Dimmer')[0], bench.out(1, 'ColorSub_M')[0], bench.out(2, 'Dimmer')[0], bench.out(2, 'ColorAdd_G')[0]], [60, 50, 60, 50]);
     bench.run('Seq 1 Off'); bench.wait(3000);
 
-    /* and back: the values are the ones from the start */
     PatchTools.swapType([1], led, 'Dim RGB');
     bench.run('Group 1'); bench.run('Color 1');
     bench.near([bench.out(1, 'ColorAdd_R')[0], bench.out(1, 'ColorAdd_G')[0], bench.out(1, 'ColorAdd_B')[0]], [100, 50, 0]);

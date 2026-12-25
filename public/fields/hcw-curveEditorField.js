@@ -1,8 +1,3 @@
-/*
- * HCWCurveEditorField: phaser curve editor. Draws one effect cycle (left to
- * right) over the effect range (bottom to top) with draggable points.
- */
-
 class HCWCurveEditorField extends HCWBaseField {
     constructor(label = 'Phaser') {
         super(label);

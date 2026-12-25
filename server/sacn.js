@@ -1,8 +1,3 @@
-/*
- * SACNSender: one UDP socket sending sACN (E1.31) data packets via multicast or
- * unicast.
- */
-
 const dgram = require('dgram');
 const crypto = require('crypto');
 const os = require('os');

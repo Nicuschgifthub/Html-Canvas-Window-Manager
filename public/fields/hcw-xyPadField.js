@@ -1,8 +1,3 @@
-/*
- * HCWXYPadField: XY touch pad field, typically for pan / tilt (0-540° /
- * 0-270°).
- */
-
 class HCWXYPadField extends HCWBaseField {
     constructor(label = 'Pan / Tilt Pad') {
         super(label);

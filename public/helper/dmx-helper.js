@@ -1,8 +1,3 @@
-/*
- * DMXHelper: conversions between DMX bytes (8 / 16 bit) and normalised 0..1
- * values.
- */
-
 class DMXHelper {
     static dmxToFloat(byte) {
         return Math.min(Math.max(byte / 255, 0), 1);

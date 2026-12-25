@@ -1,4 +1,3 @@
-/* Update, Blind and Move in Black. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();
@@ -13,7 +12,6 @@ const dim = (fid) => bench.out(fid, 'Dimmer')[0];
 const store = (line, target) => { bench.clear(); line.split('|').forEach(part => bench.run(part)); bench.run(`Store ${target} Overwrite`); bench.clear(); };
 const cue = (seq, no, line, changes = null) => { store(line, `Seq ${seq} Cue ${no}`); if (changes) Sequences.updateCue(seq, no, changes); };
 const rgb = (fid) => ['ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B'].map(a => bench.out(fid, a)[0]);
-/* What the 3D view gets, in percent. */
 const seen = (ref, attribute) => {
     bench.engine._render(bench.now);
     const { universes } = bench.engine;
@@ -245,7 +243,6 @@ test('move in black: heads with their own dimmer, wrap and what never moves', ()
     bench.wait(100);
     assert.equal(pan('31.1'), 60, 'no cue follows');
 
-    /* LED lights without anything that makes them dark never show the next colour. */
     cue(2, 1, '1 Red At 0 Green At 0 Blue At 0 At Full'); cue(2, 2, '1 Red Full');
     black(2);
     P.goto(2, 1); bench.wait(2500);

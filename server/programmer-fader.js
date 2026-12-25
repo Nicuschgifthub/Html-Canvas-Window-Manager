@@ -1,12 +1,3 @@
-/*
- * ProgrammerFader: the programmer layer of the output loop. With a programmer
- * time, values that are typed, recalled from a preset or cleared fade in or out.
- * Faders and encoders always follow the hand directly.
- *
- * The programmer wins against everything but parked channels, so it also tells
- * which channels it has: 1 = its own, less while it takes one or gives it back.
- */
-
 const PlaybackEngine = require('./playback-engine.js');
 
 class ProgrammerFader {
@@ -14,7 +5,6 @@ class ProgrammerFader {
         this._targets = new Map();
         this._shown = new Map();
         this._fades = new Map();
-        /* How much of a channel the programmer has: 0 – 1. */
         this._parts = new Map();
         this._hidden = false;
     }
@@ -23,7 +13,6 @@ class ProgrammerFader {
         return this._fades.size > 0;
     }
 
-    /* What a channel still gets from the programmer while its value fades, undefined without a fade. */
     fading(id) {
         return this._fades.has(id) || (Masters.programmerTime > 0 && this._targets.has(id)) ? this._shown.get(id) : undefined;
     }
@@ -35,12 +24,6 @@ class ProgrammerFader {
         this._parts.clear();
     }
 
-    /*
-     * `raws` holds what every channel does without the programmer: Map fixture → Map
-     * channelKey → raw. `hidden` = Blind, the values leave the stage and come back
-     * like cleared and recalled ones. Calls `claim(fixture, channel, part)` for every
-     * channel the programmer has.
-     */
     apply(raws, now, hidden = false, claim = () => { }) {
         const ms = Masters.programmerTime * 1000;
         const next = new Map();

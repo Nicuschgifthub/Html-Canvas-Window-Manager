@@ -1,7 +1,3 @@
-/*
- * HCWGridSnap: snaps window positions and sizes to the grid snap points.
- */
-
 class HCWGridSnap {
     static _findClosestSnapPoint(x, y) {
         let closestPoint = null;
@@ -46,7 +42,6 @@ class HCWGridSnap {
         HCW.windows.forEach(window => {
             if (window.hidden) return;
 
-            /* A dialog that fits its content is as big as it needs, not as the grid. */
             if (gridX && gridY && !window.contextfield?.fitsContent) {
                 window.x = Math.max(0, Math.round(window.x / gridX) * gridX);
                 window.y = Math.max(0, Math.round(window.y / gridY) * gridY);

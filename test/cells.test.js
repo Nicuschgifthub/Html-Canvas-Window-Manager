@@ -1,4 +1,3 @@
-/* Lights with children (pixels, heads): selecting, programming, presets, grid, output. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();
@@ -131,7 +130,6 @@ test('125 panels with 2000 pixels stay fast', () => {
     bench.custom(Bench.pixels('Panel', square), 1000, 125);
     Effects.create([{ name: 'Dim', attribute: 'Dimmer', wave: 'sine', bpm: 60 }], PatchManager.getAllUnits().filter(u => u.parent).map(u => u.ref), { direction: 'out' });
     for (let i = 0; i < 10; i++) bench.engine._render(bench.now + i * 25);
-    /* The best of a few rounds, the computer may have other things to do in between. */
     const frame = Math.min(...[1, 2, 3, 4].map(() => {
         const start = performance.now();
         for (let i = 0; i < 8; i++) bench.engine._render(bench.now + i * 25);

@@ -1,10 +1,8 @@
-/* The scene of the 3D stage view: where lights stand and where they shine. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 require('../public/fgm/fgm-fixture-viewer.js');
 require('../public/fgm/fgm-stage-view.js');
 const bench = new Bench();
-/* Without output the view shows what the console wants to send. */
 globalThis.DMXOutput = { connected: false, universes: new Map() };
 
 bench.generic('Moving Head', 'Pan Tilt 16 bit, Dim CMY', 1, 2);

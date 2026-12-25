@@ -1,9 +1,3 @@
-/*
- * FGMCommandLine: the line being typed on this webpage and what was typed
- * before. Fed by the keys of the Command Line window and by the keyboard, Enter
- * sends the line to the console server (see server/command-line.js).
- */
-
 class FGMCommandLine {
     static text = '';
     static cursor = 0;
@@ -13,10 +7,8 @@ class FGMCommandLine {
 
     static get MAX_HISTORY() { return 100; }
 
-    /* Sits on the line itself: empties the line, on an empty line clears the programmer. */
     static get CLEAR_KEY() { return { label: 'Clear', kind: 'history', act: 'clear' }; }
 
-    /* Rows of the on-screen keys. `add` is typed, `run` is sent at once, `go` only when nothing is typed. */
     static get KEYS() {
         const word = (label, kind, add = label) => ({ label, kind, add: ` ${add} ` });
         const digit = (label) => ({ label, kind: 'number', add: label });
@@ -55,7 +47,6 @@ class FGMCommandLine {
     static backspace() {
         if (!this.cursor) return;
         const before = this.text.slice(0, this.cursor);
-        /* A word that a key typed goes away as a whole. */
         const word = /(?:^|\s)[A-Za-z]+\s$/.exec(before);
         const n = word ? word[0].trimStart().length : 1;
         this.text = before.slice(0, -n) + this.text.slice(this.cursor);
@@ -77,7 +68,6 @@ class FGMCommandLine {
         if (line) this.run(line, true);
     }
 
-    /* Lines run one after the other, the input is free for the next one at once. */
     static run(line, typed = false) {
         if (typed) this.setText('');
         this._queue = this._queue.then(() => this._send(line, typed));
@@ -100,7 +90,6 @@ class FGMCommandLine {
         this.history.push({ line, ok: result.ok, message: result.ok ? result.message || '' : result.error });
         if (this.history.length > this.MAX_HISTORY) this.history.shift();
         this._browse = null;
-        /* A line with a mistake comes back to be corrected, but not over a new one. */
         if (typed && !result.ok && !this.text) this.setText(line);
         else this._changed();
     }
@@ -118,19 +107,16 @@ class FGMCommandLine {
         return HCWDB.getWindows().some(w => !w.getHiddenStatus() && w.getContextField() instanceof HCWCommandLineField);
     }
 
-    /* Something is open over the page, or the chosen field reads the keys itself. */
     static _keysTaken(focused) {
         if (FGMShowHandler.isModalOpen()) return true;
         const reads = focused instanceof HCWKeyboardField || focused instanceof HCWNumberField;
         return reads && HCWDB.getWindows().some(w => !w.getHiddenStatus() && w.getContextField() === focused);
     }
 
-    /* The keyboard types here while a Command Line window is on the page. */
     static takesKeys(focused) {
         return this.isVisible() && !this._keysTaken(focused);
     }
 
-    /* Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, on every page. Returns whether the key was used. */
     static shortcut(e, focused) {
         if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
         const k = String(e.key).toLowerCase();
@@ -139,7 +125,6 @@ class FGMCommandLine {
         return true;
     }
 
-    /* Returns whether the key was used. */
     static keyPressed(e) {
         const key = e.key;
         if ((e.ctrlKey || e.metaKey) && !e.altKey) return false;

@@ -1,8 +1,3 @@
-/*
- * HCWCustomEncoderField: dual-ring encoder field that shows gobo / colour wheel
- * slots (colours or images) on the outer ring with a fine inner ring.
- */
-
 class HCWCustomEncoderField extends HCWBaseField {
     constructor(label = 'Color Wheel') {
         super(label);

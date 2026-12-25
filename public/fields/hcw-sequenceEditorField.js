@@ -1,8 +1,3 @@
-/*
- * HCWSequenceEditorField: the cue list of one sequence. Draws cues with timing
- * and playback state and reports touches.
- */
-
 class HCWSequenceEditorField extends HCWBaseField {
     constructor(label = 'Sequence') {
         super(label);

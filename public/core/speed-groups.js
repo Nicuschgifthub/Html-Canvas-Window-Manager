@@ -1,16 +1,8 @@
-/*
- * SpeedGroups (global `Speed`): four tempos (A to D) effects can follow instead
- * of their own BPM. Set by typing, by tapping the beat, with a fader or by the
- * music (BeatDetector on the webpage). Saved with the show.
- */
-
 class SpeedGroups {
     static get KEYS() { return ['A', 'B', 'C', 'D']; }
     static get DEFAULT_BPM() { return 60; }
     static get MAX_BPM() { return 600; }
-    /* A fader that controls a tempo goes up to this. */
     static get FADER_BPM() { return 240; }
-    /* Longer without a tap starts a new count. */
     static get TAP_PAUSE_MS() { return 2500; }
 
     constructor() {
@@ -51,7 +43,6 @@ class SpeedGroups {
         return !!k && this.set(k, this.bpm(k) * factor);
     }
 
-    /* From the second tap on the tempo is the average of the last eight beats. */
     tap(key, now = Date.now()) {
         const k = SpeedGroups.clean(key);
         if (!k) return null;
@@ -63,7 +54,6 @@ class SpeedGroups {
         return this.bpm(k);
     }
 
-    /* The BPM an effect runs with. */
     static of(effect) {
         const k = SpeedGroups.clean(effect.speedGroup);
         return k ? Speed.bpm(k) : effect.bpm;
@@ -85,10 +75,6 @@ class SpeedGroups {
     }
 }
 
-/*
- * BeatDetector: finds the beat in the loudness of the bass. Gets one level per
- * moment, tells when a beat starts and which tempo the last beats had.
- */
 class BeatDetector {
     static get MIN_BPM() { return 70; }
     static get MAX_BPM() { return 180; }
@@ -99,7 +85,6 @@ class BeatDetector {
         this._above = false;
     }
 
-    /* `level` from 0 to 1, `at` in ms. Returns true when a beat starts now. */
     feed(level, at) {
         this.levels.push({ level, at });
         while (this.levels.length && at - this.levels[0].at > 1500) this.levels.shift();
@@ -114,7 +99,6 @@ class BeatDetector {
         return true;
     }
 
-    /* The tempo most beats agree on, null as long as that is not clear. */
     bpm() {
         const gaps = [];
         this.beats.forEach((b, i) => {

@@ -1,7 +1,3 @@
-/*
- * HCWNumberField: on-screen numeric keypad field with display box and cursor.
- */
-
 class HCWNumberField extends HCWBaseField {
     constructor(label = 'Numpad') {
         super(label);
@@ -17,7 +13,6 @@ class HCWNumberField extends HCWBaseField {
         this.displayHeight = 40;
         this.gap = 4;
 
-        /* Set when the numpad asks for a value instead of the keyboard (FGMKeyboardInteraction). */
         this.asKeyboard = false;
         this.anyText = false;
         this.allSelected = false;
@@ -69,7 +64,6 @@ class HCWNumberField extends HCWBaseField {
         return this;
     }
 
-    /* The next key replaces the whole value. */
     selectAll() {
         this.allSelected = this.value.length > 0;
         return this;

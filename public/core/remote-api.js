@@ -1,9 +1,3 @@
-/*
- * REMOTE_API: list of the methods a remote (webpage) is allowed to call on the
- * console server. ConsoleLink replaces exactly these methods on the webpage
- * with server calls.
- */
-
 const REMOTE_API = {
     PatchManager: ['addType', 'removeType', 'patch', 'updateFixture', 'removeFixture', 'clearPatch'],
     PatchTools: ['swapType', 'copyData', 'clone', 'renumber', 'setStage', 'setPlaces', 'lineUp', 'importRig'],

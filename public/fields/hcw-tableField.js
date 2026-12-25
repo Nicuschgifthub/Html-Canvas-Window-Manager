@@ -1,10 +1,3 @@
-/*
- * HCWTableField: table / list field with headers, scrolling, editable cells and
- * add / delete row buttons. Columns are as wide as their text needs, the lines
- * between the headers can be dragged. With `panel` the table is a panel that
- * stays open (patch, assign …), FGMPanels fills it.
- */
-
 class HCWTableField extends HCWBaseField {
     constructor(label = 'Settings') {
         super(label);
@@ -80,7 +73,6 @@ class HCWTableField extends HCWBaseField {
         return this;
     }
 
-    /* What each row stands for, e.g. the FID. */
     setRowKeys(keys) {
         this.rowKeys = keys || [];
         return this;
@@ -92,14 +84,12 @@ class HCWTableField extends HCWBaseField {
         return this;
     }
 
-    /* The content of a panel comes from the patch, only its look is saved. */
     toJSON() {
         const data = super.toJSON();
         if (this.panel) ['rows', 'headers', 'rowKeys', 'scrollY', 'label', 'addRowLabel', 'showRemoveButton'].forEach(k => delete data[k]);
         return data;
     }
 
-    /* Widths in pixels: every column gets what its text needs, the rest is shared the same way. */
     _columns(available) {
         const count = this.headers.length || 1;
         const need = this.columnWidths && this.columnWidths.length === count ? this.columnWidths : Array.from({ length: count }, (_, i) => {
@@ -227,7 +217,6 @@ class HCWTableField extends HCWBaseField {
         }
     }
 
-    /* Rows scroll underneath the title and header, only below them they can be tapped. */
     _contentTop() {
         const head = this.renderMode === 'table' ? this.titleHeight + this.headerHeight : 0;
         return (this.renderProps.startY || 0) + head;

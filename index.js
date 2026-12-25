@@ -1,10 +1,3 @@
-/*
- * Entry point of the console server. Starts Express (serves public/ and the
- * GDTF fixture files from ./gdtf), opens the WebSocket endpoint for remotes and
- * hands every connection to the ConsoleServer. Also starts the terminal
- * dashboard.
- */
-
 const ConsoleServer = require('./server/console-server.js');
 const Dashboard = require('./server/dashboard.js');
 const GdtfShare = require('./server/gdtf-share.js');
@@ -29,7 +22,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 app.use('/api/gdtf-share', gdtfShare.router());
 
-/* A fixture type never changes under its hash, so a screen loads it only once. */
 app.get('/api/types/:hash', (req, res) => {
     const data = consoleServer.store.types.zipped(req.params.hash);
     if (!data) return res.status(404).send('Not found');

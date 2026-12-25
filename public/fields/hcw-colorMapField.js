@@ -1,8 +1,3 @@
-/*
- * HCWColorMapField: canvas field with a colour picker (hue / saturation map,
- * brightness, preview and hex / RGB readout).
- */
-
 class HCWColorMapField extends HCWBaseField {
     constructor(label = 'Color 1') {
         super(label);
@@ -99,7 +94,6 @@ class HCWColorMapField extends HCWBaseField {
         return this;
     }
 
-    /* The channels the last edit changed. The others are left alone on the fixtures. */
     getEditedColors() {
         const c = this.getColors();
         return Object.fromEntries(this._edited.map(k => [k, c[k]]));
@@ -230,7 +224,6 @@ class HCWColorMapField extends HCWBaseField {
         }
     }
 
-    /* A tap takes the colour under the finger (a drag moves relative to the current colour). */
     _pickAt(x, y) {
         const map = this.renderProps.map;
         this.h = Math.max(0, Math.min(1, (x - map.x) / map.w));

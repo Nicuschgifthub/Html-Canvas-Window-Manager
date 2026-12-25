@@ -1,8 +1,3 @@
-/*
- * HCWShowField: show loader panel. The running show (rename, save, save as,
- * download / upload) and the show files on the console server as a table.
- */
-
 class HCWShowField extends HCWPanelField {
     constructor(label = 'Show') {
         super(label);

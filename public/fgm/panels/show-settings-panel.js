@@ -1,8 +1,3 @@
-/*
- * FGMShowSettingsPanel: name and description of the show, how values are shown,
- * how colours are mixed, the window grid and the layout this screen uses.
- */
-
 class FGMShowSettingsPanel {
     static schema() {
         const show = FGMShowHandler.getShowFile();

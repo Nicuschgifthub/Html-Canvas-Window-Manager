@@ -1,8 +1,3 @@
-/*
- * FGMAssignPanel: overview of every assignable control on every page and the
- * flow to assign one (choose function, attribute by feature group, …).
- */
-
 class FGMAssignPanel {
     static open() {
         return FGMPanels.open('assign');
@@ -54,10 +49,6 @@ class FGMAssignPanel {
         return assignment;
     }
 
-    /*
-     * Asks what a control does: the assignment, { type: 'none' } or undefined when
-     * nothing was chosen. `more` are further options, `choose(type)` asks for them.
-     */
     static async chooseAssignment({ label, title = `${label} does…`, types, current = null, more = [], choose = null }) {
         const type = await FGMModal.choose({
             title,

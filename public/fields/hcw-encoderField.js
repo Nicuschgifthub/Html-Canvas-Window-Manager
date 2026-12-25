@@ -1,7 +1,3 @@
-/*
- * HCWEncoderField: rotary encoder field drawn as an arc with a value readout.
- */
-
 class HCWEncoderField extends HCWBaseField {
     constructor(encoderText = 'Encoder') {
         super(encoderText);

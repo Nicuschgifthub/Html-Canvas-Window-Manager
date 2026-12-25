@@ -1,8 +1,3 @@
-/*
- * HCWPresetField: grid of preset buttons (tiles with label, colour, progress,
- * flashing / selected state). HCWPreset is a single button.
- */
-
 class HCWPreset {
     constructor(name = "Preset") {
         this.className = 'HCWPreset';
@@ -39,7 +34,6 @@ class HCWPreset {
     setDefaultColor(color) { this.defaultColor = color; return this; }
     setData(data) { this.data = data; return this; }
     setProgress(progress) { this.progress = progress; return this; }
-    /* A picture on the tile: { image } = a URL, { dots: [{ x, y }] } = places from 0 to 1 in a square. */
     setArt(art) { this.art = art; return this; }
     setParentField(field) { this.parentField = field; return this; }
     setFlashing(flashing) { this.flashing = flashing; return this; }
@@ -120,7 +114,6 @@ class HCWPresetField extends HCWBaseField {
 
     toJSON() {
         const copy = super.toJSON();
-        /* The page makes the tiles itself, from the assignment or the menu. */
         delete copy.presets;
         return copy;
     }
@@ -264,7 +257,6 @@ class HCWPresetField extends HCWBaseField {
     get holdTitleHeight() { return this.headerHeight; }
 
     holdAction(x, y) {
-        /* Store, Delete … wait for a tap: a slow one still counts. */
         if (Pools.armed) return null;
         const hit = y > this.renderProps.startY + this.headerHeight ? this._findHitItem(x, y) : null;
         const preset = hit && this.presets[hit.index];
@@ -337,7 +329,6 @@ class HCWPresetField extends HCWBaseField {
         });
     }
 
-    /* True in the bright half. Redraws at the next change, as long as a blinking tile is on the page. */
     static _blink() {
         const half = HCWPresetField.BLINK_MS;
         const now = Date.now();
@@ -429,7 +420,6 @@ class HCWPresetField extends HCWBaseField {
                 const padding = 6;
                 const maxWidth = itemWidth - padding;
                 const hasProgress = (preset.getProgress() !== undefined && preset.getProgress() !== null);
-                /* Smaller before a word has to be broken. */
                 const words = String(name ?? '').split(' ');
                 [GS.FONTS.SMALL_BOLD, GS.FONTS.TINY_BOLD].forEach(font => {
                     if (words.some(word => ctx.measureText(word).width > maxWidth)) ctx.font = font;

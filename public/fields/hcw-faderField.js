@@ -1,9 +1,3 @@
-/*
- * HCWFaderField: vertical fader field with track, knob and value readout. An
- * executor or grand master also gets a title, a status line and buttons, see
- * setControls().
- */
-
 class HCWFaderField extends HCWBaseField {
     constructor(label = 'Fader 01') {
         super(label);
@@ -39,11 +33,6 @@ class HCWFaderField extends HCWBaseField {
         return [...super.getExcludedJSONKeys(), 'controls', '_held', 'renderProps'];
     }
 
-    /*
-     * { title, status, statusColor, progress, buttons: [{ key, label, color, active,
-     * disabled, main, wide }] } or null for a plain fader. When there is no room
-     * only the `main` buttons are shown.
-     */
     setControls(controls) {
         this.controls = controls || null;
         return this;
@@ -136,7 +125,6 @@ class HCWFaderField extends HCWBaseField {
         }
     }
 
-    /* A held flash key still has to go off. */
     cancelPress() {
         if (this._held === 'title') this._held = null;
         this._interaction({ type: 'mouseup' });
@@ -150,7 +138,6 @@ class HCWFaderField extends HCWBaseField {
         return (this.renderProps.buttons || []).find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || null;
     }
 
-    /* Rows of buttons for this window size, bottom up. */
     _buttonRows(sx, sy) {
         const all = this.controls ? this.controls.buttons : [];
         if (!all.length || sy < 130) return [];
@@ -167,7 +154,6 @@ class HCWFaderField extends HCWBaseField {
         return rows;
     }
 
-    /* Draws the buttons at the bottom and returns how much height they take. */
     _drawButtons(ctx, { x, y, sx, sy }) {
         const F = GS.FIELDS.FADER;
         const rows = this._buttonRows(sx, sy);

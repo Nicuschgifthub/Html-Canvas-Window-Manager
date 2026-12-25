@@ -1,9 +1,3 @@
-/*
- * HCWFixtureViewerField: 2D picture of what each fixture does right now, one
- * card per fixture (selection or all), fed by FGMFixtureViewer. Fixtures with
- * children show each child with its own colour and level.
- */
-
 class HCWFixtureViewerField extends HCWBaseField {
     constructor(label = 'Fixture Viewer') {
         super(label);
@@ -197,7 +191,6 @@ class HCWFixtureViewerField extends HCWBaseField {
         this._drawChips(ctx, s.chips, x + 6, stageY + stageH + 8, w - 12, y + h - 6);
     }
 
-    /* Is the light out of the shutter right now (closed / strobing)? */
     _shutterOpen(s, now) {
         if (s.shutter !== 'strobe') return s.shutter !== 'closed';
         this._animating = true;

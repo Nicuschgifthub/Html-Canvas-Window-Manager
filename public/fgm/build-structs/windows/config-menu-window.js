@@ -1,8 +1,3 @@
-/*
- * Registers the "window-config-menu" builder: the buttons of the config menu
- * window (patch, assign, library, output, show …).
- */
-
 _DEFS_STORE.add('window-config-menu', () => {
     const settingsMenu = new HCWPresetField("Config")
         .setLocationId(GC.CONTEXT_FIELDS.SETTINGS_MENU.LOCATION_ID)

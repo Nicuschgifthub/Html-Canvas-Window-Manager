@@ -1,9 +1,3 @@
-/*
- * ConsoleLink: the webpage's WebSocket connection to the console server.
- * Receives state, calls server methods (REMOTE_API) and reconnects
- * automatically.
- */
-
 class ConsoleLinkClient {
     constructor() {
         this.ws = null;
@@ -97,7 +91,6 @@ class ConsoleLinkClient {
         if (!this.send({ type: 'cmd', line })) console.warn(`Not connected — "${line}" dropped`);
     }
 
-    /* How many times per second this screen wants the light values. */
     wantValues(rate) {
         if (rate !== this._viewRate && this.send({ type: 'view', rate })) this._viewRate = rate;
     }
@@ -144,7 +137,6 @@ class ConsoleLinkClient {
         if (this._waiting) this._waiting.push(msg); else this._handle(msg);
     }
 
-    /* New fixture types are loaded first, the messages behind them wait in line. */
     async _loadTypes(msg) {
         const waiting = this._waiting = [];
         const known = new Map();
@@ -166,7 +158,7 @@ class ConsoleLinkClient {
             try {
                 const res = await fetch(`/api/types/${hash}`);
                 if (res.ok) return await res.json();
-            } catch (e) { /* tried again */ }
+            } catch (e) { }
             await new Promise(done => setTimeout(done, 300));
         }
         console.error(`Fixture type ${hash} did not arrive from the server`);

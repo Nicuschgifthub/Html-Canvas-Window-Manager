@@ -1,12 +1,3 @@
-/*
- * CueTexts: every sequence and cue as text, kept until the cues change. With it
- * the console server knows without going through all cues that nothing changed,
- * the screens get only the cues that are different and Undo keeps only those.
- *
- * read() gives { slot: { head, cues: [[no, text]] } }, head = the sequence without
- * its cues. What did not change is the same object as the time before.
- */
-
 class CueTexts {
     constructor() {
         this._source = null;
@@ -15,7 +6,6 @@ class CueTexts {
         Sequences.on((event, { slot = null } = {}) => { if (event === 'changed') this.forget(slot); });
     }
 
-    /* The sequence is read again the next time, without a slot all of them. */
     forget(slot = null) {
         if (slot === null) this._stale = true;
         else if (this._stale !== true) (this._stale = this._stale || new Set()).add(String(slot));
@@ -55,10 +45,6 @@ class CueTexts {
         return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(slot => before[slot] !== after[slot]);
     }
 
-    /*
-     * What a screen needs to follow (see Sequences.hydrateCues): null = the sequence
-     * is gone, a number in `cues` = that cue as the screen has it already.
-     */
     static changes(before, after) {
         const slots = CueTexts.changedSlots(before, after);
         if (!slots.length) return null;
@@ -72,13 +58,11 @@ class CueTexts {
         }));
     }
 
-    /* For Undo: slot → [before, after] of the sequences that changed, null when none did. */
     static pairs(before, after) {
         const slots = CueTexts.changedSlots(before, after);
         return slots.length ? Object.fromEntries(slots.map(slot => [slot, [before[slot], after[slot]]])) : null;
     }
 
-    /* Letters that are only in one of the two, the others are kept anyway. */
     static size([a, b]) {
         const texts = (entry) => new Set(entry ? [entry.head, ...entry.cues.map(([, text]) => text)] : []);
         const [ta, tb] = [texts(a), texts(b)];

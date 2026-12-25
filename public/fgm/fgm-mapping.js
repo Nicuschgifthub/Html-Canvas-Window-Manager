@@ -1,9 +1,3 @@
-/*
- * FGMMapping: webpage side of the control mapping. Shows assignment tags on
- * windows, generates the preset buttons (fixture select, programmer keys,
- * channel sets, wheels) and updates controls with feedback from the programmer.
- */
-
 class FGMMapping {
     static get TYPES() {
         return MappingCore.TYPES;
@@ -300,7 +294,6 @@ class FGMMapping {
 
     static _shownIn = new WeakMap();
 
-    /* Tiles are rebuilt on every selection / pool change: only new content starts at the top. */
     static _resetScrollFor(field, content) {
         if (this._shownIn.get(field) === content) return;
         this._shownIn.set(field, content);
@@ -310,7 +303,6 @@ class FGMMapping {
     static _buildPresets(field, a) {
         field.clearAllPresets();
         this._resetScrollFor(field, [a.type, a.pool, a.attribute, a.set].join('|'));
-        /* Added in one go: every addPresets call redraws and clamps the scroll to the tiles there are. */
         const presets = [];
 
         switch (a.type) {
@@ -491,7 +483,6 @@ class FGMMapping {
         Park.on(() => this.queueFeedback());
     }
 
-    /* Speed faders and the tap keys, which show their tempo. */
     static refreshSpeed() {
         HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
@@ -501,7 +492,6 @@ class FGMMapping {
         this._redraw();
     }
 
-    /* Executor and grand master faders follow the playback, which changes much more often than the rest. */
     static refreshMasters() {
         const T = this.TYPES;
         HCWDB.getWindows().forEach(win => {

@@ -29,7 +29,6 @@ test('fixture types are stored once, beside the shows', () => {
     assert.equal(PatchManager.getAllFixtures().length, 3);
     assert.equal(PatchManager.getType(key).name, GenericTypes.create('LED').name);
 
-    /* the same bytes a screen gets */
     const sent = JSON.parse(zlib.gunzipSync(store.types.zipped(file.fixtureTypes[key].ref)));
     assert.deepEqual(sent, JSON.parse(JSON.stringify(PatchManager.getType(key))));
     assert.equal(store.types.zipped('../../secret'), null);

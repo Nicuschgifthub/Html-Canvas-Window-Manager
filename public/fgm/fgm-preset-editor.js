@@ -1,10 +1,3 @@
-/*
- * FGMPresetEditor: controller of the preset "Inside" view (HCWPresetEditorField).
- * Opens it as a full-screen modal for one attribute preset, builds the grid
- * from the preset (global values per fixture type, own values per fixture) and
- * sends every edit to the console server, which owns the pools.
- */
-
 class FGMPresetEditor {
     static get MODAL() { return { ID: 1017, LOCATION_ID: '0.017' }; }
     static get CLOSE() { return 'ACTION_PRESET_EDITOR_CLOSE'; }

@@ -1,10 +1,3 @@
-/*
- * VirtualDimmer: gives lights that mix their colour but have no dimmer channel
- * (RGB pixels, simple RGB pars) a "Dimmer" channel without a DMX address. The
- * rest of the console uses it like any other dimmer, the output loop scales the
- * colour channels with it.
- */
-
 class VirtualDimmer {
     static get BYTES() { return 2; }
     static get FULL() { return 65535; }
@@ -27,7 +20,6 @@ class VirtualDimmer {
 
     static _parents = new WeakMap();
 
-    /* Geometry name → name of the geometry it is mounted on. */
     static parentsOf(type) {
         let parents = VirtualDimmer._parents.get(type);
         if (!parents) {
@@ -42,14 +34,6 @@ class VirtualDimmer {
         return parents;
     }
 
-    /*
-     * Returns the channels of a mode including the virtual dimmers:
-     *   channels  all channels
-     *   cells     the cells with their virtual dimmer added
-     *   dimmers   [{ channel, colors, covered }], covered = a real dimmer above it
-     *             already dims these colours, so it is full until somebody uses it
-     *   masters   the channels a grand master has to scale, one per light
-     */
     static build(type, mode, cells) {
         const real = mode.channels.filter(ch => !VirtualDimmer._isFileDimmer(ch));
         const fromFile = [...mode.channels, ...(mode.virtualChannels || [])].filter(VirtualDimmer._isFileDimmer);
@@ -70,7 +54,6 @@ class VirtualDimmer {
             if (!colors.length || channels.some(VirtualDimmer._isRealDimmer)) return null;
             const covered = colors.every(ch => realDimmers.some(d => mountedOn(ch, d)));
             const file = fromFile.find(v => colors.some(ch => mountedOn(ch, v)));
-            /* Colours that start lit would shine right after patching. */
             const lit = colors.some(ch => ch.default > 0);
             const level = covered ? 1 : file ? file.default / GDTFParser.maxValue(file.bytes) : lit ? 0 : 1;
             let key = geometry ? `${geometry}|Dimmer` : (file ? file.key : 'Virtual|Dimmer');
@@ -134,10 +117,6 @@ class VirtualDimmer {
         };
     }
 
-    /*
-     * The grand master scales every light once, but no dimmer in `held` (parked).
-     * `master` is one level for all dimmers or a function that gives the one of a channel.
-     */
     static dim(fixture, values, master, held = null) {
         const read = (ch) => values.get(ch.key) ?? ch.default;
         fixture.masterDimmers.forEach(ch => {
@@ -150,10 +129,6 @@ class VirtualDimmer {
         });
     }
 
-    /*
-     * Last step before the output: the grand master, then the virtual dimmers scale
-     * their colours. `values` is a Map channelKey → raw.
-     */
     static apply(fixture, values, master = 1, held = null) {
         const read = (ch) => values.get(ch.key) ?? ch.default;
         VirtualDimmer.dim(fixture, values, master, held);

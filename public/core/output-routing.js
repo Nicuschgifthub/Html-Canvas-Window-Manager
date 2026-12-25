@@ -1,9 +1,3 @@
-/*
- * OutputRouting: decides where each patch universe is sent for Art-Net and sACN
- * (addresses, IPs, routes). Used by the console server to send DMX and by the
- * webpage to display the routing.
- */
-
 class OutputRouting {
     static get ARTNET_PORT() { return 6454; }
 

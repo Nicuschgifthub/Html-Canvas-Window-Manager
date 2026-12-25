@@ -1,4 +1,3 @@
-/* Truss, stage and people in the 3D view, and arranging lights on a line, in a circle or on a truss. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 ['fixture-viewer', 'stage-view', 'stage-edit', 'stage-parts', 'stage-tools', 'stage-lens'].forEach(n => require(`../public/fgm/fgm-${n}.js`));
@@ -100,7 +99,6 @@ test('a circle and a part of it', () => {
     assert.equal([...E.drag.to][0][1].rx, 180);
     T.circle({ ...c, arc: 180, face: 'out' });
     near(now(), [[-1, 0, 5], [0, -1.732, 5], [2, -1.732, 5], [3, 0, 5]]);
-    /* The front of a light is at -y. */
     const front = (rz) => [Math.sin(rz * Math.PI / 180), -Math.cos(rz * Math.PI / 180)];
     [...E.drag.to].forEach(([, s]) => near(front(s.rz), [(s.x - 1) / 2, s.y / 2]));
     T.circle({ ...c, face: 'in' });
@@ -122,7 +120,6 @@ test('mirror left and right', () => {
     begin({ 1: light, 2: at(-1, 1, 5), 3: at(0, 0, 0), 4: at(0, 0, 0) });
     T.mirror(new Map([[4, 1], [3, 2]]));
     assert.deepEqual([...E.drag.to.values()], [light, at(-1, 1, 5), at(1, 1, 5), at(3, 1, 5, { rx: 20, ry: -30, rz: -40 })]);
-    /* What it shines at is mirrored too. */
     const beam = (s, v) => FGMStageView.turn(FGMStageView._stagePlace(s).r, v);
     const [a, b] = [beam(light, [0, 0, -1]), beam(E.drag.to.get(4), [0, 0, -1])];
     near([-a[0], a[1], a[2]], b);

@@ -1,9 +1,3 @@
-/*
- * HCWWindow: one window on the canvas (position, size, page, touch zones,
- * context field) with collision resolving. HCWFactory rebuilds windows from
- * JSON.
- */
-
 class HCWWindow {
     constructor(obj = {}) {
         const defaults = {
@@ -40,7 +34,6 @@ class HCWWindow {
 
     static _lastId = 0;
 
-    /* Its own number also when windows are made in the same millisecond. */
     static _newId() {
         HCWWindow._lastId = Math.max(Date.now(), HCWWindow._lastId + 1);
         return HCWWindow._lastId;
@@ -275,7 +268,6 @@ class HCWWindow {
         return { plan, failed };
     }
 
-    /* The place next to where `w` is that none of `taken` covers, null when there is no room. */
     static _freeSpot(w, taken, { gx, gy, w: width, h: height }) {
         const maxX = Math.floor((width - w.sx) / gx) * gx;
         const maxY = Math.floor((height - w.sy) / gy) * gy;
@@ -290,7 +282,6 @@ class HCWWindow {
         return best;
     }
 
-    /* Moves a window to a page, next to the windows that are there already. */
     static putOnPage(w, page) {
         const always = GLOBAL_CORE.DEFS.PAGES.SHOW_ALWAYS;
         w.setPageId(page);

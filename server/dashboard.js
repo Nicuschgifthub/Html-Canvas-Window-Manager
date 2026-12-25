@@ -1,8 +1,3 @@
-/*
- * Dashboard: live status screen in the terminal (server, show, output,
- * connected remotes, log).
- */
-
 const LOG_LINES = 10;
 
 class Dashboard {

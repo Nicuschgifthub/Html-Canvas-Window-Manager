@@ -1,8 +1,3 @@
-/*
- * Loads the shared modules from public/ into the Node process as globals (the
- * same classes the webpage uses) and exports them.
- */
-
 globalThis.CONSOLE_AUTHORITY = true;
 
 require('../public/global-core.js');

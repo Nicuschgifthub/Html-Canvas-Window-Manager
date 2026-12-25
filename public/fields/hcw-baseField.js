@@ -1,9 +1,3 @@
-/*
- * HCWBaseField: base class of all context fields. Holds keyword, location id,
- * label, tag and parent window, emits actions and handles JSON
- * (de)serialisation.
- */
-
 class HCWBaseField {
     constructor(label) {
         this.label = label;
@@ -75,7 +69,6 @@ class HCWBaseField {
         return this.tag || null;
     }
 
-    /* Shortens a text to maxWidth, ends in … when it does not fit. */
     _fit(ctx, text, maxWidth) {
         text = String(text ?? '');
         if (maxWidth <= 4) return '';
@@ -84,7 +77,6 @@ class HCWBaseField {
         return text + '…';
     }
 
-    /* Wraps at spaces, breaks words that are wider than maxWidth, ends in … when it does not fit. */
     _wrapLabel(ctx, name, maxWidth, maxLines) {
         const fits = (text) => ctx.measureText(text).width <= maxWidth;
         const lines = [];
@@ -111,7 +103,6 @@ class HCWBaseField {
         return shown;
     }
 
-    /* Centred window title that stays inside maxWidth: smaller, then on two lines, then shortened. */
     _drawTitle(ctx, text, cx, y, maxWidth) {
         text = String(text ?? '');
         const fits = (t) => ctx.measureText(t).width <= maxWidth;
@@ -136,7 +127,6 @@ class HCWBaseField {
         }
     }
 
-    /* Not saved: everything that is measured while drawing, and state that starts with _. */
     getExcludedJSONKeys() {
         return ['parentWindow', 'renderProps', 'tag', 'actionFunction', ...Object.keys(this).filter(k => k.startsWith('_'))];
     }
@@ -150,19 +140,14 @@ class HCWBaseField {
         return this;
     }
 
-    /* true: two fingers send { type: 'pinch', ratio, distDelta, dx, dy, midX, midY, turn }. */
     get canPinch() { return false; }
 
-    /* true: the middle mouse button sends { type: 'look', dx, dy, how: turn / slide / zoom } and 'lookend'. */
     get canLook() { return false; }
 
-    /* Height of the title, where a long press opens the window settings. 0 = nowhere. */
     get holdTitleHeight() { return 0; }
 
-    /* What a long press or a right click at a point edits: a function, or null. */
     holdAction(x, y, rightClick = false) { return null; }
 
-    /* The finger is taken away without pressing what lies under it. */
     cancelPress() {
         this._muted = true;
         if (this._report) this._report = () => {};

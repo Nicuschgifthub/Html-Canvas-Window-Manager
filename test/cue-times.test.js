@@ -1,4 +1,3 @@
-/* Cue times that run over the lights: "0 Thru 2" starts one light after the other. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();

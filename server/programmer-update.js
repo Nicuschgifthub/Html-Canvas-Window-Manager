@@ -1,12 +1,4 @@
-/*
- * ProgrammerUpdate: the Update key. Writes the values of the programmer back to
- * where the running cues have them from: into the preset, or into the cue that
- * set them. Values that no running cue has stay in the programmer, but with a cue
- * shown in Blind they are new values for that cue.
- */
-
 class ProgrammerUpdate {
-    /* Returns { message } or { error }. */
     static run() {
         const entries = Pools.entriesFor(null);
         if (!entries.length) return { error: Programmer.hasValues() ? 'Update: the store options leave nothing to update' : 'Update: the programmer is empty' };
@@ -24,7 +16,6 @@ class ProgrammerUpdate {
             const { link, fx, cueNo } = from.entry;
             const recalled = e.src && Pools.getSlot(e.src.pool, e.src.slot)?.values ? e.src : null;
             if (recalled && link && recalled.pool === link.pool && recalled.slot === link.slot) return;
-            /* A value stops an effect from the cue on that is running now, not in the cue that started it. */
             if (fx || recalled || !link || !link.live) {
                 const no = fx ? from.no : cueNo;
                 add(cues, `${from.slot}\t${no}`, { slot: from.slot, no }, e);

@@ -1,9 +1,3 @@
-/*
- * FGMPools: webpage side of the pools (Groups, presets, Effects). Draws pool
- * tiles from the server state, shows messages and the armed action and sends
- * pool taps to the server.
- */
-
 class FGMPools {
     static get TYPES() {
         return PoolsCore.TYPES;
@@ -114,7 +108,6 @@ class FGMPools {
         if (value) await Pools.setColor(pool, slot, value === 'auto' ? null : value);
     }
 
-    /* The options stay until somebody changes them, so the dialog stays open until it is closed. */
     static async _storeOptions() {
         while (true) {
             const { selectedOnly, universal, groups } = Pools.storeOptions;
@@ -147,7 +140,6 @@ class FGMPools {
         return `${fid} ${fixture.name}: ${what}`;
     }
 
-    /* What is parked, a tap lets go of a light. Stays open until it is closed or nothing is left. */
     static async _parked() {
         while (Park.fids.length) {
             const value = await FGMModal.choose({
@@ -216,7 +208,6 @@ class FGMPools {
         return def.color;
     }
 
-    /* Picture of a preset: the gobo it puts in, or where the lights look to. */
     static tileArt(poolType, item) {
         const T = GLOBAL_TYPES.POOLS.TYPES;
         if (!item || !item.values || (poolType !== T.GOBO && poolType !== T.POSITION)) return null;

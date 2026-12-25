@@ -1,8 +1,3 @@
-/*
- * ArtNetNodes: finds Art-Net nodes on the network (ArtPoll / ArtPollReply) and
- * configures them (ArtAddress).
- */
-
 const os = require('os');
 
 const ARTNET_PORT = 6454;

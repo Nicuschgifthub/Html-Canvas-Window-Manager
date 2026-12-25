@@ -1,10 +1,3 @@
-/*
- * ColorMix: translates between a colour (r, g, b from 0 to 1) and the channels
- * of a light, whatever it mixes with: RGB, RGB + white / amber / lime …, CMY or
- * only a colour wheel. Used by the colour map, universal presets and the
- * rainbow effect, on the server and the webpage.
- */
-
 class ColorMix {
     static get MODES() {
         return [
@@ -14,7 +7,6 @@ class ColorMix {
         ];
     }
 
-    /* Channel of the light for every primary, with the colour an LED has when the GDTF does not say it. */
     static get ADDITIVE() {
         return {
             r: ['ColorAdd_R', 'ColorRGB_Red'], g: ['ColorAdd_G', 'ColorRGB_Green'], b: ['ColorAdd_B', 'ColorRGB_Blue']
@@ -42,7 +34,6 @@ class ColorMix {
         return attributes.find(a => target.hasAttribute(a)) || null;
     }
 
-    /* 'add' | 'sub' | 'wheel' | null */
     static systemOf(target) {
         if (Object.values(ColorMix.ADDITIVE).some(list => ColorMix._first(target, list))) return 'add';
         if (Object.values(ColorMix.SUBTRACTIVE).some(a => target.hasAttribute(a))) return 'sub';
@@ -70,7 +61,6 @@ class ColorMix {
         return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
     }
 
-    /* Colour of the LED behind an attribute as linear [r, g, b], null when the GDTF has none. */
     static _emitter(target, attribute) {
         const channel = target.getChannelsForAttribute(attribute)[0];
         const fn = channel && channel.functions.find(f => f.attribute === attribute);
@@ -111,11 +101,6 @@ class ColorMix {
         return info;
     }
 
-    /*
-     * The level (0 to 1) of every colour attribute of a light for a colour, e.g.
-     * { ColorAdd_R: 1, ColorAdd_G: 0.2, ColorAdd_B: 0 }. A light with only a wheel
-     * gets { wheel: { attribute, set } }.
-     */
     static levels(target, rgb, mode = 'direct') {
         const system = ColorMix.systemOf(target);
         if (system === 'sub') {
@@ -146,7 +131,6 @@ class ColorMix {
             if (attribute) out[attribute] = Math.max(0, v);
         });
 
-        /* A saturated colour is as bright as before, only the mixture is another one. */
         const top = Math.max(...Object.values(out));
         if (calibrated && top > 0) Object.keys(out).forEach(a => { out[a] = out[a] / top * bright; });
         return out;
@@ -169,7 +153,6 @@ class ColorMix {
         return best && { attribute: best.attribute, set: best.set, raw: best.raw };
     }
 
-    /* The colour a light makes right now, null when it cannot make one. `read(channel)` gives raw values. */
     static colorOf(target, read) {
         const level = (attribute) => {
             const ch = attribute && target.getChannelsForAttribute(attribute)[0];

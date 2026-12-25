@@ -1,9 +1,3 @@
-/*
- * FGMShowLoader: controller of the show loader window (HCWShowField). Lists the
- * show files on the server and handles save, save as, open, new, rename,
- * download and upload.
- */
-
 class FGMShowLoader {
     static get MODAL() { return { ID: 1016, LOCATION_ID: '0.016' }; }
     static get CLOSE_EVENT() { return 'ACTION_SHOW_LOADER_CLOSE'; }
@@ -70,7 +64,6 @@ class FGMShowLoader {
         }
     }
 
-    /* A file that was dropped on the window: the same question as with Upload. */
     static async dropped(file) {
         const opened = !this._field();
         if (opened ? FGMShowHandler.isModalOpen() : this._field().win.getHiddenStatus()) {
@@ -149,7 +142,6 @@ class FGMShowLoader {
         return true;
     }
 
-    /* Returns false when it did not work, the window shows why. */
     static async handle(field, intent, data = {}) {
         let ok = true;
         try {

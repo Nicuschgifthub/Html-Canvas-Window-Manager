@@ -1,12 +1,6 @@
-/*
- * DMXOutput: the webpage's mirror of the console server's DMX output and output
- * settings (values per universe, status).
- */
-
 class DMXOutputEngine {
     constructor() {
         this.universes = new Map();
-        /* What Blind shows, null until it arrived. */
         this.preview = null;
         this.status = null;
         this.stats = { packets: 0, errors: 0, lastError: null };
@@ -56,7 +50,6 @@ class DMXOutputEngine {
         return this.universes.get(u) || new Uint8Array(512);
     }
 
-    /* What the 3D view and the fixture viewer draw: the output, or in Blind what the programmer would make of it. */
     get shown() {
         return (Programmer.blind && this.preview) || this.universes;
     }

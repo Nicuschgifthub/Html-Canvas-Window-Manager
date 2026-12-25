@@ -1,9 +1,3 @@
-/*
- * FGMNetwork: controller of the Output & Network window (HCWNetworkField).
- * Opens it as a modal, feeds it with output status, routing and Art-Net nodes
- * and applies user changes on the server.
- */
-
 class FGMNetwork {
     static get MODAL() { return { ID: 1015, LOCATION_ID: '0.015' }; }
     static get CLOSE_EVENT() { return 'ACTION_NETWORK_CLOSE'; }
@@ -17,7 +11,6 @@ class FGMNetwork {
         return win ? { win, field: win.getContextField() } : null;
     }
 
-    /* Output windows that stay open next to the others get the same data as the big one. */
     static init() {
         const windows = () => HCWDB.getWindows().filter(w => !w.getHiddenStatus()).map(w => w.getContextField())
             .filter(f => f instanceof HCWNetworkField && !f.modal);

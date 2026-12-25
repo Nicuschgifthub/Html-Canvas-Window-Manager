@@ -1,9 +1,3 @@
-/*
- * GDTFParser: deconstructs a .gdtf fixture file into a plain, JSON-serialisable
- * fixture type model (modes, channels, channel functions, sets, wheels). Runs
- * in the browser and in Node.
- */
-
 class GDTFParser {
     static get MODEL_VERSION() { return 1; }
 
@@ -160,10 +154,6 @@ class GDTFParser {
         return model;
     }
 
-    /*
-     * DMX profiles (curves): { name: [[from, c0, c1, c2, c3]] }. From the point on, the
-     * output is c0 + c1·d + c2·d² + c3·d³ with d = the way from the point, all 0 … 1.
-     */
     static _parseProfiles(phys) {
         const out = {};
         GDTFXml.childrenOf(GDTFXml.child(phys, 'DMXProfiles'), 'DMXProfile').forEach(p => {
@@ -175,7 +165,6 @@ class GDTFParser {
         return out;
     }
 
-    /* Puts the curve on the functions that use one, a function without `curve` is linear. */
     static _applyProfiles(mode, profiles) {
         mode.channels.forEach(ch => ch.functions.forEach(fn => {
             const curve = fn.profile && profiles[fn.profile];
@@ -194,7 +183,6 @@ class GDTFParser {
         })).filter(m => m.steps.some(s => s.values.length));
     }
 
-    /* RDM: who the light says it is, and the number of every DMX mode in its menu. */
     static _parseRdm(protocols) {
         const rdm = GDTFXml.child(protocols, 'FTRDM') || GDTFXml.child(protocols, 'RDM');
         if (!rdm) return null;
@@ -280,7 +268,6 @@ class GDTFParser {
         };
     }
 
-    /* 4x4 matrix "{…}{…}{…}{…}", translation in the 4th column (some files use the 4th row). */
     static _parseMatrix(str) {
         const rows = (String(str || '').match(/\{[^}]*\}/g) || []).map(r => r.slice(1, -1).split(',').map(Number));
         const valid = rows.length === 4 && rows.every(r => r.length === 4 && r.every(Number.isFinite));
@@ -293,7 +280,6 @@ class GDTFParser {
         return a.map(row => [0, 1, 2, 3].map(c => row.reduce((n, v, k) => n + v * b[k][c], 0)));
     }
 
-    /* Sizes of the parts in metres: { name: { size: [x, y, z], mesh } }, `mesh` = has a shape of its own. */
     static _parseModels(modelsEl) {
         const out = {};
         GDTFXml.childrenOf(modelsEl, 'Model').forEach(({ attr }) => {
@@ -303,10 +289,6 @@ class GDTFParser {
         return out;
     }
 
-    /*
-     * Tree of the parts. `pos` and `mat` (3 x 3 in rows, only when turned) are the
-     * place inside the fixture, not relative to the part before.
-     */
     static _parseGeometries(geomEl) {
         const walk = (el, parentMatrix = null) => {
             const node = { type: el.tag, name: el.attr.Name || '', model: el.attr.Model || null, children: [] };

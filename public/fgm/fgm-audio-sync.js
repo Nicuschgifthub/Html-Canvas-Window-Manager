@@ -1,9 +1,3 @@
-/*
- * FGMAudioSync: listens to the microphone / line input of this browser and sets
- * the tempo of a speed group to the beat of the music. Only the BPM leaves the
- * browser, never the sound. Browsers give the input only to pages on localhost or https.
- */
-
 class FGMAudioSync {
     static key = null;
     static bpm = null;

@@ -1,14 +1,3 @@
-/*
- * ConsoleEngine: output loop of the console server. Renders patch + programmer
- * + sequences + effects + masters + parked channels to DMX and sends it via Art-Net / sACN, plus
- * status and monitor updates to the remotes.
- *
- * What the programmer has (its values, its effects, Highlight and Solo) wins against
- * everything: cues, Grand Master, Blackout and DMX from another console. Only
- * parked channels stay as they are, and a macro runs over it, because it is
- * started by hand for the selected lights.
- */
-
 const ArtNetSender = require('./artnet.js');
 const SACNSender = require('./sacn.js');
 const ArtNetNodes = require('./artnet-nodes.js');
@@ -20,7 +9,6 @@ const MacroRunner = require('./macro-runner.js');
 const STATUS_INTERVAL_MS = 1000;
 
 class ConsoleEngine {
-    /* `screens` = who gets the light values: [{ view: { rate, seen, next }, send }], see ConsoleServer. */
     constructor({ broadcast, remoteCount, screens = () => [] }) {
         this.broadcast = broadcast;
         this.remoteCount = remoteCount;
@@ -40,15 +28,12 @@ class ConsoleEngine {
         this.macros = globalThis.Macros = new MacroRunner();
         Park.stage = () => this.stageValues();
 
-        /* DMX of another console that is mixed in, see DmxIn. */
         this.dmxIn = null;
 
         this.universes = new Map();
-        /* What the programmer would make of it while Blind keeps it off the stage, null without Blind. */
         this.preview = null;
         this._lastSent = new Map();
         this._changed = new Set();
-        /* Counts up whenever the light values are different. */
         this._monitorVersion = 1;
         this._renderNow = true;
 
@@ -135,7 +120,6 @@ class ConsoleEngine {
         });
     }
 
-    /* Fixture → highlighted channels. A cell also needs the shared ones (master dimmer) to be seen. */
     _highlightedChannels() {
         const out = new Map();
         if (!Programmer.highlight) return out;
@@ -154,7 +138,6 @@ class ConsoleEngine {
         const fading = this.programmer.running;
         const own = new Map();
         this.programmer.apply(raws, now, blind, (fixture, ch, part) => ConsoleEngine._claim(own, fixture, ch, part));
-        /* A light that is dark now can move in the next frame. */
         if (fading && !this.programmer.running) this.invalidate();
         if (!blind) this._addEffects(raws, now, own);
         const next = this._toUniverses(raws, {
@@ -183,7 +166,6 @@ class ConsoleEngine {
         return !a || a.some((v, i) => v !== b[i]);
     }
 
-    /* Blind: the cue it shows (or the stage) with the programmer, as bright as it gets. */
     _renderPreview(now) {
         const before = this.preview;
         let next = null;
@@ -199,7 +181,6 @@ class ConsoleEngine {
         if (next ? !before || next.size !== before.size || [...next].some(([u, data]) => ConsoleEngine._differs(before.get(u), data)) : before) this.monitorDirty();
     }
 
-    /* What every light does when nobody asks for anything: Map fixture → Map channelKey → raw. */
     _defaults() {
         const raws = new Map();
         PatchManager._fixtures.forEach(fixture => {
@@ -210,7 +191,6 @@ class ConsoleEngine {
         return raws;
     }
 
-    /* What Park holds: the stage as it is, with Grand Master and Blackout for what the programmer does not have, without Highlight, Solo and macros. */
     stageValues(now = Date.now()) {
         const raws = this._defaults();
         this.playback.apply((fixture, ch, raw) => { const m = raws.get(fixture); if (m) m.set(ch.key, raw); }, now);
@@ -226,26 +206,22 @@ class ConsoleEngine {
         return raws;
     }
 
-    /* Notes in `own` that the programmer has a channel: Map fixture → Map channelKey → 0 – 1, less than 1 while it fades in or out. */
     static _claim(own, fixture, ch, part = 1) {
         let mine = own.get(fixture);
         if (!mine) own.set(fixture, mine = new Map());
         mine.set(ch.key, Math.max(part, mine.get(ch.key) || 0));
     }
 
-    /* The grand master for every dimmer of a light: none for those the programmer has. */
     static _masterFor(mine, master, isolate = 1) {
         return (ch) => isolate * (master + (1 - master) * (mine?.get(ch.key) || 0));
     }
 
-    /* Parked channels get their value back. Returns them: { channelKey: { raw } }, null when there are none. */
     static _hold(fixture, values) {
         const held = Park.of(fixture.fid);
         if (held) Object.keys(held).forEach(key => { if (values.has(key)) values.set(key, held[key].raw); });
         return held;
     }
 
-    /* The values of the programmer on top of `raws`, without fading. */
     _addProgrammer(raws, own) {
         Programmer._values.forEach((map, fid) => {
             const fixture = PatchManager.getFixture(fid);
@@ -258,7 +234,6 @@ class ConsoleEngine {
         });
     }
 
-    /* The effects of the programmer on top of `raws`. */
     _addEffects(raws, now, own) {
         const base = new Map();
         raws.forEach((m, fixture) => base.set(fixture, new Map(m)));
@@ -272,17 +247,12 @@ class ConsoleEngine {
         }, now);
     }
 
-    /*
-     * `raws` as DMX: Map universe → 512 bytes. `own` = the channels of the programmer,
-     * `master` = the grand master, `isolate(fixture)` = Lowlight / Solo.
-     */
     _toUniverses(raws, { own, highlighted, isolate, master = 1, finish = null }) {
         const next = new Map();
         const uni = (u) => {
             if (!next.has(u)) next.set(u, new Uint8Array(512));
             return next.get(u);
         };
-        /* `part` below 1 = on the way between what is there already and the value. */
         const write = (fixture, m, ch, part = 1) => {
             if (!ch.offsets.length) return;
             const places = fixture.getChannelAddresses(ch);
@@ -297,7 +267,6 @@ class ConsoleEngine {
                 uni(addr.universe)[addr.address - 1] = bytes[i];
             });
         };
-        /* What DMX from another console must not touch. */
         const kept = [];
 
         raws.forEach((m, fixture) => {
@@ -311,7 +280,6 @@ class ConsoleEngine {
             const isolated = isolate(fixture);
             if (isolated <= 0) fixture.masterDimmers.forEach(ch => ConsoleEngine._claim(own, fixture, ch));
             const mine = own.get(fixture);
-            /* A dimmer without an address works through the colours. */
             if (mine) fixture.virtualDimmers.forEach(({ channel, colors }) => {
                 if (mine.has(channel.key)) colors.forEach(ch => ConsoleEngine._claim(own, fixture, ch, mine.get(channel.key)));
             });
@@ -331,10 +299,6 @@ class ConsoleEngine {
         return next;
     }
 
-    /*
-     * The light values for the screens: 'D' = what goes out, 'P' = what Blind shows.
-     * Each screen gets them as often as it wants, at most with every DMX frame.
-     */
     _sendMonitor(now) {
         const every = (rate) => rate >= Math.min(44, Number(this.settings.rate) || 30);
         const due = this.screens().filter(({ view }) => view.seen !== this._monitorVersion && (every(view.rate) || now >= view.next - 2));

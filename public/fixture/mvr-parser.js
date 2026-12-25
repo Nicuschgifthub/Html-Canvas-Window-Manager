@@ -1,18 +1,6 @@
-/*
- * MVRParser: reads a stage plan (.mvr, "My Virtual Rig", DIN SPEC 15801) that
- * drawing programs and other consoles export. It is a zip with
- * GeneralSceneDescription.xml and the GDTF files of its lights. Only the lights
- * are used: number, name, type, mode, addresses and place. Trusses and groups
- * count for the place of what hangs in them.
- *
- * In the file a place is {u}{v}{w}{o}: the turned x, y and z axis and the
- * position in millimetres, inside the thing it belongs to. z is up.
- */
-
 class MVRParser {
     static get SCENE_FILE() { return 'GeneralSceneDescription.xml'; }
 
-    /* { provider, lights, gdtf(name) → ArrayBuffer or null }, see parse. */
     static async loadFromFile(file) {
         if (typeof JSZip === 'undefined') throw new Error('JSZip is not loaded');
         const zip = await JSZip.loadAsync(file instanceof ArrayBuffer || ArrayBuffer.isView(file) ? file : await file.arrayBuffer()).catch(() => { throw new Error('This is not an MVR file'); });
@@ -31,11 +19,6 @@ class MVRParser {
         try { return decodeURIComponent(name); } catch (e) { return name; }
     }
 
-    /*
-     * { provider, lights: [{ fid, name, copy, spec, modeName, addresses: [{ universe,
-     * address }], stage, invertPan, invertTilt }] }. `fid` is null without a number,
-     * `copy` = it does the same as another light (multipatch).
-     */
     static parse(xml) {
         const root = GDTFXml.child(GDTFXml.parse(xml), 'GeneralSceneDescription');
         const scene = GDTFXml.child(root, 'Scene');
@@ -75,14 +58,12 @@ class MVRParser {
         };
     }
 
-    /* In the order of their "break" numbers. Some programs count these from 0, others from 1. */
     static _addresses(node) {
         return GDTFXml.childrenOf(GDTFXml.child(node, 'Addresses'), 'Address')
             .map(a => ({ order: Number(a.attr.break) || 0, at: MVRParser.address(a.text) }))
             .sort((a, b) => a.order - b.order).map(a => a.at).filter(Boolean);
     }
 
-    /* "2.45" or counted through from 1: 557 → { universe: 2, address: 45 }, null when it is not patched. */
     static address(text) {
         const m = /^\s*(\d+)(?:\s*[./]\s*(\d+))?\s*$/.exec(String(text ?? ''));
         if (!m) return null;
@@ -91,7 +72,6 @@ class MVRParser {
         return n >= 1 && at.address >= 1 && at.address <= 512 ? at : null;
     }
 
-    /* { r: 3 x 3 in rows, t: millimetres } on the stage. */
     static _place(node, parent) {
         const rows = (MVRParser._text(node, 'Matrix').match(/\{[^}]*\}/g) || []).map(row => row.slice(1, -1).split(',').map(Number));
         const good = rows.length === 4 && rows.every(row => row.length >= 3 && row.every(Number.isFinite));
@@ -104,7 +84,6 @@ class MVRParser {
         return { r: [0, 1, 2].flatMap(i => axes.map(a => a[i])), t: turn(...own.t).map((n, i) => n + t[i]) };
     }
 
-    /* Metres and degrees: turned around x first, then y, then z, as the patch has it. */
     static _stage({ r, t }) {
         const size = [0, 1, 2].map(c => Math.hypot(r[c], r[c + 3], r[c + 6]) || 1);
         const m = r.map((n, i) => n / size[i % 3]);

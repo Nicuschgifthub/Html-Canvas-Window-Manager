@@ -1,8 +1,3 @@
-/*
- * ConnectionOverlay: blocks the page with an overlay while the WebSocket to the
- * console server is down and shows the reconnect state.
- */
-
 class ConnectionOverlay {
     static get FIRST_CONNECT_GRACE_MS() { return 1500; }
     static get RECONNECTED_NOTE_MS() { return 2500; }

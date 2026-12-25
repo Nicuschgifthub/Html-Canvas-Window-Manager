@@ -1,29 +1,9 @@
-/*
- * CommandLine: the commands somebody types, e.g.
- *
- *   101 Thru 110 At 50          Fixture 101 + 105 - 103      101.1 Thru 101.8 Full
- *   Group 3 At Full             + 107 At 20                  At 0 Thru 100
- *   Pan At -45 Tilt At 20       At + 10                      Color 5
- *   Odd   Even   Reverse        Shuffle   Invert             Position Off
- *   Store Color 3 "Deep Blue"   Store Cue 4 Seq 2            Delete Position 1
- *   Clone 101 Thru 104 At 201   Renumber 101 Thru 104 At 11
- *   Speed A At 120   Tap A      Programmer Time 2           Macro "Lamp on"
- *   Store All 2 Selected        Copy Color 3 At 7            Knockout
- *   Go   Back   Cue 3           GM At 50   Blackout          Undo   Redo   Clear
- *   Cue 3 Time 0 Thru 2 Fade 1  Store Cue 4 Fade 2           (one light after the other)
- *   Update                      Blind   Blind Off            Blind Cue 3 Seq 2
- *   101 Park                    Park Group 3 Dimmer At 40    Unpark 101   Unpark All
- *
- * A line is read completely before anything happens, so a typing mistake at the
- * end never leaves half of it done.
- */
-
 class CommandLine {
     static run(line, { history = null } = {}) {
         try {
             const parser = new CommandLine(line, history);
             const steps = parser.parse();
-            const notes = steps.map(step => step()).filter(Boolean);
+            const notes = steps.map(step => parser.perform(step)).filter(Boolean);
             return { ok: true, message: notes.join(' · ') };
         } catch (e) {
             if (!(e instanceof CommandLine.Mistake)) throw e;
@@ -83,7 +63,6 @@ class CommandLine {
         return out;
     }
 
-    /* The attribute with this name on any patched fixture, null when there is none. */
     static _attributeNamed(word) {
         const w = word.toLowerCase();
         const wanted = (CommandLine.ATTRIBUTES[w] || []).map(a => a.toLowerCase());
@@ -103,6 +82,16 @@ class CommandLine {
         this.history = history;
         this.at = 0;
         this.selection = [...Programmer.selection];
+    }
+
+    perform(step) {
+        this.messageBefore = Pools.message;
+        return step();
+    }
+
+    reason(otherwise) {
+        const isNew = Pools.message !== this.messageBefore;
+        return (isNew && Pools.currentMessage()) || otherwise;
     }
 
     get next() { return this.tokens[this.at] || null; }
@@ -156,7 +145,6 @@ class CommandLine {
         return steps;
     }
 
-    /* Commands that stand alone. Returns what to do, or null when the line is something else. */
     command() {
         if (this.word('undo', 'oops')) return () => this.undo('undo');
         if (this.word('redo')) return () => this.undo('redo');
@@ -281,7 +269,6 @@ class CommandLine {
         return null;
     }
 
-    /* Time 2 | Time 0 Thru 2 | Fade 3 | Delay 1, any of them behind each other. null = none typed. */
     times() {
         const out = {};
         for (let word = this.word('time', 'fade', 'delay'); word; word = this.word('time', 'fade', 'delay')) {
@@ -300,7 +287,6 @@ class CommandLine {
         return `Seq ${slot} cue ${no}: ${Object.keys(times).map(key => `${key} ${SequencesCore.timeText(cue, key)} s`).join(', ')}`;
     }
 
-    /* Blind [On | Off] | Blind Cue 3 [Seq 2] | Blind Seq 2 Cue 3. */
     blind() {
         const mode = this.word('on', 'off');
         if (mode || !this.next) return () => Mapping.blind(mode ? mode === 'on' : undefined);
@@ -314,7 +300,6 @@ class CommandLine {
         };
     }
 
-    /* A macro of the fixture type on the selected lights. */
     macro(name) {
         if (!Programmer.selection.length) CommandLine.fail('Macro: select lights first');
         if (name.toLowerCase() === 'off') { Macros.stop(Programmer.selection); return 'Macro off'; }
@@ -331,20 +316,18 @@ class CommandLine {
         return `${way === 'undo' ? 'Undone' : 'Done again'}: ${label}`;
     }
 
-    /* [Seq n], without it the sequence used last. */
     sequence() {
         return this.word('seq', 'sequence') ? this.slot('The sequence number') : Playback.current();
     }
 
     playback(slot, ok) {
-        if (ok === false) CommandLine.fail(Pools.currentMessage() || `Sequence ${slot} is off`);
+        if (ok === false) CommandLine.fail(this.reason(`Sequence ${slot} is off`));
         const run = Sequences.playbackOf(slot);
         return `Seq ${slot}${run && !run.releasing ? ` cue ${run.cueNo}` : ' off'}`;
     }
 
-    /* Result of a pool action: false means the pool left a message why. */
     pools(ok, note) {
-        if (ok === false) CommandLine.fail(Pools.currentMessage() || 'Did not work');
+        if (ok === false) CommandLine.fail(this.reason('Did not work'));
         return note;
     }
 
@@ -367,7 +350,6 @@ class CommandLine {
         return t.text.trim();
     }
 
-    /* Store Color 3 | Store Cue 4 [Seq 2] | Store Seq 2 [Cue 4], then [Merge | Overwrite] [Selected] [Universal] ["Name"], for a cue also times. */
     store() {
         let target;
         if (this.word('cue')) {
@@ -408,7 +390,7 @@ class CommandLine {
                 return `${short} ${slot} stored`;
             }
             const no = Sequences.storeCue(target.slot, target.no, mode, take);
-            if (no === false) CommandLine.fail(Pools.currentMessage() || 'Did not work');
+            if (no === false) CommandLine.fail(this.reason('Did not work'));
             if (no === 'ask') return `Cue ${target.no} is used: merge or overwrite?`;
             if (name || Object.keys(times).length) Sequences.updateCue(target.slot, no, { ...times, ...(name ? { name } : {}) });
             Playback.lastUsed = target.slot;
@@ -458,7 +440,6 @@ class CommandLine {
         return refs;
     }
 
-    /* 101 | 101 Thru 110 | 101 Thru | Thru 110 | 101.1 Thru 101.8 | Group 3 [Thru 5] | All */
     term() {
         if (this.word('all')) return PatchManager.getAllFixtures().map(f => f.fid);
         if (this.word('group')) {
@@ -497,11 +478,6 @@ class CommandLine {
         return a > b ? list.reverse() : list;
     }
 
-    /*
-     * Park holds what the lights do now or a new value, Unpark (Park Off) lets go of it:
-     * Park [lights] [Dimmer | Position | Pan At 20 …]. Without lights the
-     * selected ones, only when Park comes `first` lights can follow.
-     */
     park(release, first) {
         const refs = first && this.next && this.startsSelection() ? this.parseSelection() : this.selection;
         if (!refs.length) CommandLine.fail(release ? 'Select lights first, or type Unpark All' : 'Select lights first, e.g. Park 101 Dimmer At 40');
@@ -519,7 +495,6 @@ class CommandLine {
         }).join(' · ');
     }
 
-    /* One part behind Park: an attribute, a group of them, or an attribute with values. */
     parkPart(refs, release) {
         const t = this.next;
         if (t.type !== 'word') CommandLine.fail(t.type === 'number' ? `Type At before the value: Park At ${t.text}` : `"${t.text}" does not fit here`);
@@ -541,7 +516,6 @@ class CommandLine {
         return { label: only.attribute || type.short, job: () => (release ? Park.release(refs, only) : Park.hold(refs, only)) };
     }
 
-    /* [attribute] At value | Full | Color 5 | Position Off | Park … */
     clause() {
         const first = this.at === 0;
         const park = this.word('park', 'unpark');
@@ -579,7 +553,6 @@ class CommandLine {
         return () => this.apply(attribute, targets, values);
     }
 
-    /* Position Off | Zoom Off: takes it out of the programmer again. */
     off() {
         const { text } = this.next;
         this.at += 2;
@@ -617,11 +590,6 @@ class CommandLine {
         return Math.min(100, v.n) / 100;
     }
 
-    /*
-     * Angles are typed in degrees, everything else in percent. Several values are
-     * spread over the lights. "At + 10" and "At - 10" change the value there is,
-     * "Pan At -45" (no space) is the angle. `into` = Programmer or Park.
-     */
     apply(attribute, targets, values, into = Programmer) {
         const degrees = (fixture, fn) => fixture.type.attributes[attribute]?.physicalUnit === 'Angle' && Math.abs(fn.physicalTo - fn.physicalFrom) > 1.5;
         const spread = values.length > 1;

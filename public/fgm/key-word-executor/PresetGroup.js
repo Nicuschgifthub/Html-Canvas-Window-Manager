@@ -1,9 +1,3 @@
-/*
- * KYEPresetGroup: executes "PresetGroup" commands. Dispatches a pressed preset
- * button to its function (pages, show actions, pools, generated mapping keys,
- * unassigned group setup).
- */
-
 class KYEPresetGroup {
     static command(params) {
         switch (params.subKeyword) {

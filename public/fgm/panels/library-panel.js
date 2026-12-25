@@ -1,9 +1,3 @@
-/*
- * FGMLibraryPanel: the fixture types of the show. Import (built-in, ./gdtf or
- * the GDTF share) and an inspector for what the GDTF parser made of a file:
- * modes, channels, channel functions, channel sets and facts about the light.
- */
-
 class FGMLibraryPanel {
     static _files = [];
 
@@ -66,7 +60,6 @@ class FGMLibraryPanel {
         return answer;
     }
 
-    /* The account of gdtf-share.com goes to the share only, it is not saved anywhere. */
     static async _shareLogin() {
         if ((await this._share('status')).loggedIn) return true;
         const user = await FGMModal.input({ label: 'GDTF Share: your user name (free account on gdtf-share.com)' });
@@ -157,7 +150,7 @@ class FGMLibraryPanel {
 
     static async _show(table) {
         const { window } = FGMModal.openTable(table);
-        while ((await FGMModal.nextTableAction()).type !== 'close') { /* only to read */ }
+        while ((await FGMModal.nextTableAction()).type !== 'close') { }
         HCWDB.removeWindowByWindowId(window.getId());
     }
 

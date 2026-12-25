@@ -1,8 +1,3 @@
-/*
- * ArtNetSender: one UDP socket sending ArtDmx packets from port 6454, also
- * receiving replies for node discovery.
- */
-
 const dgram = require('dgram');
 
 const ARTNET_PORT = 6454;

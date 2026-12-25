@@ -1,11 +1,4 @@
-/*
- * PatchTools: bigger jobs on the patch. Gives a light another type and keeps
- * its data, clones lights with everything they do, renumbers them, puts them on
- * the stage and patches a whole stage plan. Runs on the console server.
- */
-
 class PatchTools {
-    /* Position in metres (x = right, y = to the back, z = up) and rotation in degrees. */
     static get STAGE_KEYS() { return ['x', 'y', 'z', 'rx', 'ry', 'rz']; }
 
     static cleanStage(stage) {
@@ -15,17 +8,12 @@ class PatchTools {
         return out;
     }
 
-    /* The same function of another light: the same attribute with the same range. */
     static _sameFunction(from, to, value) {
         const a = from.getChannel(value.channelKey), b = to.getChannel(value.channelKey);
         const x = a && a.functions[value.fnIndex], y = b && b.functions[value.fnIndex];
         return !!(x && y && a.bytes === b.bytes && x.attribute === y.attribute && x.dmxFrom === y.dmxFrom && x.dmxTo === y.dmxTo);
     }
 
-    /*
-     * Values of one light ([{ channelKey, attribute, fnIndex, raw, … }]) for another
-     * light. The n-th child gets the values of the n-th child.
-     */
     static convertValues(from, to, values) {
         if (!values.length) return [];
         const out = new Map();
@@ -42,7 +30,6 @@ class PatchTools {
             if (target && mine.length) put(Pools.convertValues(new Map([[cell, mapOf(mine)]]), target));
         });
         if (from.typeKey === to.typeKey) values.filter(v => PatchTools._sameFunction(from, to, v)).forEach(v => out.set(v.channelKey, { ...v }));
-        /* A virtual dimmer of the old light means nothing for a light that never had one set. */
         return [...out.values()].map(({ fid, ...v }) => v);
     }
 
@@ -65,7 +52,6 @@ class PatchTools {
         Sequences.list().forEach(({ sequence }) => (sequence.cues || []).forEach(change));
     }
 
-    /* Everything stored for a light, for its new type or mode: programmer, parked values, presets, groups, cues, effects. */
     static convertData(from, to) {
         const fid = from.fid;
         const convert = (values) => PatchTools.convertValues(from, to, values);
@@ -113,10 +99,6 @@ class PatchTools {
         if (typeof Playback !== 'undefined') Playback.refresh();
     }
 
-    /*
-     * Another type for lights that are patched, their data stays. A light that
-     * would overlap another one with its new size gets the next free address.
-     */
     swapType(fids, typeKey, modeName = null) {
         const list = FixturePatch.fidsOf([].concat(fids)).filter(fid => PatchManager.getFixture(fid));
         if (!PatchManager.getType(typeKey)) throw new Error(`Unknown fixture type "${typeKey}"`);
@@ -130,7 +112,6 @@ class PatchTools {
         return { count: list.length, moved };
     }
 
-    /* `to` does everything `from` does in groups, presets, cues and effects. What it did before in the same place is replaced. */
     copyData(from, to) {
         const [a, b] = [PatchManager.getFixture(from), PatchManager.getFixture(to)];
         if (!a || !b || a === b) return false;
@@ -160,10 +141,6 @@ class PatchTools {
         return true;
     }
 
-    /*
-     * Patches copies of lights behind each other, first all lights once, then
-     * again. With `data` a copy does the same as its original everywhere.
-     */
     clone(fids, { count = 1, fid = null, universe = null, address = null, data = true } = {}) {
         const originals = FixturePatch.fidsOf([].concat(fids)).map(f => PatchManager.getFixture(f)).filter(Boolean);
         if (!originals.length) throw new Error('Clone: no lights');
@@ -189,7 +166,6 @@ class PatchTools {
         return { fids: made.map(([, b]) => b), errors };
     }
 
-    /* New numbers in a row for these lights, in the order of the list. */
     renumber(fids, first) {
         const list = FixturePatch.fidsOf([].concat(fids)).filter(fid => PatchManager.getFixture(fid));
         const start = Number(first);
@@ -199,7 +175,6 @@ class PatchTools {
         const taken = wanted.map(([, to]) => to).filter(to => PatchManager.getFixture(to) && !list.includes(to));
         if (taken.length) throw new Error(`Renumber: FID ${taken.slice(0, 5).join(', ')}${taken.length > 5 ? ' …' : ''} already used by another light`);
         const moves = wanted.filter(([from, to]) => from !== to);
-        /* Through free numbers in between, because the old and new ones can overlap. */
         const free = Math.max(100000, PatchManager.nextFreeFid());
         const overlap = moves.some(([, to]) => PatchManager.getFixture(to));
         if (overlap) moves.forEach(([from], i) => PatchManager.updateFixture(from, { fid: free + i }));
@@ -207,13 +182,6 @@ class PatchTools {
         return moves.length;
     }
 
-    /*
-     * The lights of a stage plan, see FGMMvrImport: [{ fid, name, typeKey, modeName,
-     * universe, address, breakStarts, stage, invertPan, invertTilt }]. `mode`
-     *   merge    a light with the same number gets what the plan says and keeps its data
-     *   replace  the same, and all lights that are not in the plan are unpatched
-     *   places   only the places on the stage of lights that are patched
-     */
     importRig(lights, { mode = 'merge' } = {}) {
         const list = (Array.isArray(lights) ? lights : []).slice(0, 10000);
         const before = new Map(PatchManager.getAllFixtures().map(f => [f.fid, JSON.stringify(f.toJSON())]));
@@ -256,7 +224,6 @@ class PatchTools {
         };
     }
 
-    /* The same position / rotation for lights, only the keys in `changes`. */
     setStage(fids, changes) {
         FixturePatch.fidsOf([].concat(fids)).forEach(fid => {
             const f = PatchManager.getFixture(fid);
@@ -264,14 +231,12 @@ class PatchTools {
         });
     }
 
-    /* Every light its own place: [{ fid, stage }]. */
     setPlaces(entries) {
         const list = (Array.isArray(entries) ? entries : []).filter(e => e && PatchManager.getFixture(Number(e.fid)));
         if (list.length) PatchManager.place(list.map(e => ({ fid: Number(e.fid), stage: PatchTools.cleanStage(e.stage) })));
         return list.length;
     }
 
-    /* Lights evenly between two points, the first light on `from`, the last one on `to`. */
     lineUp(fids, from, to) {
         const list = FixturePatch.fidsOf([].concat(fids)).filter(fid => PatchManager.getFixture(fid));
         list.forEach((fid, i) => {

@@ -1,13 +1,7 @@
-/*
- * Test bench: the console without network, page or show file. Lights are built
- * from generic types and small made-up fixtures, the clock is moved by hand.
- */
-
 const assert = require('node:assert');
 const dgram = require('node:dgram');
 const { EventEmitter } = require('node:events');
 
-/* Tests never send anything into the network. */
 dgram.createSocket = () => Object.assign(new EventEmitter(), {
     bind(...args) { const done = args.find(a => typeof a === 'function'); if (done) setImmediate(done); },
     send(...args) { const done = args.find(a => typeof a === 'function'); if (done) setImmediate(done); },
@@ -57,7 +51,6 @@ class Bench {
         return PatchManager.patch({ typeKey, fid, count, universe: this._universe++, address: 1 }).fixtures;
     }
 
-    /* Runs a typed command, a mistake in it fails the test. */
     run(line, client = 1) {
         const r = CommandEngine.run(line, { client });
         assert.ok(r.ok, `${line}: ${r.error}`);
@@ -78,7 +71,6 @@ class Bench {
         }
     }
 
-    /* What leaves the console for an attribute, in percent, one value per channel. */
     out(ref, attribute) {
         this.engine._render(this.now);
         const target = PatchManager.getTarget(ref);
@@ -104,12 +96,10 @@ class Bench {
         assert.ok(a.length === w.length && a.every((v, i) => Math.abs(v - w[i]) <= tolerance), `got ${JSON.stringify(actual)}, wanted about ${JSON.stringify(wanted)}`);
     }
 
-    /* The points of a round light: one in the middle, then rings of 6, 12, … */
     static ring(...counts) {
         return [[0, 0], ...counts.flatMap((n, r) => Array.from({ length: n }, (_, i) => [Math.cos(i / n * 2 * Math.PI) * (r + 1) * 0.05, Math.sin(i / n * 2 * Math.PI) * (r + 1) * 0.05]))];
     }
 
-    /* Two moving heads on one base, each with its own dimmer. */
     static twin() {
         const at = (x = 0) => `{1,0,0,${x}}{0,1,0,0}{0,0,1,0}{0,0,0,1}`;
         const channel = (geometry, a, offset, start = 0) => `<DMXChannel DMXBreak="1" Offset="${offset}" Geometry="${geometry}" Highlight="${a === 'Dimmer' ? '255/1' : 'None'}"><LogicalChannel Attribute="${a}"><ChannelFunction Name="${a}" Attribute="${a}" DMXFrom="0/1" Default="${start}/1" PhysicalFrom="-90" PhysicalTo="90"/></LogicalChannel></DMXChannel>`;
@@ -119,7 +109,6 @@ class Bench {
             + `<DMXModes><DMXMode Name="Std" Geometry="Base"><DMXChannels>${channel('Base', 'Dimmer', 1)}${channel('Yoke1', 'Pan', 2, 128)}${channel('Yoke1', 'Tilt', 3, 128)}${channel('Yoke2', 'Pan', 4, 128)}${channel('Yoke2', 'Tilt', 5, 128)}${channel('Beam1', 'Dimmer', 6)}${channel('Beam2', 'Dimmer', 7)}</DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>`;
     }
 
-    /* A light with `points.length` children (pixels) that has a master dimmer and RGB or RGBW pixels. */
     static pixels(name, points, colors = 'RGB') {
         const at = (x = 0, y = 0) => `{1,0,0,${x}}{0,1,0,${y}}{0,0,1,0}{0,0,0,1}`;
         const attribute = (a, feature) => `<Attribute Name="${a}" Pretty="${a}" Feature="${feature}"/>`;

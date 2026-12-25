@@ -1,19 +1,8 @@
-/*
- * FGMStageView: builds the scene for HCW3DViewerField. Every patched light
- * stands where the patch puts it, with the parts and the light of its fixture
- * type: pan and tilt turn its axes, dimmer, colour, shutter and zoom make its
- * beams. Metres and degrees, x = right, y = to the back, z = up. A light without
- * rotation hangs and shines down.
- */
-
 class FGMStageView {
     static _scene = null;
     static _plans = new WeakMap();
-    /* Places of lights that are being dragged on this screen: Map(fid → stage). */
     static _preview = null;
-    /* The same for stage objects: Map(id → stage). */
     static _previewThings = null;
-    /* Where lights without a place hang: Map(fid → stage). */
     static _parked = new Map();
 
     static init() {
@@ -27,7 +16,6 @@ class FGMStageView {
         this._animate();
     }
 
-    /* Strobes, turning gobos and prisms. */
     static _animate() {
         if (this._scene && this._scene.moves && this.visible()) HCWRender.queueFrame();
         setTimeout(() => this._animate(), 1000 / Math.max(20, this.wantedRate()));
@@ -41,12 +29,8 @@ class FGMStageView {
         return this._views().length > 0;
     }
 
-    /* ---- how often the lights get new values, a setting of every 3D window ---- */
-
-    /* The last one is as fast as DMX can be. */
     static get RATES() { return [10, 20, 30, 44]; }
 
-    /* The fastest view on the page decides. Everything else is fine with the slowest. */
     static wantedRate() {
         const slowest = this.RATES[0];
         return Math.max(slowest, ...(document.hidden ? [] : this._views().map(f => Number(f.updateRate) || slowest)));
@@ -71,12 +55,10 @@ class FGMStageView {
         if (typeof HCWRender !== 'undefined' && this.visible()) HCWRender.queueFrame();
     }
 
-    /* { lights, things, unplaced, moves }, kept until something changes. `moves` = strobes, turning gobos and prisms need a new picture all the time. */
     static scene() {
         if (!this._scene) {
             const fixtures = PatchManager.getAllFixtures().slice().sort((a, b) => a.fid - b.fid);
             const waiting = fixtures.filter(f => !f.stage);
-            /* One that gets a place leaves a gap, the others do not move up. */
             if (waiting.some(f => !this._parked.has(f.fid))) this._parked = new Map(waiting.map((f, i) => [f.fid, this._parking(i, waiting.length)]));
             const lights = fixtures.map(f => this._light(f, this._preview?.get(f.fid) || f.stage || this._parked.get(f.fid)));
             const moves = lights.some(l => l.beams.some(b => b.level > 0 && (b.strobeHz || b.prism?.spin || b.gobos?.some(g => g.spin))));
@@ -85,7 +67,6 @@ class FGMStageView {
         return this._scene;
     }
 
-    /* Shows lights somewhere else until `places` is null, nobody but this screen sees it. */
     static preview(places) {
         this._preview = places;
         if (!places || !this._scene) { this.queueRedraw(); return; }
@@ -103,17 +84,14 @@ class FGMStageView {
         this._scene.things = this._scene.things.map(t => (places.has(t.id) ? { ...t, ...places.get(t.id) } : t));
     }
 
-    /* A beam that goes somewhere, not a glowing surface. */
     static isNarrow({ angle, glow }) {
         return angle <= 70 && !glow;
     }
 
-    /* A beam shines to `to`, `side` and this are across it. */
     static otherSide({ to, side }) {
         return [to[1] * side[2] - to[2] * side[1], to[2] * side[0] - to[0] * side[2], to[0] * side[1] - to[1] * side[0]];
     }
 
-    /* What a box of a light is drawn with: a yoke is two arms with a bar. */
     static piecesOf({ place, size: [l, w, h], middle, kind }) {
         if (kind !== 'yoke') return [{ place, at: middle, size: [l, w, h] }];
         const z = middle[2], arm = Math.min(0.05, l * 0.15), bar = Math.min(0.06, h * 0.2);
@@ -124,7 +102,6 @@ class FGMStageView {
         ];
     }
 
-    /* The same light a bit further, much quicker than building it again. */
     static _shifted(light, stage) {
         const way = ['x', 'y', 'z'].map((k, i) => stage[k] - light.place[i]);
         const add = (p) => p.map((v, i) => v + way[i]);
@@ -135,14 +112,11 @@ class FGMStageView {
         };
     }
 
-    /* Lights without a place hang in rows of ten, one metre apart. */
     static _parking(index, count) {
         const row = Math.floor(index / 10);
         const inRow = Math.min(10, count - row * 10);
         return { x: (index % 10) - (inRow - 1) / 2, y: row * 1.5, z: 4, rx: 0, ry: 0, rz: 0 };
     }
-
-    /* ---- places: { r: 3 x 3 in rows, t: [x, y, z] } ---- */
 
     static get HERE() { return { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }; }
 
@@ -177,11 +151,8 @@ class FGMStageView {
         return { r: turned.r, t: [x, y, z] };
     }
 
-    /* ---- the parts of a fixture type ---- */
-
     static get SIZES() { return { base: [0.3, 0.25, 0.1], yoke: [0.34, 0.1, 0.3], head: [0.26, 0.2, 0.36], body: [0.25, 0.25, 0.3] }; }
 
-    /* The parts of a mode: { local, kind, size, middle, pan, tilt, beam, cell, children }, `middle` = where its box sits. */
     static _planOf(fixture) {
         let plan = this._plans.get(fixture.mode);
         if (plan) return plan;
@@ -207,7 +178,6 @@ class FGMStageView {
         return { ...this.HERE, t: [0, 0, z] };
     }
 
-    /* For types that do not say how they are built. */
     static _usualParts(fixture, moves) {
         const channels = (attribute) => fixture.getChannelsForAttribute(attribute).map(ch => ch.key);
         if (!moves) return this._part('body', this.HERE, { children: [this._part('lens', this._down(-0.15), { beam: {} })] });
@@ -248,7 +218,6 @@ class FGMStageView {
         return read(start, this.HERE, null, null, 0);
     }
 
-    /* Names the parts, gives sizes to those without, and a lens to a light that has none. */
     static _complete(fixture, root) {
         const parts = this._flat(root);
         const head = parts.find(p => p.tilt.length), yoke = parts.find(p => p.pan.length);
@@ -256,7 +225,6 @@ class FGMStageView {
             if (p.kind !== 'part') return;
             p.kind = p.tilt.length ? 'head' : p.pan.length ? 'yoke' : p === root ? (yoke || head ? 'base' : 'body') : p.beam ? 'lens' : 'part';
             if (!p.size && !(p === root && parts.some(q => q.cell !== null))) p.size = this.SIZES[p.kind] || null;
-            /* Shapes of their own hang from their origin, simple ones and heads sit around it. */
             if (p.size && p.mesh && (p.kind === 'base' || p.kind === 'yoke')) p.middle = [0, 0, -p.size[2] / 2];
         });
         const shines = ['Dimmer', 'Shutter1', 'Color1', 'Gobo1'].some(a => fixture.hasAttribute(a)) || fixture.attributes.some(a => /^Color(Add|Sub)_/.test(a));
@@ -273,7 +241,6 @@ class FGMStageView {
         root.radius = Math.max(0.15, ...parts.map(p => (p.size ? Math.hypot(...p.size) / 2 : 0)));
     }
 
-    /* Where the light comes out, seen from the light. */
     static _sources(root) {
         const points = [];
         const walk = (part, before) => {
@@ -285,7 +252,6 @@ class FGMStageView {
         return points;
     }
 
-    /* A flat box behind the pixels, for types that do not tell their size. */
     static _housing(root, points) {
         const low = [0, 1, 2].map(k => Math.min(0, ...points.map(p => p[k])));
         const high = [0, 1, 2].map(k => Math.max(0, ...points.map(p => p[k])));
@@ -293,7 +259,6 @@ class FGMStageView {
         root.middle = [0, 1, 2].map(k => (high[k] + low[k]) / 2 + (k === 2 ? 0.03 : 0));
     }
 
-    /* Distance between two light sources of a light, so that pixels touch each other. */
     static _pitch(points) {
         let pitch = Infinity;
         points.slice(0, 40).forEach((a, i) => points.slice(i + 1, 41).forEach(b => {
@@ -302,8 +267,6 @@ class FGMStageView {
         }));
         return Number.isFinite(pitch) ? Math.min(0.5, pitch) : 0.12;
     }
-
-    /* ---- one light ---- */
 
     static _light(fixture, stage) {
         const read = FGMFixtureViewer.reader(fixture);
@@ -346,7 +309,6 @@ class FGMStageView {
         return ['Gobo1', 'Gobo2', 'Gobo3', 'Prism1', 'Focus1', 'Frost1', 'Iris'].some(a => fixture.hasAttribute(a));
     }
 
-    /* Where an axis really stands: an inverted one turns the other way. */
     static _degrees(fixture, read, attribute, keys) {
         const channels = keys.map(key => fixture.getChannel(key)).filter(Boolean);
         const a = channels.length ? FGMFixtureViewer._attr(fixture, read, attribute, channels) : null;
@@ -355,7 +317,6 @@ class FGMStageView {
         return inverted ? a.fn.physicalFrom + a.fn.physicalTo - a.phys : a.phys;
     }
 
-    /* Colour at full level and how bright it is. */
     static _source(target, read, { shutter, strobeHz }, hex, dimmer) {
         const rgb = FGMFixtureViewer._hexToRgb(hex);
         const max = Math.max(...rgb);
@@ -382,7 +343,6 @@ class FGMStageView {
             case 'edit': this._editPlace(data.fid).catch(failed); break;
             case 'things': FGMStageTools.editThings(data.ids).catch(failed); break;
             case 'removeThings': Scenery.remove(data.ids).catch(failed); break;
-            /* Something the field does itself and that can fail. */
             case 'work': data.work().catch(failed); break;
         }
     }

@@ -1,13 +1,3 @@
-/*
- * SceneryCore (global `Scenery`): what stands on the stage besides the lights:
- * truss, stage decks, people, walls. Only the 3D view shows it. The console
- * server owns the list, it is saved with the show and part of Undo.
- *
- * An object is { id, kind, x, y, z, rz, l, w, h }: x / y = its middle, z = its
- * lower edge over the floor, rz = turned around in degrees, l / w / h = size
- * (left / right, front / back, up) before it is turned. Metres.
- */
-
 class SceneryCore {
     constructor() {
         this._listeners = [];
@@ -30,7 +20,6 @@ class SceneryCore {
 
     static get MAX() { return 500; }
 
-    /* Go on without a gap. */
     static get JOINS() { return ['truss', 'stage', 'wall']; }
 
     _all() {
@@ -66,7 +55,6 @@ class SceneryCore {
         return id;
     }
 
-    /* `at` = everything that is not as usual for this kind. Returns the id. */
     add(kind, at = {}) {
         const usual = SceneryCore.kindOf(kind);
         if (!usual) throw new Error(`There is no stage object "${kind}"`);
@@ -76,7 +64,6 @@ class SceneryCore {
         return id;
     }
 
-    /* Where a new one goes near x / y: on the stage deck when there is one, beside others of its kind. */
     placeFor(kind, x, y) {
         const usual = SceneryCore.kindOf(kind), same = this.list().filter(o => o.kind === kind);
         for (let other; (other = same.find(o => Math.abs(o.x - x) < 0.05 && Math.abs(o.y - y) < 0.05));) x = other.x + (other.l + usual.l) / 2 + (SceneryCore.JOINS.includes(kind) ? 0 : 0.3);
@@ -88,7 +75,6 @@ class SceneryCore {
         return { x, y, z: Math.max(usual.z, ...deck.map(o => o.z + o.h)) };
     }
 
-    /* [{ id, … }], only what is given changes. */
     change(entries) {
         const all = this._all();
         const list = (Array.isArray(entries) ? entries : []).filter(e => e && all[String(e.id)]);
@@ -100,12 +86,10 @@ class SceneryCore {
         return list.length;
     }
 
-    /* Copies stand beside the originals: truss, stage and walls go on where the original ends. Returns the new ids. */
     copy(ids) {
         const list = [].concat(ids).map(id => this.get(id)).filter(Boolean);
         if (!list.length) return [];
         const turned = (o) => o.rz * Math.PI / 180;
-        /* All of them move the same way, over the whole group. */
         const first = list[0], way = [Math.cos(turned(first)), Math.sin(turned(first))];
         const along = (o) => {
             const half = Math.abs(Math.cos(turned(o) - turned(first))) * o.l / 2 + Math.abs(Math.sin(turned(o) - turned(first))) * o.w / 2;
@@ -128,10 +112,6 @@ class SceneryCore {
         return gone.length;
     }
 
-    /*
-     * A row of truss that hangs end to end, as { from, to, z, h }: the two ends of
-     * all pieces that touch `truss` in the same direction and height.
-     */
     rowOf(truss) {
         const a = truss.rz * Math.PI / 180, way = [Math.cos(a), Math.sin(a)];
         const along = (o) => (o.x - truss.x) * way[0] + (o.y - truss.y) * way[1];

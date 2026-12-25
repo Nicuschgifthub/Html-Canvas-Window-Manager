@@ -1,9 +1,3 @@
-/*
- * FixtureLibrary: loads .gdtf files (from the server's ./gdtf folder or
- * uploads), parses them in the browser and adds them to the patch manager as
- * fixture types.
- */
-
 class FixtureLibrary {
     static async listServerFiles() {
         try {
@@ -35,7 +29,7 @@ class FixtureLibrary {
 
     static prettyFileName(fileName) {
         let name = fileName.replace(/\.gdtf$/i, '');
-        try { name = decodeURIComponent(name); } catch (e) { /* a plain % in the name */ }
+        try { name = decodeURIComponent(name); } catch (e) { }
         const parts = name.split('@').map(p => p.replace(/_/g, ' ').trim());
         return parts.length >= 2 ? `${parts[0]} · ${parts[1]}` : parts[0];
     }

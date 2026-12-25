@@ -1,15 +1,7 @@
-/*
- * FGMStageLens: the camera of a 3D view for one picture. Turns places on the
- * stage (metres) into what the camera sees ([right, up, depth]) and that into
- * points on the screen. Cuts off what lies behind the camera.
- */
-
 class FGMStageLens {
-    /* Nothing nearer than this (m) is drawn. */
     static get NEAR() { return 0.1; }
     static get FAR() { return 600; }
 
-    /* `eye` = { yaw, pitch, distance, x, y, z }: looks at x / y / z. `view` = { x, y, w, h } on the screen. */
     constructor(eye, view) {
         Object.assign(this, FGMStageLens.axes(eye));
         this.view = view;
@@ -36,12 +28,10 @@ class FGMStageLens {
         return { x: this.cx + p[0] * this.focal / p[2], y: this.cy - p[1] * this.focal / p[2] };
     }
 
-    /* Pixels per metre in this depth. */
     scaleAt(depth) {
         return this.focal / Math.max(FGMStageLens.NEAR, depth);
     }
 
-    /* A line from a to b (as seen) as far as it lies in front of the camera, null when it is behind. */
     clip(a, b) {
         const near = FGMStageLens.NEAR;
         if (a[2] < near && b[2] < near) return null;
@@ -53,7 +43,6 @@ class FGMStageLens {
         return [cut(a, b), cut(b, a)];
     }
 
-    /* Points on the screen of a flat shape. */
     shape(points) {
         const near = FGMStageLens.NEAR;
         const seen = points.map(p => this.see(p));
@@ -69,7 +58,6 @@ class FGMStageLens {
         return out.map(p => this.flat(p));
     }
 
-    /* Adds a line between two places to the path of `ctx`. */
     line(ctx, a, b) {
         const seen = this.clip(this.see(a), this.see(b));
         if (!seen) return;
@@ -84,7 +72,6 @@ class FGMStageLens {
         ctx.closePath();
     }
 
-    /* The smallest outline around points on the screen. */
     static outline(points) {
         const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
         const half = (list) => {

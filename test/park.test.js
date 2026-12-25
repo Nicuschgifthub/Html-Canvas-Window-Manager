@@ -1,4 +1,3 @@
-/* Park: channels that stay on a value, whatever cues, programmer, Grand Master and Blackout do. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();

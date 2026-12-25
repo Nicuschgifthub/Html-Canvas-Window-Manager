@@ -1,15 +1,6 @@
-/*
- * FGMStageCanvas: draws the stage for the 3D view without a graphics card, with
- * plain shapes from the back to the front. Used when FGMStageGL cannot work on
- * this screen. Beams and their light on the floor are only roughly right and
- * have no gobos.
- */
-
 class FGMStageCanvas {
-    /* Beams that hit no floor end after this way (m). */
     static get THROW() { return 14; }
 
-    /* `scene` from FGMStageView, `haze` 0 … 1.5, `floor` = { x1, y1, x2, y2, step }. */
     static draw(ctx, lens, scene, { haze, floor, picked = [] }) {
         ctx.fillStyle = GS.FIELDS.VIEWER_3D.VIEWPORT_BG;
         ctx.fillRect(lens.view.x, lens.view.y, lens.view.w, lens.view.h);
@@ -41,7 +32,6 @@ class FGMStageCanvas {
         for (let x = x1; x <= x2; x += step) lens.line(ctx, [x, y1, 0], [x, y2, 0]);
         for (let y = y1; y <= y2; y += step) lens.line(ctx, [x1, y, 0], [x2, y, 0]);
         ctx.stroke();
-        /* The green edge is where the audience is. */
         ctx.strokeStyle = C.FRONT;
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -77,7 +67,6 @@ class FGMStageCanvas {
         const faces = lights.flatMap(l => l.boxes.flatMap(box => FGMStageView.piecesOf(box)).flatMap(piece => this._facesOf(lens, piece, l.selected ? C.SELECTED : C.EDGE)));
         things.forEach(t => {
             const edge = picked.has(t.id) ? C.PICKED : C.EDGE;
-            /* The bars across a truss are too many for this way of drawing. */
             FGMStageParts.piecesOf(t).filter(p => !p.fine).forEach(piece => faces.push(...this._facesOf(lens, piece, edge)));
         });
         faces.sort((a, b) => b.depth - a.depth).forEach(face => {
@@ -137,7 +126,6 @@ class FGMStageCanvas {
         ctx.fill();
     }
 
-    /* The light source itself: a lit surface and the glow around it. */
     static _source(ctx, lens, beam, power) {
         const other = FGMStageView.otherSide(beam);
         const [l, w] = beam.size;

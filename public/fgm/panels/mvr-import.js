@@ -1,9 +1,3 @@
-/*
- * FGMMvrImport: patches the lights of a stage plan (.mvr). Asks what should happen
- * with lights that are patched already and which type to use when the plan has no
- * GDTF file for a light.
- */
-
 class FGMMvrImport {
     static pick() {
         return new Promise((resolve) => {
@@ -16,7 +10,6 @@ class FGMMvrImport {
         });
     }
 
-    /* A file that was dropped on the window. */
     static async dropped(file) {
         if (FGMPanels.busy) { Pools.fail('Close the open window first, then drop the file again'); return; }
         let text;
@@ -25,7 +18,6 @@ class FGMMvrImport {
         await FGMPanels.open('patch');
     }
 
-    /* Returns a message for the patch panel, null when somebody changed their mind. */
     static async run(file = null) {
         file = file || await this.pick();
         if (!file) return null;
@@ -69,7 +61,6 @@ class FGMMvrImport {
         });
     }
 
-    /* Map GDTF name of the plan → { key, type } or null (leave these lights out). Null = stopped. */
     static async _types(plan, notes) {
         const out = new Map();
         const specs = new Map();
@@ -96,7 +87,6 @@ class FGMMvrImport {
         return out;
     }
 
-    /* The type for a GDTF name: from the plan, the show or the ./gdtf folder. A type of the show stays as it is when it has the modes. */
     static async _typeFor(spec, lights, plan, server) {
         const plain = (name) => MVRParser._decode(String(name || '')).replace(/\.gdtf$/i, '').toLowerCase();
         const fits = (type) => lights.every(l => !l.modeName || this._mode(type, l.modeName));
@@ -123,7 +113,6 @@ class FGMMvrImport {
         return type.modes.find(m => m.name === name) || type.modes.find(m => plain(m.name) === plain(name)) || null;
     }
 
-    /* undefined = leave these lights out, null = stop. */
     static async _askType(spec, lights) {
         const what = FixtureLibrary.prettyFileName(spec) || lights[0].name || 'lights without a type';
         const types = PatchManager.getTypes();
@@ -148,7 +137,6 @@ class FGMMvrImport {
         return modeName ? { key, type, modeName } : null;
     }
 
-    /* The type and mode these lights have in the show, null when they differ or one is not patched. */
     static _sameType(lights) {
         const own = lights.map(l => l.fid && PatchManager.getFixture(l.fid));
         const [first] = own;
@@ -157,7 +145,6 @@ class FGMMvrImport {
         return type ? { key: first.typeKey, type, modeName: first.modeName } : null;
     }
 
-    /* A light for PatchTools.importRig, null = left out. */
     static _entry(light, found, mode, notes) {
         const { fid, name, stage, invertPan, invertTilt } = light;
         if (mode === 'places') return fid ? { fid, stage } : null;
@@ -183,7 +170,7 @@ class FGMMvrImport {
 
     static async _show(title, notes) {
         const { window } = FGMModal.openTable({ title, headers: ['What', 'Note'], rows: notes, addLabel: 'OK' });
-        while (!['close', 'add'].includes((await FGMModal.nextTableAction()).type)) { /* only to read */ }
+        while (!['close', 'add'].includes((await FGMModal.nextTableAction()).type)) { }
         HCWDB.removeWindowByWindowId(window.getId());
     }
 }

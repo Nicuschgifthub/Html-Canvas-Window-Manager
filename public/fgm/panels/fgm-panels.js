@@ -1,12 +1,3 @@
-/*
- * FGMPanels: the tables for patch, assignments, fixture types and a DMX
- * universe. Each one opens over the whole screen from the menu, or is a normal
- * window that stays open next to the others. A panel class has
- *   view(options) → { title, headers, rows, keys, addLabel, removable }
- *   act({ type: 'cell' | 'add' | 'delete', key, col, options }) → message or nothing
- * The show settings are a settings field instead of a table: schema(), change(), press().
- */
-
 class FGMPanels {
     static get PANELS() {
         return { patch: FGMPatchPanel, assign: FGMAssignPanel, types: FGMLibraryPanel, universe: FGMOutputPanel, show: FGMShowSettingsPanel, inputs: FGMInputsPanel, inputSettings: FGMInputSettingsPanel };
@@ -17,7 +8,6 @@ class FGMPanels {
     }
 
     static _messages = {};
-    /* The panel that is open over the whole screen: { name, options, field }. */
     static _open = null;
     static _timer = null;
 
@@ -43,12 +33,10 @@ class FGMPanels {
         }, 250);
     }
 
-    /* Panel windows that can be seen right now. */
     static fields() {
         return HCWDB.getWindows().filter(w => !w.getHiddenStatus()).map(w => w.getContextField()).filter(f => f && f.panel);
     }
 
-    /* Something is open over the whole screen. */
     static get busy() {
         return HCWDB.getWindows().some(w => w.getPageId() === GLOBAL_CORE.DEFS.PAGES.EMPTY);
     }
@@ -63,7 +51,6 @@ class FGMPanels {
             if (open.field instanceof HCWSettingsField) this._fillSettings(open.field);
             else this._put(open.field, this._view(open.name, open.options));
         }
-        /* A hidden window fills itself when it is drawn again. */
         HCWDB.getWindows().map(w => w.getContextField()).forEach(f => { if (f && f.panel && (!name || f.panel === name)) f._filled = false; });
     }
 
@@ -81,14 +68,12 @@ class FGMPanels {
         return { ...view, title: m && m.until > Date.now() ? `${view.title}  ·  ${m.text}` : view.title };
     }
 
-    /* The title shows it for a while. An action without a message takes the one before away. */
     static say(name, text) {
         if (!text) { delete this._messages[name]; return; }
         this._messages[name] = { text, until: Date.now() + 6000 };
         setTimeout(() => this.refresh(name), 6100);
     }
 
-    /* Puts the content into a panel window, called while it is drawn. */
     static fill(field) {
         field._filled = true;
         if (!this.PANELS[field.panel]) return;
@@ -105,7 +90,6 @@ class FGMPanels {
         field.showRemoveButton = !!view.removable;
     }
 
-    /* New values, but the folders stay as open as they are. */
     static _fillSettings(field) {
         const closed = new Map((field.schema?.items || []).filter(i => i.type === 'folder').map(i => [i.id, i.collapsed]));
         const schema = this.PANELS[field.panel].schema();
@@ -134,7 +118,6 @@ class FGMPanels {
         }
     }
 
-    /* A tap in a panel window. */
     static async pressed(field, type, data) {
         const T = GLOBAL_TYPES.ACTIONS.TABLE_UPDATES;
         const kind = { [T.CELL_PRESS]: 'cell', [T.CELL_ADD]: 'add', [T.CELL_DELETE]: 'delete' }[type];
@@ -165,7 +148,6 @@ class FGMPanels {
         }
     }
 
-    /* The panel over the whole screen, until somebody taps next to it. */
     static async open(name, options = {}, { nested = false } = {}) {
         let scroll = 0, widths = null;
         if (this.PANELS[name].schema) return this._openSettings(name, nested);

@@ -1,9 +1,3 @@
-/*
- * FGMEvents: connects canvas events (background clicks, box drags, window
- * changes, field actions) to the FGM logic, e.g. creating windows, cancelling
- * armed actions and sending field actions as commands.
- */
-
 class FGMEvents {
     static backgroundClicked(data) {
         console.log("BG click");
@@ -46,7 +40,7 @@ class FGMEvents {
         }
 
         if (type == GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED) {
-            FGMWindowSettings.windowEdgeClicked(data.window);
+            if (FGMShowFile.isPersistentWindow(data.window)) FGMWindowSettings.windowEdgeClicked(data.window);
             return;
         }
 

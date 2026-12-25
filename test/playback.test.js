@@ -1,4 +1,3 @@
-/* Running sequences: editing cues while they run, executors, grand master, effects in cues. */
 const test = require('node:test');
 const { Bench, assert } = require('./bench.js');
 const bench = new Bench();

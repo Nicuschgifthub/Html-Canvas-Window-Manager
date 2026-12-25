@@ -1,9 +1,3 @@
-/*
- * FixtureAttributeBook (global `AttributeBook`): the GDTF attribute
- * definitions, feature groups and physical units, with lookups for pretty
- * names, groups and defaults.
- */
-
 const FEATURE_GROUPS = {
     POSITION:  'Position',
     DIMMER:    'Dimmer',

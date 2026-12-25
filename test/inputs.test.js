@@ -29,8 +29,8 @@ const cc = (n, v) => inputs.receive(`midi/K/ch1/cc${n}`, v / 127, v);
 test('MIDI bytes', () => {
     const got = [];
     const p = new MidiParser(m => got.push([m.control, Math.round(m.value * 100)]));
-    p.push([0xb0, 7, 127, 7, 0]);            /* two values with one status */
-    p.push([0x91, 60]); p.push([0xf8, 100]); /* a clock in the middle of a note */
+    p.push([0xb0, 7, 127, 7, 0]);
+    p.push([0x91, 60]); p.push([0xf8, 100]);
     p.push([0x81, 60, 0, 0xe2, 0x7f, 0x7f, 0xf0, 1, 2, 3, 0xf7, 5, 5, 0x90, 1, 0]);
     assert.deepEqual(got, [['ch1/cc7', 100], ['ch1/cc7', 0], ['ch2/note60', 79], ['ch2/note60', 0], ['ch3/bend', 100], ['ch1/note1', 0]]);
 });
@@ -55,7 +55,6 @@ test('faders and buttons of a controller', () => {
     inputs.receive('midi/K/ch1/note11', 0);
     bench.near(bench.out(1, 'Dimmer'), 50);
 
-    /* pulled out while the flash button is held */
     inputs.receive('midi/K/ch1/note11', 1);
     inputs.midi.onGone('midi/K/');
     bench.near(bench.out(1, 'Dimmer'), 50);
@@ -72,7 +71,6 @@ test('pick up: nothing jumps until the fader passes the value', () => {
     assert.equal(inputs.list().controls.find(c => c.control.endsWith('cc3')).waits, true);
     cc(3, 126); cc(3, 80);
     bench.near(Masters.sequence(5) * 100, 63);
-    /* moved on the screen in between */
     Masters.setSequence(5, 0.2);
     cc(3, 78); bench.near(Masters.sequence(5) * 100, 20);
     cc(3, 20); bench.near(Masters.sequence(5) * 100, 16);
@@ -202,7 +200,6 @@ test('motor faders and button lights follow the console', async () => {
         assert.deepEqual(change(() => Masters.setGrandMaster(0.25)), [[0xe0, 96, 31]]);
         assert.deepEqual(change(() => Masters.setSequence(5, 1)).slice(0, 1), [[0xb1, 7, 0]], 'inverted');
 
-        /* Somebody moves the fader: no word until it rests, then once. */
         from(0xe0, 0, 64);
         bench.near(Masters.grandMaster * 100, 50);
         assert.deepEqual(rest(100), []);
@@ -211,13 +208,11 @@ test('motor faders and button lights follow the console', async () => {
         assert.deepEqual(rest(100), [[0xe0, 0, 80]], 'exactly where it was let go');
         assert.deepEqual(rest(1000), []);
 
-        /* A finger on the fader holds it, whatever the console does. */
         from(0x90, 104, 127);
         assert.deepEqual(change(() => Masters.setGrandMaster(0)), []);
         from(0x90, 104, 0);
         assert.deepEqual([rest(100), rest(300)], [[], [[0xe0, 0, 0]]]);
 
-        /* A controller that sends back what it gets does not press its own buttons. */
         assert.deepEqual(change(() => Masters.setBlackout(true)), [[0x90, 21, 127]]);
         from(0x90, 21, 127);
         assert.equal(Masters.blackout, true);
