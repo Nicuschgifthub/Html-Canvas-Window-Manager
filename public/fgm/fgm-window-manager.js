@@ -37,6 +37,11 @@ class FGMWindowManager {
             minSizeY: GLOBAL_CORE.DEFS.WINDOW.SIZE.MIN_SIZEXY
         }
 
+        const table = (panel) => {
+            Object.assign(windowBuildValues, { sx: 700, sy: 400, minSizeX: 300, minSizeY: 200 });
+            return new HCWTableField(FGMPanels.LABELS[panel]).setPanel(panel).setLocationId(locationId);
+        };
+
         const contexts = {
             fader() {
                 return new HCWFaderField(`Fader ${locationId}`).setFloat(0).setLocationId(locationId);
@@ -65,33 +70,24 @@ class FGMWindowManager {
                 windowBuildValues.minSizeY = 150;
                 return new HCWCustomEncoderField(`Wheel ${locationId}`).setLocationId(locationId);
             },
-            keyboard() {
-                windowBuildValues.sx = 500;
-                windowBuildValues.sy = 300;
-                windowBuildValues.minSizeX = 400;
-                windowBuildValues.minSizeY = 250;
-                return new HCWKeyboardField(`Keyboard ${locationId}`).setLocationId(locationId);
+            panelPatch() { return table('patch'); },
+            panelAssign() { return table('assign'); },
+            panelTypes() { return table('types'); },
+            panelInputs() { return table('inputs'); },
+            panelUniverse() {
+                const field = table('universe');
+                field.panelOptions = { universe: 1 };
+                return field;
             },
-            number() {
-                windowBuildValues.sx = 300;
-                windowBuildValues.sy = 350;
-                windowBuildValues.minSizeX = 200;
-                windowBuildValues.minSizeY = 250;
-                return new HCWNumberField(`Numpad ${locationId}`).setLocationId(locationId);
+            panelShow() {
+                Object.assign(windowBuildValues, { sx: 400, sy: 400, minSizeX: 300, minSizeY: 200 });
+                const field = new HCWSettingsField(FGMPanels.LABELS.show).setLocationId(locationId);
+                field.panel = 'show';
+                return field;
             },
-            table() {
-                windowBuildValues.sx = 400;
-                windowBuildValues.sy = 300;
-                windowBuildValues.minSizeX = 300;
-                windowBuildValues.minSizeY = 200;
-                return new HCWTableField(`Table ${locationId}`).setLocationId(locationId).setHeaders(["Channel", "Value"]).setRows([["1", "255"], ["2", "128"]]);
-            },
-            search() {
-                windowBuildValues.sx = 300;
-                windowBuildValues.sy = 150;
-                windowBuildValues.minSizeX = 200;
-                windowBuildValues.minSizeY = 100;
-                return new HCWSearchField(`Search ${locationId}`).setLocationId(locationId);
+            network() {
+                Object.assign(windowBuildValues, { sx: 900, sy: 500, minSizeX: 600, minSizeY: 300 });
+                return new HCWNetworkField('Output & Network').setLocationId(locationId);
             },
             sequenceEditor() {
                 windowBuildValues.sx = 700;
@@ -144,13 +140,6 @@ class FGMWindowManager {
             },
             pageMenu() {
                 return FGMWindowManager._getPageMenu();
-            },
-            settings() {
-                windowBuildValues.sx = 420;
-                windowBuildValues.sy = 450;
-                windowBuildValues.minSizeX = 300;
-                windowBuildValues.minSizeY = 250;
-                return new HCWSettingsField(`Settings ${locationId}`).setLocationId(locationId);
             },
             settingsMenu() {
                 return FGMWindowManager._getSettingsMenu();

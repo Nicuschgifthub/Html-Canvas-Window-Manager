@@ -5,12 +5,14 @@
  */
 
 _DEFS_STORE.add('window-settings', (input) => {
-    const { targetContext } = input;
+    const { targetContext, targetWindow } = input;
+    const isMenu = targetContext.getLocationId().startsWith('0');
     const currentType = targetContext ? targetContext.getType() : '';
 
     const rawDefinitions = [
         {
             label: "Label",
+            _onlyIf: () => !targetContext.panel,
             getValue: () => targetContext.getLabel(),
             getKeyboardValue: () => targetContext.getLabel(),
             setterFunction: (value) => targetContext.setUserLabel(value.trim()),
@@ -27,19 +29,34 @@ _DEFS_STORE.add('window-settings', (input) => {
             getValue: () => targetContext.getLocationId(),
             getKeyboardValue: () => targetContext.getLocationId(),
             setterFunction: (value) => {
-                FGMMapping.moveLocation(targetContext.getLocationId(), value);
+                const old = targetContext.getLocationId();
+                const assignment = FGMMapping.get(old);
+                if (!FGMShowHandler.usedOnOtherScreen(old)) FGMMapping.moveLocation(old, value);
+                else if (assignment) FGMMapping.set(value, JSON.parse(JSON.stringify(assignment)));
                 targetContext.setLocationId(value);
                 FGMMapping.refreshField(targetContext, true);
             },
-            isReadOnly: targetContext.getLocationId().startsWith("0"),
+            isReadOnly: isMenu,
             setterValueVerify: (newValue) => {
                 const val = newValue.toString().trim();
                 const pattern = /^[1-9]\.\d{3}$/;
                 if (!pattern.test(val)) return { valid: false, infoText: "Format Error: Use X.XXX" };
                 const exists = HCWDB.getContextFieldByLocationId(val);
                 if (exists && exists !== targetContext) return { valid: false, infoText: `ID ${val} used by "${exists.getLabel()}"` };
+                if (!exists && FGMShowHandler.usedLocationIds().has(val)) return { valid: false, infoText: `ID ${val} is used in another layout` };
                 return { valid: true, infoText: "" };
             }
+        },
+        {
+            label: "Page",
+            getValue: () => FGMShowHandler.pageName(targetWindow.getPageId()),
+            onPress: () => FGMWindowSettings.moveToPage(targetWindow)
+        },
+        {
+            label: "Copy to page …",
+            _onlyIf: () => !isMenu,
+            getValue: () => (FGMWindowSettings._copied ? `✓ ${FGMShowHandler.pageName(FGMWindowSettings._copied.page)}` : 'choose'),
+            onPress: () => FGMWindowSettings.copyToPage(targetWindow)
         },
         {
             label: "Function",
@@ -58,6 +75,12 @@ _DEFS_STORE.add('window-settings', (input) => {
             _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.FIXTURE_SHEET,
             getValue: () => (FGMFixtureSheet.DISPLAY_MODES.find(m => m.value === (targetContext.getSheetOptions().display || 'auto')) || {}).label,
             onPress: () => FGMFixtureSheet.chooseDisplay(targetContext)
+        },
+        {
+            label: "Lights",
+            _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.FIXTURE_SHEET,
+            getValue: () => FGMFixtureSheet.filterOf(targetContext).label,
+            onPress: () => FGMFixtureSheet.nextFilter(targetContext)
         },
         {
             label: "Children",
@@ -114,36 +137,6 @@ _DEFS_STORE.add('window-settings', (input) => {
             setterFunction: (v) => {
                 const normTilt = Math.max(0, Math.min(255, parseFloat(v) || 0)) / 255;
                 targetContext.setPanTilt(targetContext.pan, normTilt);
-            }
-        },
-        {
-            label: "Camera Yaw (°)",
-            _isNumeric: true,
-            _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.VIEWER_3D,
-            getValue: () => Math.round((targetContext.yaw * 180) / Math.PI),
-            setterFunction: (v) => {
-                targetContext.yaw = (parseFloat(v) || 0) * (Math.PI / 180);
-                targetContext.updateFrame();
-            }
-        },
-        {
-            label: "Camera Pitch (°)",
-            _isNumeric: true,
-            _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.VIEWER_3D,
-            getValue: () => Math.round((targetContext.pitch * 180) / Math.PI),
-            setterFunction: (v) => {
-                targetContext.pitch = (parseFloat(v) || 0) * (Math.PI / 180);
-                targetContext.updateFrame();
-            }
-        },
-        {
-            label: "Camera Zoom",
-            _isNumeric: true,
-            _forContextTypeOnly: GLOBAL_TYPES.CONTEXT_FIELDS.VIEWER_3D,
-            getValue: () => parseFloat(targetContext.zoom.toFixed(2)),
-            setterFunction: (v) => {
-                targetContext.zoom = Math.max(0.2, Math.min(5.0, parseFloat(v) || 1.0));
-                targetContext.updateFrame();
             }
         },
         {

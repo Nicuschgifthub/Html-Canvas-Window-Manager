@@ -20,6 +20,7 @@ class HCWCurveEditorField extends HCWBaseField {
         this.toolbar = [];
         this.subtitle = '';
         this.message = '';
+        this.hint = '';
 
         this._drag = null;
         this._cyclesSource = null;
@@ -31,6 +32,8 @@ class HCWCurveEditorField extends HCWBaseField {
     getType() {
         return GLOBAL_TYPES.CONTEXT_FIELDS.CURVE_EDITOR;
     }
+
+    get holdTitleHeight() { return this.titleHeight; }
 
     getExcludedJSONKeys() {
         return [...super.getExcludedJSONKeys(), '_drag', '_cyclesSource', '_anim', 'renderProps'];
@@ -468,7 +471,7 @@ class HCWCurveEditorField extends HCWBaseField {
             const p = pts && this.selected !== null ? pts[this.selected] : null;
             text = p
                 ? `Point ${this.selected + 1} of ${pts.length}  ·  at ${Math.round(p.pos * 1000) / 10}% of the cycle  ·  value ${Math.round(p.value * 100)}%  ·  then ${p.curve}`
-                : 'Drag points · tap a point to select it · tap empty space to add a point';
+                : this.hint || 'Drag points · tap a point to select it · tap empty space to add a point';
         }
         ctx.fillStyle = this.message ? GS.FIELDS.CURVE_EDITOR.MESSAGE : GS.FIELDS.CURVE_EDITOR.FOOTER_TEXT;
         ctx.fillText(this._fit(ctx, text, sx - 16), x + 8, y + this.infoHeight / 2);

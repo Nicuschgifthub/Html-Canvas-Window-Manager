@@ -55,8 +55,25 @@ class FGMEvents {
             return;
         }
 
+        if (data.fieldClass.panel) {
+            FGMPanels.pressed(data.fieldClass, type, data);
+            return;
+        }
+
         if (type === GLOBAL_TYPES.ACTIONS.FADER_BUTTON) {
             FGMMapping.faderButton(data.fieldClass, data.key, data.down);
+            return;
+        }
+
+        if (type === GLOBAL_TYPES.ACTIONS.PRESET_HOLD) {
+            const { _poolSlot: slot, _pageChangeTo: page } = data.presetData;
+            ConsoleLink.command(slot ? `Pool ${slot.pool} ${Number(slot.slot)} edit` : `Page ${Number(page)} label`);
+            return;
+        }
+
+        const SHEET = GLOBAL_TYPES.ACTIONS.FIXTURE_SHEET_UPDATES;
+        if (type === SHEET.CELL_PRESS || type === SHEET.HEADER_PRESS || type === SHEET.FILTER_PRESS) {
+            FGMFixtureSheet.pressed(data.fieldClass, type, data);
             return;
         }
 

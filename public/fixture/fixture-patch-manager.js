@@ -8,6 +8,8 @@ class FixturePatchManager {
         this._types = {};
         this._fixtures = new Map();
         this._listeners = [];
+        /* (before, after) => done: moves the data of a light to its new type or mode. */
+        this.onSwap = null;
     }
 
     static typeKeyFor(type) {
@@ -49,10 +51,10 @@ class FixturePatchManager {
         return [...this._fixtures.values()].some(f => f.typeKey === key);
     }
 
-    _createPatch({ fid, name, typeKey, modeName, universe, address, invertPan = false, invertTilt = false }) {
+    _createPatch({ typeKey, ...entry }) {
         const type = this._types[typeKey];
         if (!type) throw new Error(`Unknown fixture type "${typeKey}"`);
-        return new FixturePatch({ fid, name, typeKey, type, modeName, universe, address, invertPan, invertTilt });
+        return new FixturePatch({ ...entry, typeKey, type });
     }
 
     patch({ typeKey, modeName, count = 1, fid = null, universe = null, address = null, name = null }) {
@@ -109,6 +111,42 @@ class FixturePatchManager {
         return highest;
     }
 
+    /*
+     * Many lights at once, told as one change: new ones and other data for patched
+     * ones. A light without an address keeps its own or gets the next free one.
+     * With `only` all other lights are unpatched.
+     */
+    place(entries, { only = false } = {}) {
+        const wanted = new Set(entries.map(e => e.fid));
+        const removed = only ? [...this._fixtures.keys()].filter(fid => !wanted.has(fid)) : [];
+        removed.forEach(fid => this._fixtures.delete(fid));
+
+        let done = null;
+        const waiting = [];
+        const put = (entry) => {
+            const current = this._fixtures.get(entry.fid);
+            const patch = this._createPatch(entry);
+            if (current && this.onSwap && (patch.typeKey !== current.typeKey || patch.modeName !== current.modeName)) done = this.onSwap(current, patch);
+            this._fixtures.set(patch.fid, patch);
+        };
+        entries.forEach(entry => {
+            const next = { ...(this._fixtures.get(entry.fid)?.toJSON() || {}), ...entry };
+            if (next.universe && next.address) put(next); else waiting.push(next);
+        });
+        let at = waiting.length ? this.nextFreeAddress() : null;
+        waiting.forEach(entry => {
+            const size = Math.max(1, this._createPatch({ ...entry, universe: 1, address: 1 }).footprint);
+            if (at.address + size - 1 > 512) at = { universe: at.universe + 1, address: 1 };
+            put({ ...entry, ...at });
+            at = { universe: at.universe, address: at.address + size };
+        });
+
+        this._sort();
+        this._emit('patchChanged', { added: [...wanted] });
+        if (done) done();
+        return { removed, unpatched: waiting.map(e => e.fid) };
+    }
+
     updateFixture(fid, changes) {
         const current = this._fixtures.get(fid);
         if (!current) return null;
@@ -117,11 +155,14 @@ class FixturePatchManager {
         if (next.fid !== fid && this._fixtures.has(next.fid)) throw new Error(`FID ${next.fid} is already used`);
 
         const patch = this._createPatch(next);
+        const swapped = patch.typeKey !== current.typeKey || patch.modeName !== current.modeName;
+        const done = swapped && this.onSwap ? this.onSwap(current, patch) : null;
         this._fixtures.delete(fid);
         this._fixtures.set(patch.fid, patch);
         this._sort();
 
         this._emit('patchChanged', { updated: patch.fid, previousFid: fid });
+        if (done) done();
         return patch;
     }
 
@@ -221,6 +262,19 @@ class FixturePatchManager {
         const mine = new Set(patch.getOccupiedAddresses().map(a => `${a.universe}.${a.address}`));
         return this.getAllFixtures().filter(f => f.fid !== patch.fid &&
             f.getOccupiedAddresses().some(a => mine.has(`${a.universe}.${a.address}`)));
+    }
+
+    /* Every light that shares an address with another one. */
+    overlappingFids() {
+        const owner = new Map();
+        const out = new Set();
+        this._fixtures.forEach(f => f.getOccupiedAddresses().forEach(a => {
+            const key = a.universe * 1000 + a.address;
+            const other = owner.get(key);
+            if (other === undefined) owner.set(key, f.fid);
+            else if (other !== f.fid) out.add(other).add(f.fid);
+        }));
+        return out;
     }
 
     typesToJSON() {

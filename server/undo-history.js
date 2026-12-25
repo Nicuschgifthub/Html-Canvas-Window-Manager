@@ -1,12 +1,14 @@
 /*
  * UndoHistory: Undo / Redo for the programmer, the patch and everything that is
- * stored (presets, groups, cues, effects, fixture grid). The console server
- * hands it the state before and after every change, a step keeps only what is
- * different. Playback, masters, windows and settings are not part of it.
+ * stored (presets, groups, cues, effects, fixture grid, stage objects, parked
+ * lights). The console server hands it the state before and after every change, a
+ * step keeps only what is different. Playback, masters, windows and settings are not part of it, only
+ * the fader level and the assigned keys of a sequence that was deleted or moved
+ * come back with it.
  */
 
 class UndoHistory {
-    static get MEMORY_KEYS() { return ['pools', 'sequences', 'effects', 'fixtureGrid']; }
+    static get MEMORY_KEYS() { return ['pools', 'sequences', 'effects', 'fixtureGrid', 'scenery', 'parked']; }
     static get MAX_STEPS() { return 100; }
     static get MAX_CHARS() { return 40e6; }
     /* Moving a fader or a slider is one step as long as no pause is longer than this. */
@@ -44,12 +46,15 @@ class UndoHistory {
         if (msg.type !== 'call') return null;
         const labels = {
             'PatchManager.patch': 'Patch', 'PatchManager.updateFixture': 'Change fixture', 'PatchManager.removeFixture': 'Unpatch', 'PatchManager.clearPatch': 'Clear patch',
+            'PatchTools.swapType': 'Swap fixture type', 'PatchTools.clone': 'Clone lights', 'PatchTools.renumber': 'Renumber', 'PatchTools.copyData': 'Copy light data', 'PatchTools.setStage': 'Stage position', 'PatchTools.setPlaces': 'Move lights', 'PatchTools.lineUp': 'Stage position', 'PatchTools.importRig': 'Import stage plan',
             'Effects.create': 'New effect', 'Effects.remove': 'Delete effect',
             'Sequences.create': 'New sequence', 'Sequences.remove': 'Delete sequence', 'Sequences.update': 'Change sequence',
             'Sequences.storeCue': 'Store cue', 'Sequences.removeCue': 'Delete cue', 'Sequences.updateCue': 'Change cue',
-            'Pools.store': 'Store preset', 'Pools.setLabel': 'Label'
+            'Pools.store': 'Store preset', 'Pools.setLabel': 'Label',
+            'Scenery.add': 'New stage object', 'Scenery.copy': 'Copy stage object', 'Scenery.remove': 'Delete stage object',
+            'Park.hold': 'Park', 'Park.release': 'Unpark'
         };
-        const byTarget = { Programmer: 'Programmer', Effects: 'Change effect', FixtureGrid: 'Fixture grid', Sequences: 'Change cue', Pools: 'Change preset' };
+        const byTarget = { Programmer: 'Programmer', Effects: 'Change effect', FixtureGrid: 'Fixture grid', Sequences: 'Change cue', Pools: 'Change preset', Scenery: 'Move stage object' };
         const name = `${msg.target}.${msg.method}`;
         const args = Array.isArray(msg.args) ? msg.args : [];
         const moving = name === 'Effects.update' || msg.target === 'Programmer' || name === 'Pools.setPresetValue';
@@ -72,6 +77,8 @@ class UndoHistory {
         step.values = new Map(values.map(([key, a, b]) => [key, [a, b]]));
         step.selection = [before.selection, after.selection];
 
+        step.beside = step.memory.sequences ? UndoHistory._beside(before.memory, after.memory) : [];
+
         this.undone = [];
         const last = this.done[this.done.length - 1];
         if (last && last.moving && step.moving && last.key === step.key && step.at - last.at < UndoHistory.PAUSE_MS) {
@@ -80,6 +87,31 @@ class UndoHistory {
         }
         this.done.push(step);
         this._trim();
+    }
+
+    /* Executor levels and assigned faders / keys that a change of the sequences moved: [store, key, before, after]. */
+    static _beside(before, after) {
+        const list = [];
+        ['executor', 'mapping', 'inputs'].forEach(store => {
+            if (before[store] === after[store]) return;
+            const [a, b] = [before, after].map(memory => UndoHistory._entries(store, memory[store] ? JSON.parse(memory[store]) : {}));
+            new Set([...Object.keys(a), ...Object.keys(b)]).forEach(key => {
+                if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) list.push([store, key, a[key], b[key]]);
+            });
+        });
+        return list;
+    }
+
+    static _entries(store, data) {
+        return store === 'mapping' ? (data.controls = data.controls || {}) : data;
+    }
+
+    static restoreBeside(step, side, memory) {
+        step.beside.forEach(([store, key, ...pair]) => {
+            const entries = UndoHistory._entries(store, memory[store] = memory[store] || {});
+            if (pair[side] === undefined) delete entries[key];
+            else entries[key] = JSON.parse(JSON.stringify(pair[side]));
+        });
     }
 
     static _append(last, step) {

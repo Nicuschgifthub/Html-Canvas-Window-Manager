@@ -18,6 +18,8 @@ class ConsoleLinkClient {
         this._started = false;
         this.lostAt = null;
         this.nextRetryAt = null;
+        this._types = new Map();
+        this._waiting = null;
     }
 
     retryNow() {
@@ -62,6 +64,7 @@ class ConsoleLinkClient {
             const was = this.connected;
             this.connected = false;
             this.ws = null;
+            this._waiting = null;
             this._calls.forEach(({ reject }) => reject(new Error('Console server disconnected')));
             this._calls.clear();
             if (was) {
@@ -104,7 +107,7 @@ class ConsoleLinkClient {
     }
 
     installRemoteMethods() {
-        const objects = { PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences };
+        const objects = { PatchManager, PatchTools, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences, Speed, Scenery, Park };
         Object.entries(REMOTE_API).forEach(([target, methods]) => {
             const obj = objects[target];
             if (!obj) return;
@@ -115,7 +118,7 @@ class ConsoleLinkClient {
                 });
             });
         });
-        ['Show', 'ArtNetNodes', 'Console'].forEach(target => {
+        ['Show', 'ArtNetNodes', 'Inputs', 'Console'].forEach(target => {
             this[target] = {};
             (REMOTE_API[target] || []).forEach(method => {
                 this[target][method] = (...args) => this.call(target, method, args);
@@ -126,11 +129,45 @@ class ConsoleLinkClient {
     _receive(data) {
         if (data instanceof ArrayBuffer) {
             const view = new Uint8Array(data);
-            if (view[0] === 0x44 && typeof DMXOutput !== 'undefined') DMXOutput._onFrame(data);
+            if ((view[0] === 0x44 || view[0] === 0x50) && typeof DMXOutput !== 'undefined') DMXOutput._onFrame(data, view[0] === 0x50);
             return;
         }
         let msg;
         try { msg = JSON.parse(data); } catch (e) { return; }
+        if (this._waiting) this._waiting.push(msg); else this._handle(msg);
+    }
+
+    /* New fixture types are loaded first, the messages behind them wait in line. */
+    async _loadTypes(msg) {
+        const waiting = this._waiting = [];
+        const known = new Map();
+        await Promise.all(Object.values(msg.typeRefs).map(async (hash) => {
+            const type = this._types.get(hash) || await this._fetchType(hash);
+            if (type) known.set(hash, type);
+        }));
+        if (this._waiting !== waiting) return;
+        this._waiting = null;
+        this._types = known;
+        const { typeRefs, ...rest } = msg;
+        this._handle({ ...rest, types: Object.fromEntries(Object.entries(typeRefs).filter(([, hash]) => known.has(hash)).map(([key, hash]) => [key, known.get(hash)])) });
+        while (waiting.length && !this._waiting) this._handle(waiting.shift());
+        if (waiting.length) this._waiting.unshift(...waiting);
+    }
+
+    async _fetchType(hash) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                const res = await fetch(`/api/types/${hash}`);
+                if (res.ok) return await res.json();
+            } catch (e) { /* tried again */ }
+            await new Promise(done => setTimeout(done, 300));
+        }
+        console.error(`Fixture type ${hash} did not arrive from the server`);
+        return null;
+    }
+
+    _handle(msg) {
+        if (msg.typeRefs) { this._loadTypes(msg); return; }
 
         switch (msg.type) {
             case 'hello':
@@ -153,6 +190,9 @@ class ConsoleLinkClient {
             }
             case 'ui':
                 this._emit('ui', msg.request);
+                break;
+            case 'midi':
+                FGMMidi.send(msg.device, msg.data);
                 break;
             case 'status':
                 if (typeof DMXOutput !== 'undefined') DMXOutput._onStatus(msg);
@@ -182,17 +222,22 @@ class ConsoleLinkClient {
 
         const mem = msg.full ? null : (msg.memory || {});
         if (msg.full || 'effects' in mem) Effects.notify();
+        if (msg.full || 'speedGroups' in mem) Speed.notify();
         if (msg.full || 'fixtureGrid' in mem) FixtureGrid.notify();
+        if (msg.full || 'scenery' in mem) Scenery.notify();
+        if (msg.full || 'parked' in mem) Park.notify();
         if (msg.full || 'mapping' in mem) Mapping.notify('mapping');
         else if ('controlValues' in mem) Mapping.notify('values');
         if (msg.full || 'pools' in mem) Pools._emit('changed', { reason: 'server' });
         if (msg.full || 'sequences' in mem) Sequences.notify();
 
-        if (msg.full) FGMShowHandler.applyLayout(msg.show.pages ? msg.show.pages.content : {}, true);
-        else if (msg.pages) FGMShowHandler.applyLayout(msg.pages, false);
+        if (msg.full) FGMShowHandler.applyLayout(FGMShowHandler.getPages(), true);
+        else if (msg.pages || msg.layouts) FGMShowHandler.layoutsChanged(msg);
 
+        if (msg.show && !msg.full && msg.show.hcwSettings) FGMShowHandler.getHCWClass().setGrid(FGMShowHandler.getHCWSettings());
         if (msg.show && 'pageNames' in msg.show) FGMShowHandler.applyPageNames();
         if (msg.show && msg.show.settings && typeof DMXOutput !== 'undefined') DMXOutput._emit('settings', DMXOutput.getSettings());
+        if (msg.show && msg.show.settings) FGMFixtureSheet.queueRefresh();
 
         if (msg.full) {
             const first = !this.ready;

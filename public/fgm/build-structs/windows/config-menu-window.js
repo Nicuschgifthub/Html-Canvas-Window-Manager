@@ -13,7 +13,9 @@ _DEFS_STORE.add('window-config-menu', () => {
             new HCWPreset().setLabel("Effects").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openEffects: {} }),
             new HCWPreset().setLabel("Output").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openOutput: {} }),
             new HCWPreset().setLabel("Nodes").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openNodes: {} }),
+            new HCWPreset().setLabel("Inputs").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openInputs: {} }),
             new HCWPreset().setLabel("Show").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openShowPanel: {} }),
+            new HCWPreset().setLabel("Show Settings").setDefaultColor(GS.FIELDS.PRESETS.DEFAULT_COLOR).setData({ _openShowSettings: {} }),
         );
 
     return new HCWWindow({ x: 100, y: 0, sx: 400, sy: 300 })

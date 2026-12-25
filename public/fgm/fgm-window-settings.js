@@ -10,7 +10,7 @@ class FGMWindowSettings {
         const targetContext = targetWindow.getContextField();
         const currentType = targetContext.getType();
 
-        const rawDefinitions = FGMBuildStructs.build('window-settings', { targetContext });
+        const rawDefinitions = FGMBuildStructs.build('window-settings', { targetContext, targetWindow });
 
         rawDefinitions.forEach(def => {
             if (!def._isNumeric) return;
@@ -114,7 +114,7 @@ class FGMWindowSettings {
 
         if (GlobalActionType !== GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_PRESS) {
             if (GlobalActionType == GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_ADD) {
-                FGMMapping.remove(targetContext.getLocationId());
+                if (!FGMShowHandler.usedOnOtherScreen(targetContext.getLocationId())) FGMMapping.remove(targetContext.getLocationId());
                 HCWDB.removeWindowByWindowId(targetWindow.getId());
             }
             HCWDB.removeWindowByWindowId(settingsWindow.getId());
@@ -176,7 +176,39 @@ class FGMWindowSettings {
         return this.settingsLoop(data);
     }
 
+    static _choosePage(title, current) {
+        const always = GLOBAL_CORE.DEFS.PAGES.SHOW_ALWAYS;
+        return FGMModal.choose({
+            title,
+            options: [always, ...Array.from({ length: 51 }, (_, i) => i)]
+                .map(n => ({ label: FGMShowHandler.pageName(n), value: n, selected: n === current }))
+        });
+    }
+
+    static async moveToPage(window) {
+        const page = await this._choosePage(`"${window.getContextField().getLabel()}" goes to…`, window.getPageId());
+        if (page !== null && page !== window.getPageId()) HCWWindow.putOnPage(window, page);
+    }
+
+    /* The copy is a control of its own, with the same assignment. */
+    static async copyToPage(window) {
+        const field = window.getContextField();
+        const page = await this._choosePage(`Copy "${field.getLabel()}" to…`, null);
+        if (page === null) return;
+        const copy = HCWFactory.reconstruct(HCWFactory.serialize(window));
+        const locationId = HCWDB.generateNextLocationId();
+        copy.setId(HCWDB.generateNextWindowId()).setHidden(true, false);
+        copy.getContextField().setLocationId(locationId);
+        HCWWindow.putOnPage(copy, page);
+        HCWDB.addWindows([copy]);
+        const assignment = FGMMapping.get(field.getLocationId());
+        if (assignment) await FGMMapping.set(locationId, JSON.parse(JSON.stringify(assignment)));
+        else FGMMapping.refreshField(copy.getContextField(), true);
+        this._copied = { of: window.getId(), page };
+    }
+
     static async windowEdgeClicked(window) {
+        this._copied = null;
         FGMShowHandler.setPageEmpty();
         const data = await this.openAndAwaitWindowSettings(window);
         this.settingsLoop(data);

@@ -17,14 +17,11 @@ class HCWNumberField extends HCWBaseField {
         this.displayHeight = 40;
         this.gap = 4;
 
-        this.keys = [
-            ['7', '8', '9'],
-            ['4', '5', '6'],
-            ['1', '2', '3'],
-            ['.', '0', ','],
-            ['<=', 'C', 'ENTER'],
-            ['<', '>']
-        ];
+        /* Set when the numpad asks for a value instead of the keyboard (FGMKeyboardInteraction). */
+        this.asKeyboard = false;
+        this.anyText = false;
+        this.allSelected = false;
+        this.keys = HCWNumberField.LAYOUTS.number;
 
         this.physicalShiftDown = false;
 
@@ -52,8 +49,36 @@ class HCWNumberField extends HCWBaseField {
         this._pressedKey = null;
     }
 
+    static get LAYOUTS() {
+        const digits = [['7', '8', '9'], ['4', '5', '6'], ['1', '2', '3']];
+        return {
+            number: [...digits, ['.', '0', '-'], ['<=', 'C', 'ENTER'], ['<', '>']],
+            lights: [...digits, ['+', '0', '-'], ['THRU'], ['<=', 'C', 'ENTER'], ['<', '>']],
+            times: [...digits, ['.', '0', 'THRU'], ['<=', 'C', 'ENTER'], ['<', '>']]
+        };
+    }
+
     getType() {
         return GLOBAL_TYPES.CONTEXT_FIELDS.NUMBER_KEYPAD;
+    }
+
+    setKeys(layout) {
+        this.keys = HCWNumberField.LAYOUTS[layout] || HCWNumberField.LAYOUTS.number;
+        this.anyText = layout === 'lights' || layout === 'times';
+        this.asKeyboard = true;
+        return this;
+    }
+
+    /* The next key replaces the whole value. */
+    selectAll() {
+        this.allSelected = this.value.length > 0;
+        return this;
+    }
+
+    setTextColor(color) {
+        this.renderProps.colors.displayText = color;
+        this.updateFrame();
+        return this;
     }
 
     setValue(val) {
@@ -64,7 +89,19 @@ class HCWNumberField extends HCWBaseField {
     }
 
     _handleInput(key) {
-        const NUM_ACTIONS = GLOBAL_TYPES.ACTIONS.NUMPAD_UPDATES;
+        const K = GLOBAL_TYPES.ACTIONS.KEYBOARD_UPDATES;
+        const NUM_ACTIONS = this.asKeyboard ? {
+            KEY_PRESSED: K.KEY_PRESSED, ENTER_PRESSED: K.ENTER_PRESSED, CLEAR_PRESSED: K.DELETE_ALL_PRESSED,
+            BACKSPACE_PRESSED: K.BACKSPACE_PRESSED, ARROW_LEFT_PRESSED: K.ARROW_LEFT_PRESSED, ARROW_RIGHT_PRESSED: K.ARROW_RIGHT_PRESSED
+        } : GLOBAL_TYPES.ACTIONS.NUMPAD_UPDATES;
+        const char = key === 'THRU' ? ' Thru ' : key === ',' && !this.anyText ? '.' : key;
+        const types = key === 'THRU' || /^[0-9.-]$/.test(char) || (this.anyText && key.length === 1 && !['<', '>', 'C'].includes(key));
+        const moves = { ArrowLeft: 0, '<': 0, ArrowRight: this.value.length, '>': this.value.length }[key];
+        if (this.allSelected && (types || moves !== undefined || ['C', '<=', 'Backspace', 'Delete'].includes(key))) {
+            this.allSelected = false;
+            if (moves === undefined) this.value = '';
+            this.cursorPos = moves === undefined ? 0 : moves;
+        }
         let actionTriggered = NUM_ACTIONS.KEY_PRESSED;
 
         if (key === 'ENTER' || key === 'Enter') {
@@ -85,12 +122,9 @@ class HCWNumberField extends HCWBaseField {
         } else if (key === 'ArrowRight' || key === '>') {
             actionTriggered = NUM_ACTIONS.ARROW_RIGHT_PRESSED;
             this.cursorPos = Math.min(this.value.length, this.cursorPos + 1);
-        } else {
-            const char = (key === ',') ? '.' : key;
-            if (/^[0-9.]$/.test(char) || (key.length === 1 && !isNaN(key))) {
-                this.value = this.value.slice(0, this.cursorPos) + char + this.value.slice(this.cursorPos);
-                this.cursorPos++;
-            }
+        } else if (types) {
+            this.value = this.value.slice(0, this.cursorPos) + char + this.value.slice(this.cursorPos);
+            this.cursorPos += char.length;
         }
 
         this.emitAction(actionTriggered, {
@@ -110,6 +144,7 @@ class HCWNumberField extends HCWBaseField {
 
             const da = this.renderProps.displayArea;
             if (da && mouseX >= da.x && mouseX <= da.x + da.w && mouseY >= da.y && mouseY <= da.y + da.h) {
+                this.allSelected = false;
                 this._setCursorByClick(mouseX);
                 this.updateFrame();
                 return;
@@ -202,6 +237,12 @@ class HCWNumberField extends HCWBaseField {
 
         const textX = x + sx - 15;
         const textY = displayY + 28;
+        if (this.allSelected) {
+            const w = Math.min(daW - 10, ctx.measureText(this.value).width);
+            ctx.fillStyle = GS.PALETTE.KEY_SPECIAL;
+            ctx.fillRect(textX - w - 3, displayY + 6, w + 6, daH - 12);
+            ctx.fillStyle = this.renderProps.colors.displayText;
+        }
         ctx.fillText(this.value, textX, textY);
 
         const fullTextWidth = ctx.measureText(this.value).width;
@@ -258,7 +299,7 @@ class HCWNumberField extends HCWBaseField {
                 ctx.fillStyle = (key === 'ENTER') ? GS.PALETTE.ACCENT_GREEN : this.renderProps.colors.keyText;
                 ctx.font = (key === 'ENTER') ? GS.FONTS.TITLE : GS.FONTS.HEADER;
                 ctx.textAlign = "center";
-                ctx.fillText(key, btnX + (colW / 2), rowY + (rowH / 2) + 6);
+                ctx.fillText({ '<=': '⌫', '<': '←', '>': '→' }[key] || key, btnX + (colW / 2), rowY + (rowH / 2) + 6);
 
                 this.renderProps.buttons.push({ key, x: btnX, y: rowY, w: colW, h: rowH });
             });

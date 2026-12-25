@@ -271,217 +271,268 @@ class HCWBackgroundActions {
     }
 }
 
+/*
+ * Every finger (and the mouse) is a pointer of its own and drives what it
+ * touched: a field, a window or the background. So two faders move at once. A
+ * second finger on the same field pinches it when the field can do that,
+ * otherwise it takes over. The middle mouse button looks around in a field that
+ * can do that, whatever else is going on.
+ */
 class HCWTouch {
-    static _eventMouseToCords(e) {
+    /* Held this long without moving = edit, like a right click. */
+    static get HOLD_MS() { return 600; }
+    /* A finger shakes: up to this many px it did not move. */
+    static get HOLD_SLOP() { return 8; }
+    /* Two fingers turn when they were twisted this far (radians), they never pinch quite straight. */
+    static get TWIST_SLOP() { return 0.2; }
+
+    static _pointers = new Map();
+    static _pinch = null;
+    /* The middle button: { field, x, y }. */
+    static _look = null;
+
+    static _toCanvas(point) {
         const rect = HCW.canvas.getBoundingClientRect();
-        const scaleX = HCW.canvas.width / rect.width;
-        const scaleY = HCW.canvas.height / rect.height;
-
-        let clientX, clientY;
-
-        if (e.touches && e.touches.length > 0) {
-            clientX = e.touches[0].clientX;
-            clientY = e.touches[0].clientY;
-        } else if (e.changedTouches && e.changedTouches.length > 0) {
-            clientX = e.changedTouches[0].clientX;
-            clientY = e.changedTouches[0].clientY;
-        } else {
-            clientX = e.clientX;
-            clientY = e.clientY;
-        }
-
-        const mouseX = (clientX - rect.left) * scaleX;
-        const mouseY = (clientY - rect.top) * scaleY;
-
-        return { mouseX, mouseY };
+        return {
+            mouseX: (point.clientX - rect.left) * HCW.canvas.width / rect.width,
+            mouseY: (point.clientY - rect.top) * HCW.canvas.height / rect.height
+        };
     }
 
-    static _handleMouseDown(e) {
-        e.preventDefault();
-        const { mouseX, mouseY } = HCWTouch._eventMouseToCords(e);
+    /* Somebody holds this field right now, so no feedback may move it. */
+    static isHeld(field) {
+        return this._of(field).length > 0;
+    }
 
+    static _of(field) {
+        return [...this._pointers.values()].filter(p => p.field === field);
+    }
+
+    static _down(id, mouseX, mouseY, shiftKey = false) {
+        if (this._pointers.has(id)) this._up(id);
         const windowParts = HCWInteraction.getWindowPartByCords(mouseX, mouseY);
+        const { field } = HCWInteraction.getContextHitByCords(mouseX, mouseY);
+        const pointer = { id, kind: 'none', window: windowParts.window, field: null, x: mouseX, y: mouseY, startX: mouseX, startY: mouseY, timer: null };
+        if (windowParts.window) HCWDB.bringToFront(windowParts.window);
 
-        if (windowParts.window) {
-            HCWDB.bringToFront(windowParts.window);
-            HCW.pointer._windowPressCandidate = windowParts.window;
-            HCW.pointer._windowPressStartX = mouseX;
-            HCW.pointer._windowPressStartY = mouseY;
+        if (field) {
+            const [other] = this._of(field);
+            HCW.pointer.focusedField = field;
+            if (other && field.canPinch) {
+                this._startPinch(field, other, pointer);
+            } else {
+                if (other) this._letGo(other);
+                pointer.kind = 'field';
+                pointer.field = field;
+                pointer.timer = setTimeout(() => this._holding(pointer), this.HOLD_MS);
+                field._interaction({ type: 'mousedown', mouseX, mouseY, shiftKey });
+            }
+        } else if (![...this._pointers.values()].some(p => p.kind === 'window' || p.kind === 'background')) {
+            pointer.kind = windowParts.window ? 'window' : 'background';
+            if (windowParts.window) this._grabWindow(windowParts, mouseX, mouseY);
+            else HCWBackgroundActions.backgroundClickStart(mouseX, mouseY);
         }
-
-        if (HCWInteraction.touchZoneTop(windowParts) && !HCWInteraction.touchZoneRight(windowParts)) {
-            HCWWindowActions.moveStart(windowParts.window, mouseX, mouseY);
-        }
-
-        if (!HCWInteraction.touchZoneTop(windowParts) && HCWInteraction.touchZoneRight(windowParts) && !HCWInteraction.touchZoneBottom(windowParts)) {
-            HCWWindowActions.rightResize.start(windowParts.window, mouseX, mouseY);
-        }
-
-        if (HCWInteraction.touchZoneBottom(windowParts) && HCWInteraction.touchZoneRight(windowParts)) {
-            HCWWindowActions.multiResize.start(windowParts.window, mouseX, mouseY);
-        }
-
-        if (HCWInteraction.touchZoneBottom(windowParts) && !HCWInteraction.touchZoneRight(windowParts) && !HCWInteraction.touchZoneLeft(windowParts)) {
-            HCWWindowActions.downResize.start(windowParts.window, mouseX, mouseY);
-        }
-
-        const contextHit = HCWInteraction.getContextHitByCords(mouseX, mouseY);
-        if (contextHit.field) {
-            HCW.pointer.contextdrag = true;
-            HCW.pointer.contextwindow = contextHit.field;
-            HCW.pointer.focusedField = contextHit.field;
-            contextHit.field._interaction({ type: 'mousedown', mouseX, mouseY });
-        } else if (!windowParts.window) {
-            HCWBackgroundActions.backgroundClickStart(mouseX, mouseY);
-        }
-
-        HCWRender.updateFrame();
+        this._pointers.set(id, pointer);
     }
 
-    static _handleMouseMove(e) {
-        e.preventDefault();
-
-        if (e.touches && e.touches.length === 2) {
-            const rect = HCW.canvas.getBoundingClientRect();
-            const scaleX = HCW.canvas.width / rect.width;
-            const scaleY = HCW.canvas.height / rect.height;
-
-            const t1 = e.touches[0];
-            const t2 = e.touches[1];
-            const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
-
-            const midX = ((t1.clientX + t2.clientX) / 2 - rect.left) * scaleX;
-            const midY = ((t1.clientY + t2.clientY) / 2 - rect.top) * scaleY;
-
-            if (HCWTouch._lastPinchDist && HCWTouch._lastPinchDist > 0) {
-                const ratio = dist / HCWTouch._lastPinchDist;
-                const contextHit = HCWInteraction.getContextHitByCords(midX, midY);
-                if (contextHit.field && typeof contextHit.field._interaction === 'function') {
-                    contextHit.field._interaction({ type: 'pinch', ratio, distDelta: dist - HCWTouch._lastPinchDist });
-                }
-            }
-            HCWTouch._lastPinchDist = dist;
-            HCWRender.updateFrame();
-            return;
-        } else {
-            HCWTouch._lastPinchDist = null;
-        }
-
-        const { mouseX, mouseY } = HCWTouch._eventMouseToCords(e);
-
-        if (HCWWindowActions.getMovingWindow()) {
-            HCWWindowActions.moveMove(mouseX, mouseY);
-        }
-
-        if (HCWWindowActions.getRightResizeWindow()) {
-            HCWWindowActions.rightResize.move(mouseX, mouseY);
-        }
-
-        if (HCWWindowActions.getMultiResizeWindow()) {
-            HCWWindowActions.multiResize.move(mouseX, mouseY);
-        }
-
-        if (HCWWindowActions.getDownResizeWindow()) {
-            HCWWindowActions.downResize.move(mouseX, mouseY);
-        }
-
-        if (HCW.pointer.contextdrag && HCW.pointer.contextwindow) {
-            HCW.pointer.contextwindow._interaction({ type: 'mousemove', mouseX, mouseY });
-        }
-
-        if (HCWBackgroundActions.backgroundPressed()) {
-            HCWBackgroundActions.backgroundMouseMove(mouseX, mouseY);
-        }
-
-        HCWRender.updateFrame();
+    static _grabWindow(parts, mouseX, mouseY) {
+        const top = HCWInteraction.touchZoneTop(parts), bottom = HCWInteraction.touchZoneBottom(parts);
+        const left = HCWInteraction.touchZoneLeft(parts), right = HCWInteraction.touchZoneRight(parts);
+        if (top && !right) HCWWindowActions.moveStart(parts.window, mouseX, mouseY);
+        else if (right && bottom) HCWWindowActions.multiResize.start(parts.window, mouseX, mouseY);
+        else if (right && !top) HCWWindowActions.rightResize.start(parts.window, mouseX, mouseY);
+        else if (bottom && !left) HCWWindowActions.downResize.start(parts.window, mouseX, mouseY);
     }
 
-    static _handleMouseUp(e) {
-        if (e.target === HCW.canvas) e.preventDefault();
-        HCWTouch._lastPinchDist = null;
+    static _move(id, mouseX, mouseY) {
+        const pointer = this._pointers.get(id);
+        if (!pointer) return;
+        pointer.x = mouseX;
+        pointer.y = mouseY;
+        if (pointer.timer && Math.hypot(mouseX - pointer.startX, mouseY - pointer.startY) > this.HOLD_SLOP) this._stopTimer(pointer);
 
-        if (HCWWindowActions.getMovingWindow()) {
-            const win = HCWWindowActions.getMovingWindow();
-            HCWWindowActions.moveEnd();
-            if (typeof HCWWindow !== 'undefined' && typeof HCWWindow.resolveCollisions === 'function') {
-                HCWWindow.resolveCollisions(win);
-            }
+        if (pointer.kind === 'field') pointer.field._interaction({ type: 'mousemove', mouseX, mouseY });
+        else if (pointer.kind === 'pinch') this._pinch.moved = true;
+        else if (pointer.kind === 'background') HCWBackgroundActions.backgroundMouseMove(mouseX, mouseY);
+        else if (pointer.kind === 'window') {
+            if (HCWWindowActions.getMovingWindow()) HCWWindowActions.moveMove(mouseX, mouseY);
+            if (HCWWindowActions.getRightResizeWindow()) HCWWindowActions.rightResize.move(mouseX, mouseY);
+            if (HCWWindowActions.getMultiResizeWindow()) HCWWindowActions.multiResize.move(mouseX, mouseY);
+            if (HCWWindowActions.getDownResizeWindow()) HCWWindowActions.downResize.move(mouseX, mouseY);
         }
-
-        if (HCWWindowActions.getRightResizeWindow()) {
-            const win = HCWWindowActions.getRightResizeWindow();
-            HCWWindowActions.rightResize.end();
-            if (typeof HCWWindow !== 'undefined' && typeof HCWWindow.resolveCollisions === 'function') {
-                HCWWindow.resolveCollisions(win);
-            }
-        }
-
-        if (HCWWindowActions.getMultiResizeWindow()) {
-            const win = HCWWindowActions.getMultiResizeWindow();
-            HCWWindowActions.multiResize.end();
-            if (typeof HCWWindow !== 'undefined' && typeof HCWWindow.resolveCollisions === 'function') {
-                HCWWindow.resolveCollisions(win);
-            }
-        }
-
-        if (HCWWindowActions.getDownResizeWindow()) {
-            const win = HCWWindowActions.getDownResizeWindow();
-            HCWWindowActions.downResize.end();
-            if (typeof HCWWindow !== 'undefined' && typeof HCWWindow.resolveCollisions === 'function') {
-                HCWWindow.resolveCollisions(win);
-            }
-        }
-
-        if (HCW.pointer._windowPressCandidate) {
-            const { mouseX, mouseY } = HCWTouch._eventMouseToCords(e);
-            const dist = Math.sqrt(Math.pow(mouseX - HCW.pointer._windowPressStartX, 2) + Math.pow(mouseY - HCW.pointer._windowPressStartY, 2));
-
-            if (dist < 5) {
-                const contextHit = HCWInteraction.getContextHitByCords(mouseX, mouseY);
-                if (!contextHit.field) {
-                    FGMEvents.onAction(GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED, { window: HCW.pointer._windowPressCandidate });
-                }
-            }
-            HCW.pointer._windowPressCandidate = null;
-        }
-
-        if (HCW.pointer.contextdrag && HCW.pointer.contextwindow) {
-            HCW.pointer.contextwindow._interaction({ type: 'mouseup' });
-            HCW.pointer.contextdrag = false;
-            HCW.pointer.contextwindow = null;
-        }
-
-        if (HCWBackgroundActions.backgroundPressed()) HCWBackgroundActions.backgroundClickEnd();
-
-        HCWRender.updateFrame();
     }
 
-    static _cancelPointer() {
+    static _up(id) {
+        const pointer = this._pointers.get(id);
+        if (!pointer) return;
+        const { kind, window } = pointer;
+        if (kind === 'field') this._letGo(pointer);
+        else if (kind === 'pinch') this._endPinch();
+        this._pointers.delete(id);
+
+        if (kind === 'background') HCWBackgroundActions.backgroundClickEnd();
+        else if (kind === 'window') {
+            const changed = this._dropWindow();
+            if (changed) HCWWindow.resolveCollisions(changed);
+            if (Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) < 5) {
+                FGMEvents.onAction(GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED, { window });
+            }
+        }
+    }
+
+    static _dropWindow() {
+        const window = HCWWindowActions.getMovingWindow() || HCWWindowActions.getRightResizeWindow()
+            || HCWWindowActions.getMultiResizeWindow() || HCWWindowActions.getDownResizeWindow();
         if (HCWWindowActions.getMovingWindow()) HCWWindowActions.moveEnd();
         if (HCWWindowActions.getRightResizeWindow()) HCWWindowActions.rightResize.end();
         if (HCWWindowActions.getMultiResizeWindow()) HCWWindowActions.multiResize.end();
         if (HCWWindowActions.getDownResizeWindow()) HCWWindowActions.downResize.end();
-        HCW.pointer._windowPressCandidate = null;
-        if (HCW.pointer.contextdrag && HCW.pointer.contextwindow) {
-            HCW.pointer.contextwindow._interaction({ type: 'mouseup' });
-        }
-        HCW.pointer.contextdrag = false;
-        HCW.pointer.contextwindow = null;
-        HCW.pointer.backgroundPress = false;
-        HCW.pointer.backgroundDragDraw = false;
-        HCW.pointer.backgroundDragSizeX = 0;
-        HCW.pointer.backgroundDragSizeY = 0;
-        HCWTouch._lastPinchDist = null;
+        return window;
+    }
+
+    static _stopTimer(pointer) {
+        clearTimeout(pointer.timer);
+        pointer.timer = null;
+    }
+
+    /* The finger leaves its field. `cancel`: whatever it was about to press does not happen. */
+    static _letGo(pointer, cancel = false) {
+        const { field } = pointer;
+        this._stopTimer(pointer);
+        if (cancel) field.cancelPress();
+        else field._interaction({ type: 'mouseup' });
+        pointer.kind = 'none';
+        pointer.field = null;
+    }
+
+    static _startPinch(field, first, second) {
+        if (this._pinch) return;
+        this._letGo(first, true);
+        [first, second].forEach(p => { p.kind = 'pinch'; p.field = field; });
+        this._pinch = { field, a: first, b: second, twisted: 0, ...this._between(first, second) };
+    }
+
+    static _between(a, b) {
+        return { dist: Math.hypot(a.x - b.x, a.y - b.y), midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+    }
+
+    static _movePinch() {
+        const { field, a, b, dist, midX, midY, angle } = this._pinch;
+        const now = this._between(a, b);
+        const by = Math.atan2(Math.sin(now.angle - angle), Math.cos(now.angle - angle));
+        const turn = this._pinch.turns ? by : 0;
+        Object.assign(this._pinch, now, { moved: false });
+        this._pinch.twisted += by;
+        if (Math.abs(this._pinch.twisted) > this.TWIST_SLOP) this._pinch.turns = true;
+        if (dist > 0) field._interaction({ type: 'pinch', ratio: now.dist / dist, distDelta: now.dist - dist, dx: now.midX - midX, dy: now.midY - midY, midX: now.midX, midY: now.midY, turn });
+    }
+
+    static _endPinch() {
+        [this._pinch.a, this._pinch.b].forEach(p => { p.kind = 'none'; p.field = null; });
+        this._pinch = null;
+    }
+
+    /* The middle button went down: Shift slides, Ctrl zooms, without a key it turns. */
+    static _startLook(e) {
+        const { mouseX, mouseY } = this._toCanvas(e);
+        const { field } = HCWInteraction.getContextHitByCords(mouseX, mouseY);
+        this._look = field && field.canLook ? { field, x: mouseX, y: mouseY } : null;
+        return !!this._look;
+    }
+
+    static _moveLook(e) {
+        /* Let go outside of the browser. */
+        if (!(e.buttons & 4)) { this._endLook(); return; }
+        const { mouseX, mouseY } = this._toCanvas(e);
+        const { field, x, y } = this._look;
+        Object.assign(this._look, { x: mouseX, y: mouseY });
+        field._interaction({ type: 'look', dx: mouseX - x, dy: mouseY - y, how: e.shiftKey ? 'slide' : e.ctrlKey || e.metaKey ? 'zoom' : 'turn' });
+    }
+
+    static _endLook() {
+        if (!this._look) return;
+        const { field } = this._look;
+        this._look = null;
+        field._interaction({ type: 'lookend' });
+    }
+
+    static _holding(pointer) {
+        pointer.timer = null;
+        if (pointer.kind !== 'field') return;
+        const edit = this._editAction(pointer.window, pointer.field, pointer.startX, pointer.startY, false);
+        if (!edit) return;
+        this._letGo(pointer, true);
+        edit();
+        HCWRender.updateFrame();
+    }
+
+    /*
+     * What a long press or right click edits: what the field offers there, or the
+     * window (long press only on the title, so nobody loses a fader while holding it).
+     */
+    static _editAction(window, field, x, y, anywhere) {
+        const own = field ? field.holdAction(x, y, anywhere) : null;
+        if (own) return own;
+        const { CLICKED } = GLOBAL_TYPES.ACTIONS.WINDOW;
+        if (!window || window.getPageId() === GLOBAL_CORE.DEFS.PAGES.EMPTY || GlobalInterrupter.hasEventWaiting(CLICKED)) return null;
+        if (!anywhere && !(field && y < field.renderProps.startY + field.holdTitleHeight)) return null;
+        return () => FGMEvents.onAction(CLICKED, { window });
+    }
+
+    /* The page lost the pointers: everything stays where it is, nothing gets pressed. */
+    static _cancelPointers(ids = [...this._pointers.keys()]) {
+        ids.forEach(id => {
+            const pointer = this._pointers.get(id);
+            if (!pointer) return;
+            if (pointer.kind === 'field') this._letGo(pointer, true);
+            else if (pointer.kind === 'pinch') this._endPinch();
+            else if (pointer.kind === 'window') this._dropWindow();
+            else if (pointer.kind === 'background') {
+                Object.assign(HCW.pointer, { backgroundPress: false, backgroundDragDraw: false, backgroundDragSizeX: 0, backgroundDragSizeY: 0 });
+            }
+            this._pointers.delete(id);
+        });
+        HCWRender.updateFrame();
+    }
+
+    static _mouse(e, action) {
+        const { mouseX, mouseY } = this._toCanvas(e);
+        this[action]('mouse', mouseX, mouseY, e.shiftKey);
+        HCWRender.updateFrame();
+    }
+
+    static _touches(e, action) {
+        e.preventDefault();
+        [...e.changedTouches].forEach(t => {
+            const { mouseX, mouseY } = this._toCanvas(t);
+            this[action](t.identifier, mouseX, mouseY);
+        });
+        /* Both fingers first, one alone would look like a twist. */
+        if (this._pinch && this._pinch.moved) this._movePinch();
+        HCWRender.updateFrame();
+    }
+
+    static _handleContextMenu(e) {
+        e.preventDefault();
+        /* The right button while the left one drags something in there: give it up. */
+        const held = this._pointers.get('mouse');
+        if (held && held.kind === 'field' && held.field.canLook) { this._letGo(held, true); HCWRender.updateFrame(); }
+        if (this._pointers.size) return;
+        const { mouseX, mouseY } = this._toCanvas(e);
+        const window = HCWInteraction.topWindowAt(mouseX, mouseY);
+        const { field } = HCWInteraction.getContextHitByCords(mouseX, mouseY);
+        const edit = this._editAction(window, field, mouseX, mouseY, true);
+        if (edit) edit();
         HCWRender.updateFrame();
     }
 
     static _handleWheel(e) {
         e.preventDefault();
-        const { mouseX, mouseY } = HCWTouch._eventMouseToCords(e);
+        const { mouseX, mouseY } = HCWTouch._toCanvas(e);
 
         const contextHit = HCWInteraction.getContextHitByCords(mouseX, mouseY);
         if (contextHit.field) {
-            contextHit.field._interaction({ type: 'scroll', deltaY: e.deltaY, deltaX: e.deltaX });
+            contextHit.field._interaction({ type: 'scroll', deltaY: e.deltaY, deltaX: e.deltaX, mouseX, mouseY, ctrlKey: e.ctrlKey });
             HCWRender.updateFrame();
         }
     }
@@ -552,6 +603,11 @@ class HCWTouch {
             return;
         }
 
+        if (name.endsWith('.mvr')) {
+            FGMMvrImport.dropped(file).catch(err => console.error('MVR import failed:', err));
+            return;
+        }
+
         if (typeof FGMShowHandler !== 'undefined' && typeof FGMShowHandler.importShowFromFile === 'function') {
             FGMShowHandler.importShowFromFile(file).then(show => {
                 console.log(`%c Show File Loaded Successfully: ${file.name}`, 'background: #00ff95; color: #000; font-size: 14px; font-weight: bold; padding: 4px 8px; border-radius: 4px;');
@@ -562,11 +618,23 @@ class HCWTouch {
     }
 
     static setupListener() {
-        HCW.canvas.addEventListener('mousedown', this._handleMouseDown);
-        HCW.canvas.addEventListener('mousemove', this._handleMouseMove);
-
-        window.addEventListener('mouseup', this._handleMouseUp);
-        window.addEventListener('blur', () => this._cancelPointer());
+        HCW.canvas.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            if (e.button === 0) this._mouse(e, '_down');
+            else if (e.button === 1) this._startLook(e);
+        });
+        HCW.canvas.addEventListener('mousemove', (e) => {
+            e.preventDefault();
+            if (this._look) this._moveLook(e);
+            this._mouse(e, '_move');
+        });
+        window.addEventListener('mouseup', (e) => {
+            if (e.target === HCW.canvas) e.preventDefault();
+            if (e.button === 0) this._mouse(e, '_up');
+            else if (e.button === 1) this._endLook();
+        });
+        window.addEventListener('blur', () => { this._endLook(); this._cancelPointers(); });
+        HCW.canvas.addEventListener('contextmenu', (e) => this._handleContextMenu(e));
         HCW.canvas.addEventListener('wheel', this._handleWheel);
 
         HCW.canvas.addEventListener('dragover', this._handleDragOver);
@@ -578,9 +646,9 @@ class HCWTouch {
         window.addEventListener('keydown', this._handleKeyDown.bind(this));
         window.addEventListener('keyup', this._handleKeyUp.bind(this));
 
-        HCW.canvas.addEventListener('touchstart', this._handleMouseDown);
-        HCW.canvas.addEventListener('touchmove', this._handleMouseMove);
-        HCW.canvas.addEventListener('touchend', this._handleMouseUp);
-        HCW.canvas.addEventListener('touchcancel', () => this._cancelPointer());
+        HCW.canvas.addEventListener('touchstart', (e) => this._touches(e, '_down'), { passive: false });
+        HCW.canvas.addEventListener('touchmove', (e) => this._touches(e, '_move'), { passive: false });
+        HCW.canvas.addEventListener('touchend', (e) => this._touches(e, '_up'), { passive: false });
+        HCW.canvas.addEventListener('touchcancel', (e) => this._cancelPointers([...e.changedTouches].map(t => t.identifier)));
     }
 }

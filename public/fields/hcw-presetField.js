@@ -13,6 +13,7 @@ class HCWPreset {
         this.defaultColor = null;
         this.data = null;
         this.progress = null;
+        this.art = null;
         this.parentField = null;
         this.flashing = false;
         this.selectionState = 0;
@@ -38,6 +39,8 @@ class HCWPreset {
     setDefaultColor(color) { this.defaultColor = color; return this; }
     setData(data) { this.data = data; return this; }
     setProgress(progress) { this.progress = progress; return this; }
+    /* A picture on the tile: { image } = a URL, { dots: [{ x, y }] } = places from 0 to 1 in a square. */
+    setArt(art) { this.art = art; return this; }
     setParentField(field) { this.parentField = field; return this; }
     setFlashing(flashing) { this.flashing = flashing; return this; }
 
@@ -61,6 +64,7 @@ class HCWPreset {
     toJSON() {
         const copy = { ...this };
         delete copy.parentField;
+        delete copy.art;
         return copy;
     }
 
@@ -116,7 +120,8 @@ class HCWPresetField extends HCWBaseField {
 
     toJSON() {
         const copy = super.toJSON();
-        copy.presets = this.presets.map(p => p.toJSON());
+        /* The page makes the tiles itself, from the assignment or the menu. */
+        delete copy.presets;
         return copy;
     }
 
@@ -256,6 +261,18 @@ class HCWPresetField extends HCWBaseField {
         }
     }
 
+    get holdTitleHeight() { return this.headerHeight; }
+
+    holdAction(x, y) {
+        /* Store, Delete … wait for a tap: a slow one still counts. */
+        if (Pools.armed) return null;
+        const hit = y > this.renderProps.startY + this.headerHeight ? this._findHitItem(x, y) : null;
+        const preset = hit && this.presets[hit.index];
+        const data = preset && preset.getData();
+        if (!data || !(data._poolSlot || data._pageChangeTo !== undefined)) return null;
+        return () => this.emitAction(GLOBAL_TYPES.ACTIONS.PRESET_HOLD, { preset, presetData: data });
+    }
+
     _findHitItem(x, y) {
         return this.renderProps.visibleItems.find(item =>
             x >= item.x && x <= item.x + item.w &&
@@ -275,31 +292,57 @@ class HCWPresetField extends HCWBaseField {
         }
     }
 
-    /* Wraps at spaces, breaks words that are wider than the tile, ends in … when it does not fit. */
-    _wrapLabel(ctx, name, maxWidth, maxLines) {
-        const fits = (text) => ctx.measureText(text).width <= maxWidth;
-        const lines = [];
-        let line = '';
-        String(name ?? '').split(' ').forEach(word => {
-            const joined = line ? `${line} ${word}` : word;
-            if (fits(joined)) { line = joined; return; }
-            if (line) lines.push(line);
-            line = word;
-            while (!fits(line) && line.length > 1) {
-                let n = line.length - 1;
-                while (n > 1 && !fits(line.slice(0, n))) n--;
-                lines.push(line.slice(0, n));
-                line = line.slice(n);
-            }
-        });
-        lines.push(line);
-        if (lines.length <= maxLines) return lines;
+    static _images = new Map();
 
-        const shown = lines.slice(0, maxLines);
-        let last = shown[maxLines - 1];
-        while (last.length > 1 && !fits(`${last}…`)) last = last.slice(0, -1);
-        shown[maxLines - 1] = `${last}…`;
-        return shown;
+    static _image(url) {
+        let img = HCWPresetField._images.get(url);
+        if (!img) {
+            img = new Image();
+            img.onload = () => HCWRender.updateFrame();
+            img.src = url;
+            HCWPresetField._images.set(url, img);
+        }
+        return img.complete && img.naturalWidth ? img : null;
+    }
+
+    static get ART_SIZE() { return 26; }
+    static get BLINK_MS() { return 450; }
+
+    _drawArt(ctx, art, x, y) {
+        const size = HCWPresetField.ART_SIZE;
+        const S = GS.FIELDS.PRESET_GROUP;
+        if (art.image) {
+            const img = HCWPresetField._image(art.image);
+            ctx.fillStyle = S.ART_BG;
+            ctx.fillRect(x, y, size, size);
+            if (!img) return;
+            const scale = Math.min(size / img.naturalWidth, size / img.naturalHeight);
+            const [w, h] = [img.naturalWidth * scale, img.naturalHeight * scale];
+            ctx.drawImage(img, x + (size - w) / 2, y + (size - h) / 2, w, h);
+            return;
+        }
+        ctx.fillStyle = S.ART_BG;
+        ctx.fillRect(x, y, size, size);
+        ctx.strokeStyle = S.ART_LINE;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + size / 2, y); ctx.lineTo(x + size / 2, y + size);
+        ctx.moveTo(x, y + size / 2); ctx.lineTo(x + size, y + size / 2);
+        ctx.stroke();
+        ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
+        (art.dots || []).forEach(p => {
+            ctx.beginPath();
+            ctx.arc(x + 2 + p.x * (size - 4), y + 2 + p.y * (size - 4), 2, 0, Math.PI * 2);
+            ctx.fill();
+        });
+    }
+
+    /* True in the bright half. Redraws at the next change, as long as a blinking tile is on the page. */
+    static _blink() {
+        const half = HCWPresetField.BLINK_MS;
+        const now = Date.now();
+        this._blinkTimer ??= setTimeout(() => { this._blinkTimer = null; HCWRender.updateFrame(); }, half - now % half + 5);
+        return Math.floor(now / half) % 2 === 0;
     }
 
     render(contextwindow) {
@@ -357,10 +400,10 @@ class HCWPresetField extends HCWBaseField {
                     tileBg = GS.FIELDS.PRESET_GROUP.TILE_SELECTED_BG;
                 }
 
-                const isFlashing = preset.isFlashing ? preset.isFlashing() : false;
-                if (isFlashing) {
-                    const pulse = (Math.sin(Date.now() / 150) + 1) / 2;
-                    if (pulse > 0.5) tileBg = GS.FIELDS.PRESET_GROUP.TILE_PULSE;
+                let itemText = this.renderProps.colors.itemText;
+                if (preset.isFlashing && preset.isFlashing() && HCWPresetField._blink()) {
+                    tileBg = GS.FIELDS.PRESET_GROUP.TILE_PULSE;
+                    itemText = GS.FIELDS.PRESET_GROUP.TILE_PULSE_TEXT;
                 }
 
                 ctx.fillStyle = tileBg;
@@ -378,7 +421,7 @@ class HCWPresetField extends HCWBaseField {
                 ctx.textAlign = "center";
                 ctx.fillText(presetId.toString(), px + 11, py + 10);
 
-                ctx.fillStyle = this.renderProps.colors.itemText;
+                ctx.fillStyle = itemText;
                 ctx.font = GS.FONTS.LABEL;
                 ctx.textAlign = "center";
 
@@ -391,10 +434,13 @@ class HCWPresetField extends HCWBaseField {
                 [GS.FONTS.SMALL_BOLD, GS.FONTS.TINY_BOLD].forEach(font => {
                     if (words.some(word => ctx.measureText(word).width > maxWidth)) ctx.font = font;
                 });
-                const lines = this._wrapLabel(ctx, name, maxWidth, hasProgress ? 2 : 3);
+                const art = preset.art;
+                if (art) this._drawArt(ctx, art, px + itemWidth - HCWPresetField.ART_SIZE - 3, py + 3);
+                ctx.fillStyle = itemText;
+                const lines = this._wrapLabel(ctx, name, maxWidth, art ? 1 : hasProgress ? 2 : 3);
                 const lineHeight = 14;
 
-                let baseY = py + (this.itemHeight / 2) + 4;
+                let baseY = art ? py + this.itemHeight - 10 : py + (this.itemHeight / 2) + 4;
                 if (hasProgress) baseY -= 6;
 
                 if (lines.length > 1) {

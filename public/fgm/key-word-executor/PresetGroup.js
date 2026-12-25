@@ -53,13 +53,8 @@ class KYEPresetGroup {
             },
             _downloadShowFile() { FGMShowLoader.open(); },
             _openShowPanel() { FGMShowLoader.open(); },
-            _openShowfileSettings(data) {
-                if (typeof FGMWindowSettings !== 'undefined' && typeof FGMWindowSettings.openAndAwaitShowSettings === 'function') {
-                    FGMWindowSettings.openAndAwaitShowSettings();
-                }
-            },
-
-            _presetNumber() { },
+            _openShowSettings() { FGMPanels.open('show'); },
+            _openInputs() { FGMInputsPanel.open(); },
 
             _fixtureSelect(data) { FGMMapping.presetFunction('_fixtureSelect', data); },
             _programmerKey(data) { FGMMapping.presetFunction('_programmerKey', data); },

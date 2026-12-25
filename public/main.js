@@ -3,7 +3,7 @@
  * then connects to the console server via ConsoleLink.
  */
 
-const start = () => {
+const start = async () => {
     FGMShowHandler = new FGMShowFile();
     FGMWindowManager.buildDefaultSetup();
     FGMShowHandler.setPageCursor();
@@ -14,7 +14,13 @@ const start = () => {
     FGMEffectEngine.init();
     FGMSequences.init();
     FGMFixtureViewer.init();
+    FGMStageView.init();
+    FGMNetwork.init();
+    FGMPanels.init();
+    FGMMidi.init();
 
+    /* The show comes at once when we connect, everything it needs has to be there. */
+    await FGMShowHandler.getHCWClass().ready;
     DMXOutput.start();
     FGMShowHandler.startLayoutSync();
 }

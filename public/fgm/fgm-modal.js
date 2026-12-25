@@ -8,6 +8,7 @@ class FGMModal {
     static get TABLE() { return { ID: 1010, LOCATION_ID: '0.010' }; }
     static get MENU() { return { ID: 1011, LOCATION_ID: '0.011' }; }
     static get SETTINGS() { return { ID: 1012, LOCATION_ID: '0.012' }; }
+    static get SETTINGS_WIDTH() { return 1000; }
 
     static _focusRect() {
         return HCWPositions.getMiddleUserFocusPosition(1) || { x: 100, y: 100, sx: 600, sy: 400 };
@@ -86,14 +87,16 @@ class FGMModal {
         const existing = HCWDB.getWindowById(slot.ID);
         if (existing) HCWDB.removeWindowByWindowId(slot.ID);
 
-        const { x, y, sx, sy } = this._focusRect();
+        const { x, y, sx: free, sy } = this._focusRect();
+        const sx = Math.min(free, FGMModal.SETTINGS_WIDTH);
         const field = new HCWSettingsField(title)
             .setLocationId(slot.LOCATION_ID)
+            .setMaxWindowHeight(sy)
             .setSchema(schema);
 
         const window = new HCWWindow()
             .setTouchZoneColor(GLOBAL_STYLES.FIELDS_GLOBAL.TEMP_TOUCH_ZONE_COLOR)
-            .setPosition(x, y)
+            .setPosition(x + (free - sx) / 2, y)
             .setSize(sx, sy)
             .setContextField(field)
             .setPageId(GLOBAL_CORE.DEFS.PAGES.EMPTY)
@@ -129,7 +132,8 @@ class FGMModal {
         }
     }
 
-    static async choose({ title, options, multi = false, selected = [], doneLabel = 'Done' }) {
+    /* `ordered`: with `multi`, the chosen ones show their place in the order they were tapped. */
+    static async choose({ title, options, multi = false, ordered = false, selected = [], doneLabel = 'Done' }) {
         const { x, y, sx, sy } = this._focusRect();
         const field = new HCWPresetField(title).setLocationId(FGMModal.MENU.LOCATION_ID);
         const chosen = new Set(selected);
@@ -139,8 +143,10 @@ class FGMModal {
         const rebuild = () => {
             field.clearAllPresets();
             const presets = options.map((opt, i) => {
-                const p = new HCWPreset(opt.label)
+                const place = ordered && chosen.has(opt.value) ? `${[...chosen].indexOf(opt.value) + 1}. ` : '';
+                const p = new HCWPreset(place + opt.label)
                     .setDefaultColor(opt.color || GS.FIELDS.PRESETS.DEFAULT_COLOR)
+                    .setArt(opt.art || null)
                     .setData({ _modalIndex: i });
                 if (multi ? chosen.has(opt.value) : opt.selected) p.setSelected(true);
                 return p;
@@ -188,21 +194,56 @@ class FGMModal {
         return result;
     }
 
-    static async input({ label, initial = '', verify = null }) {
+    /*
+     * Asks for a text. Numbers get a numpad: with `numeric`, or by themselves when
+     * `verify` is one of the number checks. `keys: 'lights'` = 1 Thru 5 + 7.
+     */
+    static async input({ label, initial = '', verify = null, numeric = !!(verify && verify.numeric), keys = null, secret = false }) {
         const settings = FGMKeyboardInteractionSettings.create()
             .setLabel(label)
             .setInitialValue(String(initial));
         if (verify) settings.setVerify(verify);
+        if (numeric || keys) settings.setNumpad(keys || 'number');
+        if (secret) settings.setSecret();
         return FGMKeyboardInteraction.openKeyboard(settings);
     }
 
+    /* A check for numbers, inputs with it show the numpad. */
+    static _numeric(verify) {
+        return Object.assign(verify, { numeric: true });
+    }
+
     static verifyInt(min, max) {
-        return (v) => {
+        return FGMModal._numeric((v) => {
             const s = String(v).trim();
             if (!/^\d+$/.test(s)) return { valid: false, infoText: 'Whole number' };
             const n = Number(s);
             if (n < min || n > max) return { valid: false, infoText: `${min} - ${max}` };
             return { valid: true, infoText: '' };
+        });
+    }
+
+    /* "1 Thru 5 + 7 - 3" → FIDs of patched lights, null when it is not a list. */
+    static parseLights(text) {
+        const s = String(text).toLowerCase().replace(/thru|through/g, '>').replace(/\s*([>+-])\s*/g, '$1').replace(/[\s,]+/g, '+').replace(/^\+|\+$/g, '');
+        if (!/^\d+(>\d+)?([+-]\d+(>\d+)?)*$/.test(s)) return null;
+        let out = [];
+        s.match(/[+-]?\d+(>\d+)?/g).forEach(part => {
+            const [a, b = null] = part.replace(/^[+-]/, '').split('>').map(Number);
+            const [low, high] = [Math.min(a, b ?? a), Math.max(a, b ?? a)];
+            const fids = PatchManager.getAllFixtures().map(f => f.fid).filter(fid => fid >= low && fid <= high);
+            if (part.startsWith('-')) out = out.filter(fid => !fids.includes(fid));
+            else out.push(...(b !== null && b < a ? fids.reverse() : fids).filter(fid => !out.includes(fid)));
+        });
+        return out;
+    }
+
+    static verifyLights(max = Infinity) {
+        return (v) => {
+            const fids = FGMModal.parseLights(v);
+            if (!fids) return { valid: false, infoText: 'e.g. 1 Thru 5 + 7' };
+            if (!fids.length) return { valid: false, infoText: 'not patched' };
+            return fids.length > max ? { valid: false, infoText: 'only one light' } : { valid: true, infoText: `${fids.length} light${fids.length === 1 ? '' : 's'}` };
         };
     }
 
@@ -217,9 +258,9 @@ class FGMModal {
     }
 
     static verifyAddress() {
-        return (v) => FGMModal.parseAddress(v)
+        return FGMModal._numeric((v) => FGMModal.parseAddress(v)
             ? { valid: true, infoText: '' }
-            : { valid: false, infoText: 'Universe.Address e.g. 1.001' };
+            : { valid: false, infoText: 'Universe.Address e.g. 1.001' });
     }
 }
 

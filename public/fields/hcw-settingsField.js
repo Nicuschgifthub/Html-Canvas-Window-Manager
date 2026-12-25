@@ -1,9 +1,21 @@
 /*
- * HCWSettingsField: generic settings menu field (folders, toggles, radios,
- * value / text rows, info rows, buttons) defined by a schema.
+ * HCWSettingsField: a list of settings, made from a schema. Every folder is a
+ * coloured tile with its rows beside it, a tap on the tile folds it. What a row
+ * can do shows in its look:
+ *   box        toggle, radio, value and text: can be changed
+ *   ›          button with a hint: opens something
+ *   blue row   button without a hint: does something (red: deletes)
+ *   plain text info: only to read
  */
 
 class HCWSettingsField extends HCWBaseField {
+    static get ROW() { return 35; }
+    static get GAP() { return 3; }
+    static get SECTION_GAP() { return 8; }
+    static get LINE() { return 13; }
+    /* All boxes are this wide when there is room, so their edges line up. */
+    static get BOX() { return 450; }
+
     constructor(label = 'Settings') {
         super(label);
         this.className = 'HCWSettingsField';
@@ -17,75 +29,28 @@ class HCWSettingsField extends HCWBaseField {
         this._dragStartY = 0;
         this._dragStartScroll = 0;
         this._hasDragged = false;
-
-        this._hoverTarget = null;
         this._pressedTarget = null;
 
-        this.schema = {
-            title: "System Properties",
-            items: [
-                {
-                    type: "folder",
-                    id: "net_folder",
-                    title: "Network Config",
-                    collapsed: false,
-                    items: [
-                        { type: "text", id: "ip_addr", label: "IP Address", value: "192.168.1.100" },
-                        { type: "text", id: "subnet", label: "Subnet Mask", value: "255.255.255.0" },
-                        { type: "radio", id: "net_protocol", label: "Protocol", options: ["Art-Net", "sACN", "DMX512"], value: "Art-Net" },
-                        { type: "toggle", id: "dhcp", label: "Auto DHCP", value: true }
-                    ]
-                },
-                {
-                    type: "folder",
-                    id: "output_folder",
-                    title: "Output & Hardware",
-                    collapsed: false,
-                    items: [
-                        { type: "slider", id: "brightness", label: "Display Brightness", min: 0, max: 100, step: 5, value: 80 },
-                        { type: "radio", id: "dmx_rate", label: "Refresh Rate", options: ["30 Hz", "40 Hz", "44 Hz"], value: "40 Hz" },
-                        { type: "button", id: "btn_test_packet", label: "Send Test Packet" }
-                    ]
-                },
-                {
-                    type: "folder",
-                    id: "audio_folder",
-                    title: "Audio & Sync",
-                    collapsed: true,
-                    items: [
-                        { type: "toggle", id: "bpm_sync", label: "BPM Sound Sync", value: false },
-                        { type: "radio", id: "audio_input", label: "Input Device", options: ["Line In", "Mic", "Internal"], value: "Line In" }
-                    ]
-                }
-            ]
-        };
-
+        /* A panel that stays open, filled by FGMPanels. */
+        this.panel = null;
+        this.schema = { items: [] };
         this.headerHeight = 28;
 
-        this.renderProps = {
-            colors: {
-                background: GS.FIELDS.SETTINGS.BACKGROUND,
-                headerBg: GS.FIELDS.SETTINGS.HEADER_BG,
-                accent: GS.PALETTE.ACCENT_GREEN,
-                text: GS.PALETTE.TEXT_PRIMARY,
-                textSub: GS.PALETTE.TEXT_SECONDARY,
-                boxBg: GS.FIELDS.SETTINGS.BOX_BG,
-                boxBorder: GS.FIELDS.SETTINGS.BOX_BORDER,
-                folderBg: GS.FIELDS.SETTINGS.FOLDER_BG,
-                folderHeaderActive: GS.FIELDS.SETTINGS.FOLDER_ACTIVE,
-                folderBorder: GS.FIELDS.SETTINGS.FOLDER_BORDER,
-                buttonBg: GS.FIELDS.SETTINGS.BUTTON_BG,
-                buttonActive: GS.FIELDS.SETTINGS.BUTTON_ACTIVE,
-                radioBg: GS.FIELDS.SETTINGS.RADIO_BG,
-                radioActive: GS.FIELDS.SETTINGS.RADIO_ACTIVE
-            },
-            hitTargets: []
-        };
+        /* A dialog is only as high as its content, up to this height. */
+        this._maxWindowHeight = 0;
+        this._measured = new WeakMap();
+        this.renderProps = { hitTargets: [] };
     }
 
     getType() {
         return GLOBAL_TYPES.CONTEXT_FIELDS.SETTINGS || 'CONTEXT_FIELD_SETTINGS';
     }
+
+    getExcludedJSONKeys() {
+        return [...super.getExcludedJSONKeys(), 'schema', 'totalContentHeight', 'scrollOffset'];
+    }
+
+    get holdTitleHeight() { return this.headerHeight; }
 
     setSchema(schema) {
         if (typeof schema === 'string') {
@@ -162,379 +127,333 @@ class HCWSettingsField extends HCWBaseField {
         return this;
     }
 
+    _targetAt({ mouseX, mouseY }) {
+        return this.renderProps.hitTargets.findLast(t => mouseX >= t.x && mouseX <= t.x + t.w && mouseY >= t.y && mouseY <= t.y + t.h) || null;
+    }
+
+    _scrollTo(offset) {
+        this.scrollOffset = Math.max(0, Math.min(this._maxScrollOffset, offset));
+    }
+
     _interaction(interaction) {
         if (interaction.type === 'mousedown') {
             this._isDraggingScroll = true;
             this._dragStartY = interaction.mouseY;
             this._dragStartScroll = this.scrollOffset;
             this._hasDragged = false;
-            this._pressedTarget = null;
-
-            const targets = this.renderProps.hitTargets || [];
-            targets.forEach(t => {
-                if (interaction.mouseX >= t.x && interaction.mouseX <= t.x + t.w &&
-                    interaction.mouseY >= t.y && interaction.mouseY <= t.y + t.h) {
-                    this._pressedTarget = t;
-                }
-            });
-            if (this._pressedTarget) this.updateFrame();
+            this._pressedTarget = this._targetAt(interaction);
         } else if (interaction.type === 'mousemove') {
-            if (this._isDraggingScroll) {
-                const dy = interaction.mouseY - this._dragStartY;
-                if (Math.abs(dy) > 4) {
-                    this._hasDragged = true;
-                }
-                this.scrollOffset = Math.max(0, Math.min(this._maxScrollOffset, this._dragStartScroll - dy));
-                this.updateFrame();
-            }
-
-            this._hoverTarget = null;
-            const targets = this.renderProps.hitTargets || [];
-            targets.forEach(t => {
-                if (interaction.mouseX >= t.x && interaction.mouseX <= t.x + t.w &&
-                    interaction.mouseY >= t.y && interaction.mouseY <= t.y + t.h) {
-                    this._hoverTarget = t;
-                }
-            });
+            if (!this._isDraggingScroll) return;
+            const dy = interaction.mouseY - this._dragStartY;
+            if (Math.abs(dy) > 4) this._hasDragged = true;
+            this._scrollTo(this._dragStartScroll - dy);
         } else if (interaction.type === 'mouseup') {
-            if (this._isDraggingScroll && !this._hasDragged && this._pressedTarget) {
-                const t = this._pressedTarget;
-                const A = GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATES;
-
-                if (t.targetType === 'folderToggle') {
-                    t.item.collapsed = !t.item.collapsed;
-                } else if (t.targetType === 'radioOption') {
-                    t.item.value = t.optValue;
-                    this.emitAction(A.CHANGE, { id: t.item.id, value: t.optValue, item: t.item });
-                } else if (t.targetType === 'toggle') {
-                    t.item.value = !t.item.value;
-                    this.emitAction(A.CHANGE, { id: t.item.id, value: t.item.value, item: t.item });
-                } else if (t.targetType === 'button' || t.targetType === 'textInput') {
-                    this.emitAction(A.PRESS, { id: t.item.id, item: t.item });
-                }
-            }
-
+            const target = this._isDraggingScroll && !this._hasDragged ? this._pressedTarget : null;
             this._isDraggingScroll = false;
             this._hasDragged = false;
             this._pressedTarget = null;
-            this.updateFrame();
+            if (target && !this._muted) this._press(target);
         } else if (interaction.type === 'scroll') {
-            const scrollDelta = interaction.deltaY * 0.4;
-            this.scrollOffset = Math.max(0, Math.min(this._maxScrollOffset, this.scrollOffset + scrollDelta));
-            this.updateFrame();
+            this._scrollTo(this.scrollOffset + interaction.deltaY * 0.4);
+        }
+        this.updateFrame();
+    }
+
+    _press({ targetType, item, optValue }) {
+        const A = GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATES;
+        if (targetType === 'folderToggle') {
+            /* The schema may be a new one since the finger went down. */
+            const folder = (this.schema.items || []).find(i => i.type === 'folder' && i.id === item.id) || item;
+            folder.collapsed = !folder.collapsed;
+        } else if (targetType === 'radioOption' || targetType === 'toggle') {
+            item.value = targetType === 'toggle' ? !item.value : optValue;
+            this.emitAction(A.CHANGE, { id: item.id, value: item.value, item });
+        } else {
+            this.emitAction(A.PRESS, { id: item.id, item });
         }
     }
 
-    render(contextwindow) {
+    /* Folders are sections, loose rows get a section of their own. */
+    _sections() {
+        const out = [];
+        ((this.schema && this.schema.items) || []).forEach(item => {
+            if (item.type === 'folder') out.push({ folder: item, title: item.title || item.label || '', items: item.items || [] });
+            else if (out.length && !out[out.length - 1].folder) out[out.length - 1].items.push(item);
+            else out.push({ folder: null, title: 'General', items: [item] });
+        });
+        return out;
+    }
+
+    static _optionsOf(item) {
+        if (item.type === 'toggle') return [{ label: 'Off', value: false }, { label: 'On', value: true }];
+        return (item.options || []).map(o => (typeof o === 'object' ? o : { label: String(o), value: o }));
+    }
+
+    static _isAction(item) { return item.type === 'button' && !item.hint; }
+
+    /* One line, or smaller on up to `max` lines. */
+    _lines(ctx, text, w, max = 2) {
+        text = String(text ?? '');
+        ctx.font = GS.FONTS.TITLE;
+        if (ctx.measureText(text).width <= w) return { font: GS.FONTS.TITLE, lines: [text] };
+        ctx.font = GS.FONTS.SMALL_BOLD;
+        return { font: GS.FONTS.SMALL_BOLD, lines: this._wrapLabel(ctx, text, w, max) };
+    }
+
+    /* Choices next to each other: the same width when their text fits, a new line when there is no room. */
+    _choices(ctx, options, w) {
+        ctx.font = GS.FONTS.SMALL_BOLD;
+        const rows = [];
+        let row = null;
+        options.forEach(o => {
+            const need = Math.min(w, ctx.measureText(o.label).width + 14);
+            if (!row || row.sum + need > w) rows.push(row = { sum: 0, cells: [] });
+            row.sum += need;
+            row.cells.push({ option: o, need });
+        });
+        rows.forEach(({ sum, cells }) => {
+            const wide = Math.min(w, Math.max(HCWSettingsField.BOX, sum)), even = wide / cells.length;
+            const same = cells.every(c => c.need <= even);
+            let at = 0;
+            cells.forEach(c => { c.x = at; c.w = same ? even : wide * c.need / sum; at += c.w; });
+        });
+        return rows.map(r => r.cells);
+    }
+
+    /* How a row looks at this width: its height, its lines of text and its choices. */
+    _measure(ctx, item, w) {
+        const key = [w, item.label, item.value, item.hint].join('|');
+        const known = this._measured.get(item);
+        if (known && known.key === key) return known;
+
+        const { ROW, LINE } = HCWSettingsField;
+        const high = (...texts) => Math.max(ROW, ...texts.map(t => (t.lines.length > 1 ? t.lines.length * LINE + 12 : 0)));
+        const label = item.label || item.id;
+        const m = { key };
+        if (HCWSettingsField._isAction(item) || (item.type === 'info' && !String(item.value ?? ''))) {
+            m.name = this._lines(ctx, label, w - (item.type === 'info' ? 24 : 50), 3);
+            m.height = high(m.name);
+        } else {
+            m.split = Math.round(Math.max(100, Math.min(420, w * 0.42)));
+            m.name = this._lines(ctx, label, m.split - 20, 3);
+            const free = w - m.split - 12;
+            if (item.type === 'toggle' || item.type === 'radio') {
+                const options = HCWSettingsField._optionsOf(item);
+                m.choices = this._choices(ctx, options, free);
+                m.height = high(m.name);
+                if (m.choices.length > 1) {
+                    /* No room beside the name: the choices stand below it. */
+                    m.split = w;
+                    m.name = this._lines(ctx, label, w - 24, 3);
+                    m.choices = this._choices(ctx, options, w - 12);
+                    m.below = m.name.lines.length * LINE + 11;
+                    m.height = m.below + m.choices.length * (ROW - 8) + 4;
+                }
+            } else {
+                const side = item.type === 'button' ? 48 : 16;
+                m.value = this._lines(ctx, item.type === 'button' ? item.hint : item.value, free - side, 4);
+                ctx.font = m.value.font;
+                m.boxW = Math.min(free, Math.max(HCWSettingsField.BOX, ...m.value.lines.map(l => ctx.measureText(l).width + side)));
+                m.height = high(m.name, m.value) + (m.value.lines.length > 2 && item.type !== 'info' ? 6 : 0);
+            }
+        }
+        this._measured.set(item, m);
+        return m;
+    }
+
+    /* Where every section and row stands, from the top of the content. */
+    _layout(ctx, w) {
+        const { ROW, GAP, SECTION_GAP } = HCWSettingsField;
+        const side = Math.round(Math.max(84, Math.min(180, w * 0.19)));
+        let y = 0;
+        const sections = this._sections().map(s => {
+            ctx.font = GS.FONTS.LABEL;
+            const title = this._wrapLabel(ctx, s.title, side - 16, 4);
+            const shut = !!(s.folder && s.folder.collapsed);
+            let at = 0;
+            const rows = shut ? [] : s.items.map(item => {
+                const m = this._measure(ctx, item, w - side), row = { item, m, y: at };
+                at += m.height + GAP;
+                return row;
+            });
+            const height = Math.max(at - GAP, title.length * 14 + 10, ROW);
+            const section = { ...s, title, shut, rows, y, height };
+            y += height + SECTION_GAP;
+            return section;
+        });
+        return { side, sections, height: Math.max(0, y - SECTION_GAP) };
+    }
+
+    setMaxWindowHeight(height) {
+        this._maxWindowHeight = height;
+        return this;
+    }
+
+    get fitsContent() { return this._maxWindowHeight > 0; }
+
+    /* Called before a dialog is drawn: it gets the height of its content. */
+    fitWindow(window) {
+        this._fill();
+        const frame = window.touchzone * 2;
+        const height = Math.min(this._maxWindowHeight, Math.ceil(this._layout(HCW.ctx, window.sx - frame).height) + this.headerHeight + frame);
+        if (height === this._fittedHeight) return;
+        this._fittedHeight = height;
+        window.sy = height;
+        HCWWindow._recalc(window);
+    }
+
+    _fill() {
+        if (this.panel && !this._filled) FGMPanels.fill(this);
+    }
+
+    render({ x, y, sx, sy }) {
         const ctx = HCW.ctx;
         if (!ctx) return;
+        this._fill();
 
-        const { x, y, sx, sy } = contextwindow;
-        const colors = this.renderProps.colors;
-
+        const C = GS.FIELDS.SETTINGS;
+        const top = y + this.headerHeight, viewH = Math.max(0, sy - this.headerHeight);
         this.renderProps.hitTargets = [];
+        this._view = { top, end: top + viewH };
 
-        ctx.fillStyle = colors.background;
-        ctx.fillRect(x, y, sx, sy);
-
-        ctx.fillStyle = GS.HEADER.BG;
-        ctx.fillRect(x, y, sx, this.headerHeight);
-        ctx.fillStyle = GS.HEADER.ACCENT_LINE;
-        ctx.fillRect(x, y + this.headerHeight - 2, sx, 2);
-
-        ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
-        ctx.font = GS.FONTS.TITLE;
-        ctx.textAlign = 'left';
-        ctx.fillText(this._fit(ctx, this.getLabel(), sx - 20), x + 10, y + 18);
-
-        const vpX = x + 4;
-        const vpY = y + this.headerHeight + 2;
-        const vpW = sx - 8;
-        const vpH = sy - this.headerHeight - 4;
+        this._box(ctx, C.BACKGROUND, x, y, sx, sy);
+        const { side, sections, height } = this._layout(ctx, sx);
+        this.totalContentHeight = height;
+        this._maxScrollOffset = Math.max(0, height - viewH);
+        this._scrollTo(this.scrollOffset);
 
         ctx.save();
         ctx.beginPath();
-        ctx.rect(vpX, vpY, vpW, vpH);
+        ctx.rect(x, top, sx, viewH);
         ctx.clip();
-
-        let unrolledY = y + this.headerHeight + 8;
-        const itemsAreaW = vpW - 12;
-        const startX = vpX + 4;
-
-        const isPressedItem = (item) => !!(this._pressedTarget && this._pressedTarget.item === item && !this._hasDragged);
-
-        const renderItems = (items, depth = 0) => {
-            if (!Array.isArray(items)) return;
-
-            items.forEach(item => {
-                const indent = depth * 14;
-                const itemX = startX + indent;
-                const itemW = itemsAreaW - indent;
-
-                if (item.type === 'folder') {
-                    const folderH = 30;
-                    const isCollapsed = !!item.collapsed;
-                    const isPressed = this._pressedTarget && this._pressedTarget.item === item;
-                    const drawY = unrolledY - this.scrollOffset;
-
-                    if (drawY + folderH >= vpY && drawY <= vpY + vpH) {
-                        const bg = isPressed ? colors.folderHeaderActive : colors.folderBg;
-                        ctx.fillStyle = bg;
-                        ctx.fillRect(itemX, drawY, itemW, folderH);
-
-                        ctx.strokeStyle = colors.folderBorder;
-                        ctx.lineWidth = 1;
-                        ctx.strokeRect(itemX + 0.5, drawY + 0.5, itemW - 1, folderH - 1);
-
-                        ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
-                        ctx.fillRect(itemX, drawY, 4, folderH);
-
-                        const chevron = isCollapsed ? '▶' : '▼';
-                        ctx.fillStyle = GS.PALETTE.ACCENT_GREEN;
-                        ctx.font = GS.FONTS.SMALL_BOLD;
-                        ctx.textAlign = 'left';
-                        ctx.fillText(chevron, itemX + 12, drawY + 19);
-
-                        ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
-                        ctx.font = GS.FONTS.LABEL;
-                        ctx.fillText(this._fit(ctx, item.title || item.label || 'Folder', itemW - 100), itemX + 28, drawY + 20);
-
-                        if (item.items && item.items.length > 0) {
-                            ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
-                            ctx.font = GS.FONTS.SMALL;
-                            ctx.textAlign = 'right';
-                            ctx.fillText(`${item.items.length} items`, itemX + itemW - 10, drawY + 20);
-                        }
-
-                        this.renderProps.hitTargets.push({
-                            targetType: 'folderToggle',
-                            item: item,
-                            x: itemX, y: drawY, w: itemW, h: folderH
-                        });
-                    }
-
-                    unrolledY += folderH + 4;
-
-                    if (!isCollapsed && item.items && item.items.length > 0) {
-                        const childStartY = unrolledY - this.scrollOffset;
-
-                        renderItems(item.items, depth + 1);
-
-                        const childEndY = unrolledY - this.scrollOffset;
-
-                        if (childEndY >= vpY && childStartY <= vpY + vpH) {
-                            ctx.strokeStyle = GS.PALETTE.ACCENT_GREEN + '44';
-                            ctx.lineWidth = 1.5;
-                            ctx.beginPath();
-                            ctx.moveTo(itemX + 8, Math.max(vpY, childStartY - 2));
-                            ctx.lineTo(itemX + 8, Math.min(vpY + vpH, childEndY - 6));
-                            ctx.stroke();
-                        }
-
-                        unrolledY += 4;
-                    }
-                } else if (item.type === 'radio') {
-                    const labelH = 18;
-                    const options = item.options || [];
-                    const optH = 24;
-                    const totalRadioH = labelH + optH + 8;
-                    const drawY = unrolledY - this.scrollOffset;
-
-                    if (drawY + totalRadioH >= vpY && drawY <= vpY + vpH) {
-                        ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
-                        ctx.font = GS.FONTS.SMALL_BOLD;
-                        ctx.textAlign = 'left';
-                        ctx.fillText(this._fit(ctx, item.label || item.id, itemW), itemX, drawY + 13);
-
-                        const optGap = 4;
-                        const optW = (itemW - optGap * (options.length - 1)) / Math.max(1, options.length);
-                        const optY = drawY + labelH;
-
-                        options.forEach((opt, idx) => {
-                            const optValue = (typeof opt === 'object') ? opt.value : opt;
-                            const optLabel = (typeof opt === 'object') ? opt.label : opt;
-                            const isSelected = item.value === optValue;
-
-                            const bx = itemX + idx * (optW + optGap);
-                            const bg = isSelected ? colors.radioActive : colors.radioBg;
-                            const border = isSelected ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.SETTINGS.RADIO_BORDER;
-
-                            ctx.fillStyle = bg;
-                            ctx.fillRect(bx, optY, optW, optH);
-                            ctx.strokeStyle = border;
-                            ctx.lineWidth = 1;
-                            ctx.strokeRect(bx + 0.5, optY + 0.5, optW - 1, optH - 1);
-
-                            ctx.fillStyle = isSelected ? GS.PALETTE.ACCENT_GREEN : GS.PALETTE.TEXT_PRIMARY;
-                            ctx.font = GS.FONTS.SMALL_BOLD;
-                            ctx.textAlign = 'center';
-                            ctx.fillText(this._fit(ctx, optLabel, optW - 4), bx + optW / 2, optY + 16);
-
-                            this.renderProps.hitTargets.push({
-                                targetType: 'radioOption',
-                                item: item,
-                                optValue: optValue,
-                                x: bx, y: optY, w: optW, h: optH
-                            });
-                        });
-                    }
-
-                    unrolledY += totalRadioH;
-                } else if (item.type === 'button') {
-                    const btnH = 26;
-                    const drawY = unrolledY - this.scrollOffset;
-
-                    if (drawY + btnH >= vpY && drawY <= vpY + vpH) {
-                        ctx.fillStyle = colors.buttonBg;
-                        ctx.fillRect(itemX, drawY, itemW, btnH);
-                        ctx.strokeStyle = GS.FIELDS.SETTINGS.BUTTON_BORDER;
-                        ctx.lineWidth = 1;
-                        ctx.strokeRect(itemX + 0.5, drawY + 0.5, itemW - 1, btnH - 1);
-
-                        if (isPressedItem(item)) {
-                            ctx.fillStyle = colors.folderHeaderActive;
-                            ctx.fillRect(itemX + 1, drawY + 1, itemW - 2, btnH - 2);
-                        }
-
-                        ctx.fillStyle = item.color || GS.PALETTE.ACCENT_GREEN;
-                        ctx.font = GS.FONTS.SMALL_BOLD;
-                        if (item.hint) {
-                            ctx.textAlign = 'left';
-                            ctx.fillText(this._fit(ctx, item.label || item.id, itemW * 0.55), itemX + 10, drawY + 17);
-                            ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
-                            ctx.font = GS.FONTS.SMALL;
-                            ctx.textAlign = 'right';
-                            ctx.fillText(this._fit(ctx, item.hint, itemW * 0.4), itemX + itemW - 10, drawY + 17);
-                        } else {
-                            ctx.textAlign = 'center';
-                            ctx.fillText(this._fit(ctx, item.label || item.id, itemW - 12), itemX + itemW / 2, drawY + 17);
-                        }
-
-                        this.renderProps.hitTargets.push({
-                            targetType: 'button',
-                            item: item,
-                            x: itemX, y: drawY, w: itemW, h: btnH
-                        });
-                    }
-
-                    unrolledY += btnH + 6;
-                } else if (item.type === 'toggle') {
-                    const rowH = 24;
-                    const drawY = unrolledY - this.scrollOffset;
-                    const isChecked = !!item.value;
-
-                    if (drawY + rowH >= vpY && drawY <= vpY + vpH) {
-                        ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
-                        ctx.font = GS.FONTS.LABEL;
-                        ctx.textAlign = 'left';
-                        ctx.fillText(this._fit(ctx, item.label || item.id, itemW - 52), itemX, drawY + 16);
-
-                        const switchW = 44;
-                        const switchH = 20;
-                        const switchX = itemX + itemW - switchW;
-                        const switchY = drawY + 2;
-
-                        ctx.fillStyle = isChecked ? GS.FIELDS.SETTINGS.TOGGLE_ON_BG : GS.FIELDS.SETTINGS.TOGGLE_OFF_BG;
-                        ctx.fillRect(switchX, switchY, switchW, switchH);
-                        ctx.strokeStyle = isChecked ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.SETTINGS.TOGGLE_OFF_BORDER;
-                        ctx.lineWidth = 1;
-                        ctx.strokeRect(switchX + 0.5, switchY + 0.5, switchW - 1, switchH - 1);
-
-                        const knobW = 18;
-                        const knobX = isChecked ? switchX + switchW - knobW - 2 : switchX + 2;
-                        ctx.fillStyle = isChecked ? GS.PALETTE.ACCENT_GREEN : GS.FIELDS.SETTINGS.TOGGLE_OFF_KNOB;
-                        ctx.fillRect(knobX, switchY + 2, knobW, switchH - 4);
-
-                        this.renderProps.hitTargets.push({
-                            targetType: 'toggle',
-                            item: item,
-                            x: itemX, y: drawY, w: itemW, h: rowH
-                        });
-                    }
-
-                    unrolledY += rowH + 6;
-                } else if (item.type === 'info') {
-                    const rowH = 22;
-                    const drawY = unrolledY - this.scrollOffset;
-
-                    if (drawY + rowH >= vpY && drawY <= vpY + vpH) {
-                        ctx.font = GS.FONTS.LABEL;
-                        ctx.textAlign = 'left';
-                        ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
-                        const label = item.label || item.id || '';
-                        ctx.fillText(this._fit(ctx, label, itemW * 0.45), itemX, drawY + 15);
-                        const labelW = Math.min(ctx.measureText(label).width, itemW * 0.45);
-
-                        ctx.font = GS.FONTS.MONO_READOUT;
-                        ctx.textAlign = 'right';
-                        ctx.fillStyle = item.color || GS.PALETTE.TEXT_PRIMARY;
-                        ctx.fillText(this._fit(ctx, item.value, itemW - labelW - 12), itemX + itemW, drawY + 15);
-                    }
-
-                    unrolledY += rowH + 2;
-                } else if (item.type === 'text' || item.type === 'value') {
-                    const rowH = 26;
-                    const drawY = unrolledY - this.scrollOffset;
-
-                    if (drawY + rowH >= vpY && drawY <= vpY + vpH) {
-                        ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
-                        ctx.font = GS.FONTS.LABEL;
-                        ctx.textAlign = 'left';
-                        ctx.fillText(this._fit(ctx, item.label || item.id, itemW * 0.5 - 8), itemX, drawY + 17);
-
-                        const boxW = Math.min(180, itemW * 0.5);
-                        const boxX = itemX + itemW - boxW;
-
-                        ctx.fillStyle = isPressedItem(item) ? colors.folderHeaderActive : GS.FIELDS.SETTINGS.VALUE_BG;
-                        ctx.fillRect(boxX, drawY, boxW, rowH);
-                        ctx.strokeStyle = GS.FIELDS.SETTINGS.VALUE_BORDER;
-                        ctx.lineWidth = 1;
-                        ctx.strokeRect(boxX + 0.5, drawY + 0.5, boxW - 1, rowH - 1);
-
-                        ctx.fillStyle = item.color || GS.PALETTE.ACCENT_GREEN;
-                        ctx.font = GS.FONTS.MONO_READOUT;
-                        ctx.textAlign = 'right';
-                        ctx.fillText(this._fit(ctx, item.value ?? '', boxW - 14), boxX + boxW - 8, drawY + 17);
-
-                        this.renderProps.hitTargets.push({
-                            targetType: 'textInput',
-                            item: item,
-                            x: boxX, y: drawY, w: boxW, h: rowH
-                        });
-                    }
-
-                    unrolledY += rowH + 6;
-                }
-            });
-        };
-
-        if (this.schema && this.schema.items) {
-            renderItems(this.schema.items, 0);
+        sections.forEach((s, i) => {
+            const at = top - this.scrollOffset + s.y;
+            if (this._isSeen(at, s.height)) this._drawSection(ctx, s, x, at, side, sx, C.SECTION_COLORS[i % C.SECTION_COLORS.length]);
+        });
+        if (this._maxScrollOffset) {
+            const thumb = Math.max(18, viewH * viewH / height);
+            this._box(ctx, C.SCROLL_TRACK, x + sx - 4, top, 3, viewH);
+            this._box(ctx, GS.PALETTE.ACCENT_GREEN + 'aa', x + sx - 4, top + (this.scrollOffset / this._maxScrollOffset) * (viewH - thumb), 3, thumb);
         }
-
-        this.totalContentHeight = unrolledY - (y + this.headerHeight + 8);
-        this._maxScrollOffset = Math.max(0, this.totalContentHeight - vpH);
-        this.scrollOffset = Math.max(0, Math.min(this._maxScrollOffset, this.scrollOffset));
-
         ctx.restore();
 
-        if (this._maxScrollOffset > 0) {
-            const trackX = x + sx - 5;
-            const trackY = vpY;
-            const trackW = 3;
-            const trackH = vpH;
+        this._box(ctx, GS.HEADER.BG, x, y, sx, this.headerHeight);
+        this._box(ctx, GS.HEADER.ACCENT_LINE, x, y + this.headerHeight - 2, sx, 2);
+        ctx.font = GS.FONTS.TITLE;
+        ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
+        ctx.textAlign = 'left';
+        ctx.fillText(this._fit(ctx, this.getLabel(), sx - 20), x + 10, y + 18);
+        ctx.textAlign = 'start';
+    }
 
-            const thumbH = Math.max(18, (vpH / this.totalContentHeight) * trackH);
-            const thumbY = trackY + (this.scrollOffset / this._maxScrollOffset) * (trackH - thumbH);
+    _isSeen(y, h) { return y < this._view.end && y + h > this._view.top; }
 
-            ctx.fillStyle = GS.FIELDS.SETTINGS.SCROLL_TRACK;
-            ctx.fillRect(trackX, trackY, trackW, trackH);
+    _box(ctx, color, x, y, w, h) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, h);
+    }
 
-            ctx.fillStyle = GS.PALETTE.ACCENT_GREEN + 'aa';
-            ctx.fillRect(trackX, thumbY, trackW, thumbH);
+    _frame(ctx, x, y, w, h) {
+        ctx.strokeStyle = GS.FIELDS.SETTINGS.BOX_BORDER;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
+    }
+
+    /* Lines of text around the height `cy`. */
+    _text(ctx, { font, lines }, x, cy, color, align = 'left', lineH = HCWSettingsField.LINE) {
+        ctx.font = font;
+        ctx.fillStyle = color;
+        ctx.textAlign = align;
+        lines.forEach((l, i) => ctx.fillText(l, x, cy + 4.5 + (i - (lines.length - 1) / 2) * lineH));
+    }
+
+    /* Something that can be tapped, only the part of it that can be seen. true while it is pressed. */
+    _hit(targetType, item, x, y, w, h, optValue) {
+        const from = Math.max(y, this._view.top), to = Math.min(y + h, this._view.end);
+        if (to > from) this.renderProps.hitTargets.push({ targetType, item, optValue, x, y: from, w, h: to - from });
+        const p = this._pressedTarget;
+        return !!p && !this._hasDragged && p.targetType === targetType && p.item.id === item.id && p.optValue === optValue;
+    }
+
+    _drawSection(ctx, s, x, y, side, w, color) {
+        const C = GS.FIELDS.SETTINGS, { height: h } = s, tileW = side - 5;
+        const pressed = !!s.folder && this._hit('folderToggle', s.folder, x, y, s.shut ? w : tileW, h);
+        this._box(ctx, pressed ? C.PRESSED_BG : color, x, y, tileW, h);
+        ctx.strokeStyle = C.SECTION_BORDER;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, tileW - 1, h - 1);
+
+        /* The name stays in the part that can be seen. */
+        const from = Math.max(y, this._view.top), seen = Math.min(y + h, this._view.end) - from;
+        const lines = s.title.slice(0, Math.floor((seen - 4) / 14));
+        if (lines.length) this._text(ctx, { font: GS.FONTS.LABEL, lines }, x + tileW / 2, from + seen / 2, GS.PALETTE.TEXT_PRIMARY, 'center', 14);
+
+        if (!s.rows.length) {
+            this._box(ctx, C.ROW_BG, x + side, y, w - side, h);
+            const count = s.items.length;
+            const note = count ? `${count} row${count === 1 ? '' : 's'} ▸` : 'nothing here';
+            this._text(ctx, { font: GS.FONTS.TITLE, lines: [note] }, x + side + 12, y + h / 2, GS.TEXT.MUTED);
+        }
+        s.rows.forEach(r => { if (this._isSeen(y + r.y, r.m.height)) this._drawRow(ctx, r.item, r.m, x + side, y + r.y, w - side, color); });
+    }
+
+    _drawRow(ctx, item, m, x, y, w, color) {
+        const C = GS.FIELDS.SETTINGS, h = m.height, info = item.type === 'info';
+        const warn = item.color === GS.STATUS.WARN ? item.color : GS.PALETTE.TEXT_PRIMARY;
+        if (HCWSettingsField._isAction(item)) {
+            const pressed = this._hit('button', item, x, y, w, h);
+            this._box(ctx, pressed ? C.PRESSED_BG : item.color === GS.STATUS.ERROR ? C.DELETE_BG : C.ACTION_BG, x, y, w, h);
+            this._text(ctx, m.name, x + 12, y + h / 2, warn);
+            this._arrow(ctx, x + w - 14, y + h / 2);
+            return;
         }
 
-        ctx.textAlign = 'start';
+        this._box(ctx, C.ROW_BG, x, y, w, h);
+        if (!m.split) {
+            this._text(ctx, m.name, x + 12, y + h / 2, item.color || GS.TEXT.MUTED);
+            return;
+        }
+        ctx.globalAlpha = 0.5;
+        this._box(ctx, color, x, y, m.split, m.below || h);
+        ctx.globalAlpha = 1;
+        this._text(ctx, m.name, x + 12, y + (m.below || h) / 2, info ? GS.TEXT.SOFT : GS.PALETTE.TEXT_PRIMARY);
+
+        const bx = x + (m.below ? 0 : m.split) + 6, by = y + 4, bh = h - 8;
+        if (m.choices) {
+            if (item.type === 'toggle') this._hit('toggle', item, x + (m.below ? 0 : m.split), y, w - (m.below ? 0 : m.split), h);
+            const cellH = m.below ? HCWSettingsField.ROW - 8 : bh;
+            m.choices.forEach((cells, i) => this._drawChoices(ctx, item, cells, bx, m.below ? y + m.below + i * cellH : by, cellH));
+            return;
+        }
+
+        if (!info) {
+            const pressed = this._hit(item.type === 'button' ? 'button' : 'textInput', item, x + m.split, y, w - m.split, h);
+            if (pressed || item.type !== 'button') this._box(ctx, pressed ? C.PRESSED_BG : C.BOX_BG, bx, by, m.boxW, bh);
+            if (item.type === 'button') this._arrow(ctx, x + w - 14, y + h / 2);
+            else this._frame(ctx, bx, by, m.boxW, bh);
+        }
+        this._text(ctx, m.value, bx + m.boxW / 2, y + h / 2, info ? item.color || GS.TEXT.SOFT : warn, 'center');
+    }
+
+    _drawChoices(ctx, item, cells, x, y, h) {
+        const C = GS.FIELDS.SETTINGS, toggle = item.type === 'toggle';
+        cells.forEach((c, i) => {
+            const { label, value } = c.option;
+            const on = toggle ? !!item.value === value : item.value === value, off = on && toggle && !value;
+            const pressed = !toggle && this._hit('radioOption', item, x + c.x, y, c.w, h, value);
+            if (on || pressed) this._box(ctx, pressed ? C.PRESSED_BG : off ? C.OFF_BG : C.ON_BG, x + c.x, y, c.w, h);
+            ctx.font = GS.FONTS.TITLE;
+            const font = ctx.measureText(label).width > c.w - 8 ? GS.FONTS.SMALL_BOLD : GS.FONTS.TITLE;
+            ctx.font = font;
+            this._text(ctx, { font, lines: [this._fit(ctx, label, c.w - 6)] }, x + c.x + c.w / 2, y + h / 2, off || pressed ? GS.PALETTE.TEXT_PRIMARY : on ? GS.PALETTE.ACCENT_GREEN : GS.TEXT.MUTED, 'center');
+            if (i) this._box(ctx, C.BOX_BORDER, Math.round(x + c.x), y, 1, h);
+        });
+        const last = cells[cells.length - 1];
+        this._frame(ctx, x, y, last.x + last.w, h);
+    }
+
+    _arrow(ctx, x, cy) {
+        this._text(ctx, { font: GS.FONTS.TITLE, lines: ['›'] }, x, cy, GS.TEXT.MUTED, 'right');
     }
 }
 

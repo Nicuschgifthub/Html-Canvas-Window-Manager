@@ -5,7 +5,6 @@
  */
 
 class FGMEffectEngine {
-    static _queued = false;
     static _timer = null;
 
     static get MODAL() { return { ID: 1013, LOCATION_ID: '0.013' }; }
@@ -15,7 +14,9 @@ class FGMEffectEngine {
         const queue = () => this.queueRedraw();
         Programmer.on(queue);
         PatchManager.on(queue);
-        Effects.on(queue);
+        Effects.on(() => { this._live = new WeakMap(); queue(); });
+        Pools.on((event) => { if (event !== 'runtime') { this._live = new WeakMap(); queue(); } });
+        Speed.on(queue);
         let poolSig = null;
         Effects.on(() => {
             const sig = JSON.stringify(Effects.list().map(e => [e.preset, e.name, e.running, e.fids.length]));
@@ -31,12 +32,7 @@ class FGMEffectEngine {
     }
 
     static queueRedraw() {
-        if (this._queued) return;
-        this._queued = true;
-        Promise.resolve().then(() => {
-            this._queued = false;
-            if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.updateFrame();
-        });
+        if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.queueFrame();
     }
 
     static fields() {
@@ -50,11 +46,20 @@ class FGMEffectEngine {
         return this.fields().filter(({ w }) => !w.getHiddenStatus()).map(({ f }) => f);
     }
 
+    static _live = new WeakMap();
+
+    /* The effect with the curves of its phaser steps, to draw what every light does. */
+    static live(effect) {
+        if (effect.wave !== 'steps') return effect;
+        if (!this._live.has(effect)) this._live.set(effect, { ...effect, lightPoints: EffectsStore.lightPoints(effect) });
+        return this._live.get(effect);
+    }
+
     static cyclesOf(effect) {
         const st = DMXOutput.status;
         if (!effect || !effect.running || !st || !st.effectCycles || st.effectCycles[effect.id] === undefined) return null;
         const dt = performance.now() - (DMXOutput._statusAt || performance.now());
-        return st.effectCycles[effect.id] + dt * effect.bpm * (effect.rate || 1) / 60000;
+        return st.effectCycles[effect.id] + dt * SpeedGroups.of(effect) * (effect.rate || 1) / 60000;
     }
 
     static _num(v) {
@@ -62,6 +67,7 @@ class FGMEffectEngine {
     }
 
     static waveLabel(e) {
+        if (e.wave === 'steps') return `${(e.steps || []).length} steps`;
         if (e.wave === 'custom') return `curve ${(e.points || []).length}pt`;
         if (e.wave === 'square' && !(e.duty > 0)) return 'chase';
         return e.wave;
@@ -86,12 +92,12 @@ class FGMEffectEngine {
     }
 
     static verifyNumber(min, max) {
-        return (v) => {
+        return FGMModal._numeric((v) => {
             const n = Number(String(v).trim().replace(',', '.'));
             if (String(v).trim() === '' || !Number.isFinite(n)) return { valid: false, infoText: 'Number' };
             if (n < min || n > max) return { valid: false, infoText: `${min} … ${max}` };
             return { valid: true, infoText: '' };
-        };
+        });
     }
 
     static _parse(v) {
@@ -100,22 +106,30 @@ class FGMEffectEngine {
 
     static settingsButtons(e) {
         const off = !e;
+        const phaser = !!e && e.wave === 'steps';
         return [
             [
-                { key: 'attribute', label: e ? this.prettyAttribute(e.attribute) : 'Attribute', weight: 1.2, disabled: off },
-                { key: 'range', label: e ? `Range ${this.rangeLabel(e)}` : 'Range', weight: 1.2, disabled: off },
-                { key: 'bpm', label: e ? `${this._num(e.bpm)} BPM` : 'BPM', disabled: off },
+                { key: 'attribute', label: e ? this.prettyAttribute(e.attribute) : 'Attribute', weight: 1.2, disabled: off || phaser },
+                { key: 'range', label: e ? (phaser ? 'Range: steps' : `Range ${this.rangeLabel(e)}`) : 'Range', weight: 1.2, disabled: off || phaser },
+                { key: 'bpm', label: e ? `${SpeedGroups.clean(e.speedGroup) ? `${e.speedGroup}: ` : ''}${this._num(SpeedGroups.of(e))} BPM` : 'BPM', active: !!(e && SpeedGroups.clean(e.speedGroup)), disabled: off },
                 { key: 'spread', label: e ? `Spread ${Math.round((e.spread ?? 1) * 100)}%` : 'Spread', disabled: off },
-                { key: 'wings', label: e ? `Wings ${e.wings || 1}` : 'Wings', disabled: off }
+                { key: 'direction', label: e ? `Order ${FixtureGridStore.directionIcon(e.direction)}` : 'Order', disabled: off }
             ],
             [
-                { key: 'direction', label: e ? `Order ${FixtureGridStore.directionIcon(e.direction)}` : 'Order', disabled: off },
+                { key: 'wings', label: e ? `Wings ${e.wings || 1}` : 'Wings', disabled: off },
+                { key: 'blocks', label: e ? `Blocks ${e.blocks || 1}` : 'Blocks', disabled: off },
+                { key: 'groups', label: e ? `Groups ${e.groups || 'off'}` : 'Groups', disabled: off },
                 { key: 'use-selection', label: 'Fixtures ← selection', weight: 1.4, disabled: off },
                 { key: 'rename', label: 'Name', disabled: off },
                 { key: 'run', label: e && e.running ? '■ Stop' : '▶ Run', active: !!(e && e.running), disabled: off },
                 { key: 'delete', label: 'Delete', bg: GS.MENU_BUTTONS.DANGER_SOFT, disabled: off }
             ]
         ];
+    }
+
+    /* The curve of the first light a phaser has values for. */
+    static _firstPoints(e) {
+        return (this.live(e).lightPoints || []).find(p => p.length) || [{ pos: 0, value: 0, curve: 'smooth' }];
     }
 
     static curvesFor(group) {
@@ -125,7 +139,7 @@ class FGMEffectEngine {
                 id: e.id,
                 label: this.prettyAttribute(e.attribute),
                 color: group.length > 1 ? this.CURVE_COLORS[i % 4] : HCWEffectEngineField.effectColor(Math.max(0, idx)),
-                effect: { ...e, points: e.points ? e.points.map(p => ({ ...p })) : null },
+                effect: e.wave === 'steps' ? { ...e, wave: 'custom', points: this._firstPoints(e) } : { ...e, points: e.points ? e.points.map(p => ({ ...p })) : null },
                 rangeTop: e.mode === 'relative' ? `+${Math.round((e.size ?? 0.2) * 50)}%` : `${Math.round((e.high ?? 1) * 100)}%`,
                 rangeBottom: e.mode === 'relative' ? `−${Math.round((e.size ?? 0.2) * 50)}%` : `${Math.round((e.low ?? 0) * 100)}%`
             };
@@ -137,7 +151,7 @@ class FGMEffectEngine {
         if (editor.dragging) return;
         const group = Effects.groupOf(selected);
         const active = Math.max(0, group.indexOf(selected));
-        const sig = JSON.stringify(group.map(e => [e.id, e.wave, e.points, e.duty, e.fids, e.slots, e.spread, e.wings, e.phase, e.mode, e.size, e.low, e.high, e.bpm, e.rate, e.running, e.attribute]));
+        const sig = JSON.stringify(group.map(e => [e.id, e.wave, e.points, e.duty, e.fids, e.slots, e.spread, e.wings, e.phase, e.mode, e.size, e.low, e.high, e.bpm, e.rate, e.running, e.attribute, e.speedGroup, e.blocks, e.groups, e.wave === 'steps' ? this._firstPoints(e) : null]));
         if (sig !== field._curveSig) {
             field._curveSig = sig;
             editor.setCurves(this.curvesFor(group), active, false);
@@ -146,16 +160,36 @@ class FGMEffectEngine {
         const pts = editor._points();
         const sel = pts && editor.selected !== null ? pts[editor.selected] : null;
         const transition = sel ? sel.curve : (pts && pts.every(p => p.curve === pts[0].curve) ? pts[0].curve : 'mixed');
+        const tabs = group.length > 1 ? group.map((g, i) => ({ key: `tab:${g.id}`, label: this.prettyAttribute(g.attribute), active: g.id === selected.id, color: this.CURVE_COLORS[i % 4] })) : [];
+        if (selected.wave === 'steps') {
+            editor.selected = null;
+            editor.hint = 'The curve comes from the steps: tap Steps, or change the presets';
+            editor.label = `Phaser — ${selected.name}`;
+            editor.subtitle = `${this.countLabel(selected.fids)} · ${(selected.steps || []).map(s => EffectsStore.stepLabel(s)).join(' → ')}`;
+            editor.toolbar = [
+                ...tabs,
+                { key: 'steps', label: 'Steps ▾' },
+                { key: 'step-programmer', label: '+ Programmer', disabled: !Programmer.hasValues() },
+                { key: 'step-curve', label: `Curve: ${selected.stepCurve || 'smooth'}` }
+            ];
+            return;
+        }
+        editor.hint = '';
         editor.label = `Curve — ${selected.name}`;
         editor.subtitle = `${this.prettyAttribute(selected.attribute)} · ${this.countLabel(selected.fids)} · ${EffectCurve.slotCount(selected)} phase steps`;
         editor.toolbar = [
-            ...(group.length > 1 ? group.map((g, i) => ({ key: `tab:${g.id}`, label: this.prettyAttribute(g.attribute), active: g.id === selected.id, color: this.CURVE_COLORS[i % 4] })) : []),
+            ...tabs,
             { key: 'template', label: 'Template ▾' },
+            { key: 'copy-curve', label: 'Copy from ▾', disabled: !this._curveSources(selected).length },
             { key: 'remove', label: '− Point', disabled: !pts || pts.length <= 1 },
             { key: 'add', label: '+ Point', disabled: !pts },
             { key: 'even', label: 'Even', disabled: !pts || pts.length < 2 },
             { key: 'transition', label: `Curve: ${transition}${sel ? '' : ' (all)'}`, disabled: !pts }
         ];
+    }
+
+    static _curveSources(effect) {
+        return Effects.list().filter(e => e.id !== effect.id && e.wave !== 'steps');
     }
 
     static async handle(field, intent, data) {
@@ -262,8 +296,18 @@ class FGMEffectEngine {
                 return;
             }
             case 'bpm': {
+                const own = SpeedGroups.clean(e.speedGroup);
+                const source = await this._sub(field, () => FGMModal.choose({
+                    title: `Speed of ${e.name}`,
+                    options: [
+                        { label: `Own speed (${this._num(e.bpm)} BPM)`, value: 'own', selected: !own },
+                        ...SpeedGroups.KEYS.map(k => ({ label: `Speed ${k} (${Speed.bpm(k)} BPM)`, value: k, selected: own === k, color: MappingCore.SPEED_KEYS.find(s => s.speed === k).color }))
+                    ]
+                }));
+                if (!source) return;
+                if (source !== 'own') { Effects.update(e.id, { speedGroup: source }); return; }
                 const v = await this._sub(field, () => FGMModal.input({ label: 'Speed in BPM (cycles per minute)', initial: e.bpm, verify: this.verifyNumber(0, 6000) }));
-                if (v !== null) Effects.update(e.id, { bpm: this._parse(v) });
+                if (v !== null) Effects.update(e.id, { bpm: this._parse(v), speedGroup: null });
                 return;
             }
             case 'spread': {
@@ -274,6 +318,16 @@ class FGMEffectEngine {
             case 'wings': {
                 const v = await this._sub(field, () => FGMModal.input({ label: 'Wings (1 = off, 2 = mirrored from the middle …)', initial: e.wings || 1, verify: FGMModal.verifyInt(1, 64) }));
                 if (v !== null) Effects.update(e.id, { wings: Number(v) });
+                return;
+            }
+            case 'blocks': {
+                const v = await this._sub(field, () => FGMModal.input({ label: 'Blocks: how many neighbours do the same (1 = every light alone)', initial: e.blocks || 1, verify: FGMModal.verifyInt(1, 512) }));
+                if (v !== null) Effects.update(e.id, { blocks: Number(v) });
+                return;
+            }
+            case 'groups': {
+                const v = await this._sub(field, () => FGMModal.input({ label: 'Groups: the wave starts again after this many lights (0 = off)', initial: e.groups || 0, verify: FGMModal.verifyInt(0, 512) }));
+                if (v !== null) Effects.update(e.id, { groups: Number(v) });
                 return;
             }
             case 'direction': {
@@ -323,13 +377,20 @@ class FGMEffectEngine {
         const scope = fids.length ? fids : PatchManager.getAllFixtures().map(f => f.fid);
         const templates = EffectsStore.TEMPLATES.filter(t => {
             if (!t.build) return true;
-            return t.build().every(d => scope.some(ref => PatchManager.getTarget(ref)?.hasAttribute(d.attribute)));
+            return t.build().every(d => scope.some(ref => { const target = PatchManager.getTarget(ref); return !!target && EffectsStore.supports(target, d.attribute); }));
         });
         const key = await FGMModal.choose({
             title: `Make effect ${slot} — template`,
             options: templates.map(t => ({ label: t.label, value: t.key }))
         });
         if (!key) return null;
+
+        if (key === 'phaser') {
+            const steps = await this.chooseSteps();
+            if (!steps) return null;
+            const made = await Effects.createPhaser(steps, fids, { name: `Phaser ${slot}`, preset: slot });
+            return made && made[0] ? Effects.get(made[0].id) || made[0] : null;
+        }
 
         let drafts;
         if (key === 'custom') {
@@ -345,6 +406,35 @@ class FGMEffectEngine {
         return created && created[0] ? Effects.get(created[0].id) || created[0] : null;
     }
 
+    /* The steps of a phaser in the order they were tapped, null when there are less than two. */
+    static async chooseSteps(current = []) {
+        const now = EffectsStore.programmerStep();
+        const key = (s) => `${s.pool}|${s.slot}`;
+        const options = [
+            ...(now ? [{ label: 'Programmer values now', value: 'programmer', color: GS.MENU_BUTTONS.CREATE }] : []),
+            ...current.map((s, i) => (s.values ? { label: `Step ${i + 1}: ${EffectsStore.stepLabel(s)}`, value: `old|${i}`, color: GS.MENU_BUTTONS.SUBMENU } : null)).filter(Boolean),
+            ...FGMPools.TYPES.filter(t => t.featureGroups !== undefined).flatMap(t => Object.keys(FGMShowHandler.getShowFile().memory?.pools?.[t.key] || {}).map(Number).sort((a, b) => a - b)
+                .filter(slot => Pools.getSlot(t.key, slot)?.values)
+                .map(slot => ({ label: `${t.short} ${slot} · ${Pools.getSlot(t.key, slot).name}`, value: `${t.key}|${slot}`, color: t.color })))
+        ];
+        if (options.length < 2) { FGMPools._fail('Phaser: store two presets or more first'); return null; }
+        const picked = await FGMModal.choose({
+            title: 'Steps of the phaser: tap them in their order',
+            multi: true,
+            ordered: true,
+            selected: current.map((s, i) => (s.values ? `old|${i}` : key(s))),
+            options
+        });
+        if (!picked) return null;
+        const steps = picked.map(v => {
+            if (v === 'programmer') return now;
+            const [a, b] = v.split('|');
+            return a === 'old' ? current[Number(b)] : { pool: a, slot: Number(b) };
+        });
+        if (steps.length < 2) { FGMPools._fail('A phaser needs two steps or more'); return null; }
+        return steps;
+    }
+
     static async chooseAttribute(fids, current = null) {
         const seen = new Map();
         fids.forEach(fid => {
@@ -354,6 +444,7 @@ class FGMEffectEngine {
                 if (a === 'NoFeature' || seen.has(a)) return;
                 seen.set(a, f.type.attributes[a]?.featureGroup || 'Other');
             });
+            if (EffectsStore.supports(f, EffectsStore.RAINBOW)) seen.set(EffectsStore.RAINBOW, 'Color');
         });
         if (!seen.size) return null;
         const order = FGMFixtureSheet.GROUP_ORDER;
@@ -376,6 +467,10 @@ class FGMEffectEngine {
         if (!e) return;
 
         if (data.type === GLOBAL_TYPES.ACTIONS.CURVE_EDITOR_UPDATES.CHANGE) {
+            if (e.wave === 'steps') {
+                if (data.final) { field._curveSig = null; field.flash('The steps make this curve: change the presets or tap Steps'); }
+                return;
+            }
             field._pendingPoints = data.points;
             const send = () => {
                 field._sendTimer = null;
@@ -398,6 +493,30 @@ class FGMEffectEngine {
             return;
         }
         switch (key) {
+            case 'steps': {
+                const steps = await this._sub(field, () => this.chooseSteps(e.steps || []));
+                if (steps) field.selectedEffectId = await Effects.setSteps(e.id, steps) || field.selectedEffectId;
+                field._curveSig = null;
+                return;
+            }
+            case 'step-programmer':
+                field.selectedEffectId = await Effects.addProgrammerStep(e.id) || field.selectedEffectId;
+                field._curveSig = null;
+                return;
+            case 'step-curve': {
+                const list = EffectCurve.TRANSITIONS;
+                Effects.update(e.id, { stepCurve: list[(list.indexOf(e.stepCurve || 'smooth') + 1) % list.length] });
+                field._curveSig = null;
+                return;
+            }
+            case 'copy-curve': {
+                const from = await this._sub(field, () => FGMModal.choose({
+                    title: `${e.name} gets the curve of…`,
+                    options: this._curveSources(e).map(o => ({ label: `${o.preset} ${o.name} · ${this.prettyAttribute(o.attribute)} (${this.waveLabel(o)})`, value: o.id }))
+                }));
+                if (from) { await Effects.copyCurve(from, e.id); editor.selected = null; field._curveSig = null; }
+                return;
+            }
             case 'template': {
                 const n = EffectCurve.slotCount(e);
                 const choice = await this._sub(field, () => FGMModal.choose({

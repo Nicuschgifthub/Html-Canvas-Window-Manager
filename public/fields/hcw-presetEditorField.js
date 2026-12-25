@@ -37,6 +37,8 @@ class HCWPresetEditorField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.PRESET_EDITOR;
     }
 
+    get holdTitleHeight() { return this.titleHeight; }
+
     getExcludedJSONKeys() {
         return [...super.getExcludedJSONKeys(), 'modal', '_view', '_status', '_drag', 'renderProps', 'scrollX', 'scrollY'];
     }
@@ -173,7 +175,8 @@ class HCWPresetEditorField extends HCWBaseField {
         const buttons = [
             { key: 'close', label: 'Close', w: 70, bg: GS.UI.BUTTON.CLOSE_BG },
             { key: 'add', label: '+ Add selected', w: 116, bg: GS.UI.BUTTON.CREATE_BG },
-            { key: 'recall', label: 'Recall', w: 70 }
+            { key: 'recall', label: 'Recall', w: 70 },
+            { key: 'universal', label: view.universal ? 'Universal: on' : 'Universal: off', w: 104, bg: view.universal ? GS.UI.BUTTON.ACTIVE_BG : undefined }
         ];
         let bx = x + sx - 4;
         buttons.forEach(b => {

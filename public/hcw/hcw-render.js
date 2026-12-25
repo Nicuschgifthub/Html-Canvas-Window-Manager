@@ -92,6 +92,7 @@ class HCWRender {
     static drawWindow(window) {
         if (window.hidden) return;
 
+        if (window.contextfield?.fitsContent) window.contextfield.fitWindow(window);
         this._drawBaseBox(window);
         this._drawTouchZones(window);
         this.drawContextField(window);
@@ -134,8 +135,24 @@ class HCWRender {
         HCWCanvasDraw.drawHollowRect(x, y, sx, sy);
     }
 
+    /* Draws with the next picture of the screen, however often it is asked for until then. */
+    static queueFrame() {
+        if (this._queued) return;
+        this._queued = true;
+        requestAnimationFrame(() => { if (this._queued) this.updateFrame(); });
+    }
+
+    /* Everything `change` wants to draw is drawn once. */
+    static together(change) {
+        this._holding = (this._holding || 0) + 1;
+        try { change(); } finally { this._holding--; }
+        this.queueFrame();
+    }
+
     static updateFrame() {
         if (!HCW.ctx || !HCW.canvas) return;
+        if (this._holding) return;
+        this._queued = false;
         HCWCanvasDraw.drawBackground(HCW.background.color);
 
         if (HCW.grid.pointDistanceX !== null) {

@@ -10,7 +10,7 @@
  */
 
 class FixturePatch {
-    constructor({ fid, name, typeKey, type, modeName, universe, address, invertPan = false, invertTilt = false }) {
+    constructor({ fid, name, typeKey, type, modeName, universe, address, invertPan = false, invertTilt = false, breakStarts = null, stage = null }) {
         this.fid = fid;
         this.ref = fid;
         this.parent = null;
@@ -28,7 +28,27 @@ class FixturePatch {
         this.invertPan = !!invertPan;
         this.invertTilt = !!invertTilt;
 
+        /* { 2: { universe, address } }: own addresses of the 2nd, 3rd … DMX input, without one it follows the input before. */
+        this.breakStarts = FixturePatch._cleanBreaks(breakStarts, this.mode);
+        /* Place on the stage: { x, y, z, rx, ry, rz } in metres and degrees, null = not placed. */
+        this.stage = stage && typeof stage === 'object' ? { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, ...stage } : null;
+
         this._buildIndex();
+    }
+
+    static _cleanBreaks(starts, mode) {
+        const out = {};
+        Object.entries(starts || {}).forEach(([b, at]) => {
+            const [universe, address] = [Number(at?.universe), Number(at?.address)];
+            if (Number(b) > 1 && mode?.breaks[b] && universe >= 1 && address >= 1 && address <= 512) out[b] = { universe, address };
+        });
+        return out;
+    }
+
+    /* DMX inputs with channels: [{ dmxBreak, size, universe, address, own }]. */
+    get dmxInputs() {
+        return Object.keys(this.mode ? this.mode.breaks : {}).map(Number).sort((a, b) => a - b)
+            .map(b => ({ dmxBreak: b, size: this.mode.breaks[b], ...this.getBreakStart(b), own: b === 1 || !!this.breakStarts[b] }));
     }
 
     _buildIndex() {
@@ -267,6 +287,8 @@ class FixturePatch {
         let address = this.address;
         const breaks = this.mode ? this.mode.breaks : {};
         for (let b = 1; b < dmxBreak; b++) {
+            const own = this.breakStarts[b + 1];
+            if (own) { universe = own.universe; address = own.address; continue; }
             address += breaks[b] || 0;
             const nextSize = breaks[b + 1] || 0;
             if (address + nextSize - 1 > 512) { universe++; address = 1; }
@@ -346,14 +368,41 @@ class FixturePatch {
         return Math.max(0, Math.min(1, (raw - fn.dmxFrom) / span));
     }
 
+    /* What a DMX profile makes of a channel at x (0 … 1). */
+    static curveAt(curve, x) {
+        const point = curve.findLast(p => p[0] <= x + 1e-9);
+        if (!point) return 0;
+        const d = x - point[0];
+        return point[1] + d * (point[2] + d * (point[3] + d * point[4]));
+    }
+
+    /* Where a DMX profile gives y: the closest step, then closer in between. */
+    static curveInverse(curve, y) {
+        const steps = 256;
+        const off = (x) => Math.abs(FixturePatch.curveAt(curve, x) - y);
+        let best = 0;
+        for (let i = 1; i <= steps; i++) if (off(i / steps) < off(best) - 1e-12) best = i / steps;
+        for (let width = 1 / steps; width > 1e-6; width /= 2) {
+            best = [best, Math.max(0, best - width / 2), Math.min(1, best + width / 2)].reduce((a, b) => (off(b) < off(a) ? b : a));
+        }
+        return best;
+    }
+
     static physicalToRaw(fn, physical) {
         const span = fn.physicalTo - fn.physicalFrom;
         if (span === 0) return fn.dmxFrom;
-        return FixturePatch.normToRaw(fn, (physical - fn.physicalFrom) / span);
+        const n = (physical - fn.physicalFrom) / span;
+        return FixturePatch.normToRaw(fn, fn.curve ? FixturePatch.curveInverse(fn.curve, n) : n);
     }
 
     static rawToPhysical(fn, raw) {
-        return fn.physicalFrom + FixturePatch.rawToNorm(fn, raw) * (fn.physicalTo - fn.physicalFrom);
+        const n = FixturePatch.rawToNorm(fn, raw);
+        return fn.physicalFrom + (fn.curve ? FixturePatch.curveAt(fn.curve, n) : n) * (fn.physicalTo - fn.physicalFrom);
+    }
+
+    /* Macros of the fixture type in this mode: [{ name, steps }]. */
+    get macros() {
+        return this.mode?.macros || [];
     }
 
     get invertLabel() {
@@ -378,7 +427,9 @@ class FixturePatch {
             universe: this.universe,
             address: this.address,
             invertPan: this.invertPan,
-            invertTilt: this.invertTilt
+            invertTilt: this.invertTilt,
+            ...(Object.keys(this.breakStarts).length ? { breakStarts: this.breakStarts } : {}),
+            ...(this.stage ? { stage: this.stage } : {})
         };
     }
 }

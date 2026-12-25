@@ -87,6 +87,8 @@ class HCWPanelField extends HCWBaseField {
         return true;
     }
 
+    get holdTitleHeight() { return this.titleHeight; }
+
     _report(intent, data = {}) { }
 
     _zoneAt(x, y) {
@@ -363,8 +365,8 @@ class HCWPanelField extends HCWBaseField {
 
         const n = {
             section: (title, button = null) => {
-                this._text(ctx, title, x + pad + 4, cy + 12, { font: GS.FONTS.TINY_BOLD, color: C.NAV_SECTION });
-                if (button) this._button(ctx, 'nav', x + w - pad - 70, cy, 70, 24, button.label, { intent: button.intent, data: button.data, font: GS.FONTS.TINY_BOLD });
+                this._text(ctx, title, x + pad + 4, cy + 12, { font: GS.FONTS.TINY_BOLD, color: C.NAV_SECTION, maxW: w - pad * 2 - 8 - (button ? 50 : 0) });
+                if (button) this._button(ctx, 'nav', x + w - pad - 46, cy, 46, 24, button.label, { intent: button.intent, data: button.data, font: GS.FONTS.TINY_BOLD });
                 cy += 30;
             },
             item: (page, id, line1, line2, status = null, itemH = 40) => {

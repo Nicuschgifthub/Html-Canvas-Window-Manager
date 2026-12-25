@@ -13,7 +13,7 @@ class SequencesCore {
     }
 
     static get DEFAULT_SETTINGS() {
-        return { tracking: true, wrap: true, offFade: 2, faderStart: true, faderStop: false };
+        return { tracking: true, wrap: true, offFade: 2, faderStart: true, faderStop: false, realFade: false, moveInBlack: false };
     }
 
     static get TRIGGERS() {
@@ -28,6 +28,72 @@ class SequencesCore {
     }
 
     static get TIMING_VERSION() { return 2; }
+
+    /* A cue can fade attribute groups with their own time: { Dimmer: 0, Position: 5 }. */
+    static get FADE_GROUPS() {
+        return PoolsCore.TYPES.filter(t => t.featureGroups).map(t => ({ key: t.short, label: t.label, color: t.color, featureGroups: t.featureGroups }));
+    }
+
+    static featureGroupsOf(key) {
+        return SequencesCore.FADE_GROUPS.find(g => g.key === key)?.featureGroups || [];
+    }
+
+    /* A time as typed: "2" is the same for all lights, "0 Thru 2" runs over them. Returns [from, to], null when it is none. */
+    static parseTime(text) {
+        const m = /^\s*(\d*[.,]?\d+)\s*s?(?:\s*(?:thru|through|-|–|>)\s*(\d*[.,]?\d+)\s*s?)?\s*$/i.exec(String(text));
+        if (!m) return null;
+        const [from, to] = [m[1], m[2] ?? m[1]].map(v => Number(v.replace(',', '.')));
+        return Math.max(from, to) <= 3600 ? [from, to] : null;
+    }
+
+    /* `key` is 'time' or 'fade'. */
+    static timeText(cue, key) {
+        const [from, to] = [cue[key], cue[`${key}To`] ?? cue[key]].map(v => Math.round((Number(v) || 0) * 100) / 100);
+        return from === to ? String(from) : `${from} Thru ${to}`;
+    }
+
+    static runsOver(cue) {
+        return cue.timeTo !== undefined || cue.fadeTo !== undefined;
+    }
+
+    static fidsOfCue(cue) {
+        return [...new Set([...(cue.links || []), ...(cue.values || [])].map(v => v.fid).concat(FixturePatch.fidsOf((cue.effects || []).flatMap(e => e.fids))))];
+    }
+
+    /*
+     * The order in which times like "0 Thru 2" run over the lights of a cue, as
+     * Map ref → 0 (first) … 1 (last), null when all lights have the same times.
+     * cue.spread = { direction (as for effects), refs (selection order), pixels }.
+     */
+    static lightOrder(cue) {
+        if (!SequencesCore.runsOver(cue)) return null;
+        const { direction = 'selection', refs = [], pixels = false } = cue.spread || {};
+        const fids = SequencesCore.fidsOfCue(cue).filter(fid => PatchManager.getFixture(fid));
+        const picked = refs.filter(ref => PatchManager.getTarget(ref) && fids.includes(FixturePatch.fidOf(ref)));
+        const taken = new Set(FixturePatch.fidsOf(picked));
+        const list = [...picked, ...fids.filter(fid => !taken.has(fid))].flatMap(ref => {
+            const target = PatchManager.getTarget(ref);
+            return pixels && target.cells?.length ? target.cells.map(c => c.ref) : [ref];
+        });
+        const { fids: ordered, slots } = FixtureGrid.order([...new Set(list)], direction);
+        const last = slots ? Math.max(...slots) : ordered.length - 1;
+        const out = new Map();
+        ordered.forEach((ref, i) => {
+            const at = last > 0 ? (slots ? slots[i] : i) / last : 0;
+            out.set(ref, at);
+            /* What the pixels of a light share goes with its first pixel. */
+            const fid = FixturePatch.fidOf(ref);
+            if (fid !== ref) out.set(fid, Math.min(at, out.get(fid) ?? 1));
+        });
+        return out;
+    }
+
+    static _cleanSpread(spread) {
+        if (!spread || typeof spread !== 'object') return null;
+        const known = FixtureGridStore.DIRECTIONS.some(d => d.key === spread.direction);
+        const refs = (Array.isArray(spread.refs) ? spread.refs : []).map(FixturePatch.cleanRef).filter(ref => ref !== null);
+        return { direction: known ? spread.direction : 'selection', ...(refs.length ? { refs } : {}), ...(spread.pixels ? { pixels: true } : {}) };
+    }
 
     static _migrate(seq) {
         if (!seq || seq.timing === SequencesCore.TIMING_VERSION || !Array.isArray(seq.cues)) return;
@@ -86,8 +152,8 @@ class SequencesCore {
     }
 
     remove(slot) {
-        if (typeof Playback !== 'undefined') Playback.release(slot);
         delete this._all()[String(slot)];
+        if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
         Masters.removeSequence(slot);
         this._changed();
         return true;
@@ -101,6 +167,18 @@ class SequencesCore {
         if (b) all[String(from)] = b; else delete all[String(from)];
         Masters.swapSequences(from, to);
         this._changed();
+        if (typeof Playback !== 'undefined') [from, to].forEach(slot => Playback.cueChanged(slot));
+        return true;
+    }
+
+    copy(from, to) {
+        const seq = this.get(from);
+        if (!seq || this.get(to)) return false;
+        const copy = JSON.parse(JSON.stringify(seq));
+        copy.name = PoolsCore.copyName(seq.name);
+        this._all()[String(to)] = copy;
+        this._changed();
+        if (typeof Playback !== 'undefined') Playback.cueChanged(to);
         return true;
     }
 
@@ -154,11 +232,14 @@ class SequencesCore {
         seq.cues.sort((a, b) => a.no - b.no);
     }
 
-    storeCue(slot, no = null, mode = 'ask') {
+    storeCue(slot, no = null, mode = 'ask', options = Pools.storeOptions) {
         slot = Number(slot);
-        const entries = Programmer.getEntries();
-        const effects = SequencesCore.programmerEffects();
-        if (!entries.length && !effects.length) return this._fail('Store cue: the programmer is empty');
+        const entries = Pools.entriesFor(null, options);
+        const effects = SequencesCore.programmerEffects(options);
+        if (!entries.length && !effects.length) {
+            const limited = Programmer.hasValues() || Effects.list().some(e => e.running && e.fids.length);
+            return this._fail(`Store cue: ${limited ? 'the store options leave nothing to store' : 'the programmer is empty'}`);
+        }
 
         const seq = this.get(slot) || this.create(slot);
         const cueNo = no === null || no === undefined ? this.nextCueNo(slot) : SequencesCore.cleanNo(no);
@@ -172,10 +253,7 @@ class SequencesCore {
 
         const content = { ...this._contentFromEntries(entries), effects };
         if (existing && mode === 'merge') {
-            const merged = this._mergeEffects(existing, content);
-            const map = this._channelMap(existing);
-            this._channelMap(content).forEach((v, k) => map.set(k, v));
-            Object.assign(existing, this._fromChannelMap(map), { effects: merged });
+            this._mergeInto(existing, content);
         } else if (existing) {
             Object.assign(existing, content);
         } else {
@@ -185,6 +263,28 @@ class SequencesCore {
         this._changed();
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { stored: cueNo });
         return cueNo;
+    }
+
+    _mergeInto(cue, content) {
+        const merged = this._mergeEffects(cue, content);
+        const map = this._channelMap(cue);
+        this._channelMap(content).forEach((v, k) => map.set(k, v));
+        Object.assign(cue, this._fromChannelMap(map), { effects: merged });
+    }
+
+    /* Adds programmer values (see Programmer.getEntries) to a cue. */
+    mergeValues(slot, no, entries) {
+        const cue = this.getCue(slot, no);
+        if (!cue) return false;
+        this._mergeInto(cue, { ...this._contentFromEntries(entries), effects: [] });
+        this._changed();
+        if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
+        return true;
+    }
+
+    /* How many cues use a preset. */
+    cuesWith(pool, slot) {
+        return Object.values(this._all()).reduce((n, seq) => n + (seq.cues || []).filter(cue => (cue.links || []).some(l => l.pool === pool && l.slot === Number(slot))).length, 0);
     }
 
     updateCue(slot, no, changes = {}) {
@@ -205,14 +305,33 @@ class SequencesCore {
             if (name) cue.name = name;
         }
         const seconds = (v) => Math.max(0, Math.min(3600, Number(v) || 0));
-        if (changes.fade !== undefined) cue.fade = seconds(changes.fade);
-        if (changes.time !== undefined) cue.time = seconds(changes.time);
+        const before = SequencesCore.runsOver(cue);
+        ['time', 'fade'].filter(key => changes[key] !== undefined).forEach(key => {
+            const [from, to] = [].concat(changes[key]).map(seconds);
+            cue[key] = from;
+            if (to !== undefined && to !== from) cue[`${key}To`] = to; else delete cue[`${key}To`];
+        });
+        if (changes.spread !== undefined) cue.spread = SequencesCore._cleanSpread(changes.spread);
+        else if (!before && !cue.spread && SequencesCore.runsOver(cue)) cue.spread = SequencesCore._cleanSpread({ direction: 'selection', refs: this.pickedFor(cue) });
+        if (!cue.spread) delete cue.spread;
+        if (changes.fades !== undefined) {
+            const fades = Object.fromEntries(Object.entries(changes.fades || {})
+                .filter(([k, v]) => SequencesCore.featureGroupsOf(k).length && v !== null && v !== '' && Number.isFinite(Number(v)))
+                .map(([k, v]) => [k, seconds(v)]));
+            if (Object.keys(fades).length) cue.fades = fades; else delete cue.fades;
+        }
         if (changes.delay !== undefined) cue.delay = seconds(changes.delay);
         if (changes.trig !== undefined && SequencesCore.TRIGGERS.some(t => t.key === changes.trig)) cue.trig = changes.trig;
 
         this._changed();
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { renumbered: cue.no !== oldNo ? { from: oldNo, to: cue.no } : null });
         return cue;
+    }
+
+    /* The selected lights a cue has something for, in the order they were selected. */
+    pickedFor(cue) {
+        const fids = SequencesCore.fidsOfCue(cue);
+        return Programmer.selection.filter(ref => fids.includes(FixturePatch.fidOf(ref)));
     }
 
     removeCue(slot, no) {
@@ -258,11 +377,17 @@ class SequencesCore {
      * which order, plus a copy of the effect. The copy is only used when the
      * effect was deleted, otherwise a cue plays the effect as it is now.
      */
-    static programmerEffects() {
-        return Effects.list().filter(e => e.running && e.fids.length).map(e => {
+    static programmerEffects({ selectedOnly = false, groups = null } = {}) {
+        const allowed = groups && groups.flatMap(k => Pools.getType(k).featureGroups);
+        const fits = (e) => !allowed || allowed.includes(e.attribute === EffectsStore.RAINBOW ? 'Color'
+            : PatchManager.getTarget(e.fids[0])?.type.attributes[e.attribute]?.featureGroup);
+        return Effects.list().filter(e => e.running && e.fids.length && fits(e)).map(e => {
             const { id, fids, slots, direction, running, group, ...def } = e;
-            return { id, fids: [...fids], slots: slots ? [...slots] : null, direction: direction || 'selection', def: JSON.parse(JSON.stringify(def)) };
-        });
+            const stored = { id, fids: [...fids], slots: slots ? [...slots] : null, direction: direction || 'selection', def: JSON.parse(JSON.stringify(def)) };
+            if (!selectedOnly) return stored;
+            const mine = fids.filter(ref => Programmer.isSelected(ref));
+            return mine.length === fids.length ? stored : SequencesCore._withFixtures(stored, mine);
+        }).filter(e => e.fids.length);
     }
 
     static _withFixtures(cueEffect, refs) {
@@ -284,7 +409,7 @@ class SequencesCore {
             const taken = old.fids.filter(ref => {
                 const target = PatchManager.getTarget(ref);
                 if (!target) return false;
-                const channels = target.getChannelsForAttribute(attribute);
+                const channels = EffectsStore.channelsOf(target, attribute).map(e => e.channel);
                 return channels.length > 0 && channels.every(ch => written.has(`${target.fid}\t${ch.key}`));
             });
             const replaced = content.effects.filter(e => SequencesCore.effectOf(e).attribute === attribute).flatMap(e => e.fids);
@@ -312,9 +437,8 @@ class SequencesCore {
             cueEffect.fids.forEach((ref, index) => {
                 const target = PatchManager.getTarget(ref);
                 if (!target) return;
-                target.getChannelsForAttribute(attribute).forEach(ch => {
-                    const fn = target.pickFunction(ch, attribute);
-                    if (fn) out.push({ key: `${target.fid}\t${ch.key}`, fid: target.fid, channelKey: ch.key, attribute, fnIndex: fn.index, fx: { cueEffect, index } });
+                EffectsStore.channelsOf(target, attribute).forEach(({ channel: ch, fn, attribute: own }) => {
+                    out.push({ key: `${target.fid}\t${ch.key}`, fid: target.fid, channelKey: ch.key, attribute: own, fnIndex: fn.index, fx: { cueEffect, index } });
                 });
             });
         });
@@ -326,6 +450,7 @@ class SequencesCore {
             (cue.values || []).forEach(v => { if (v.fid === oldFid) v.fid = newFid; });
             (cue.links || []).forEach(l => { if (l.fid === oldFid) l.fid = newFid; });
             (cue.effects || []).forEach(e => { e.fids = e.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid)); });
+            if (cue.spread?.refs) cue.spread.refs = cue.spread.refs.map(ref => FixturePatch.renameRef(ref, oldFid, newFid));
         }));
     }
 
@@ -409,6 +534,19 @@ class SequencesCore {
                 out.set(key, { cueNo: cue.no, ...base, ...e, fnIndex, fx });
             });
         }
+        return out;
+    }
+
+    /* Channels ("fid\tchannelKey") effects move right now, from the programmer and from running cues. */
+    effectChannels() {
+        const out = new Set();
+        const add = (cueEffects) => SequencesCore.cueEffectChannels({ effects: cueEffects }).forEach(e => out.add(e.key));
+        const runtime = typeof Playback !== 'undefined' ? Playback.runtimeJSON() : this.runtime;
+        Object.entries(runtime || {}).forEach(([slot, run]) => {
+            if (run.releasing || run.index < 0) return;
+            this.trackedState(slot, run.index).forEach((entry, key) => { if (entry.fx) out.add(key); });
+        });
+        add(Effects.list().filter(e => e.running));
         return out;
     }
 

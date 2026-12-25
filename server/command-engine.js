@@ -54,11 +54,12 @@ class CommandEngine {
             case 'select': return CommandEngine._select(rest);
             case 'key':
                 if (rest[0] === 'undo' || rest[0] === 'redo') return CommandEngine._typed(rest[0], history);
-                return Mapping.programmerKey(rest[0]) ? { ok: true } : { ok: false, error: `unknown key "${rest[0]}"` };
+                return Mapping.programmerKey(rest[0]) !== false ? { ok: true } : { ok: false, error: `unknown key "${rest[0]}"` };
             case 'pool': {
-                const [poolType, slot] = rest;
-                if (!Pools.getType(poolType) || !Number.isFinite(Number(slot))) return { ok: false, error: 'Pool <poolType> <slot>' };
-                Pools.slotPressed(poolType, Number(slot));
+                const [poolType, slot, edit] = rest;
+                if (!Pools.getType(poolType) || !Number.isFinite(Number(slot))) return { ok: false, error: 'Pool <poolType> <slot> [edit]' };
+                if (edit === 'edit') Pools.edit(poolType, Number(slot));
+                else Pools.slotPressed(poolType, Number(slot));
                 return { ok: true };
             }
             case 'channelset': {
@@ -70,7 +71,7 @@ class CommandEngine {
             case 'page': {
                 const page = Number(rest[0]);
                 if (!Number.isInteger(page) || page < 0) return { ok: false, error: 'Page <number>' };
-                if (Pools.armed && Pools.armed.action === 'label') {
+                if (rest[1] === 'label' || (Pools.armed && Pools.armed.action === 'label')) {
                     Pools.disarm();
                     const names = FGMShowHandler.getShowFile().pageNames || {};
                     Pools.uiRequest && Pools.uiRequest({ action: 'pageLabel', page, name: names[page] || (page === 0 ? 'Menu' : `Page ${page}`) });

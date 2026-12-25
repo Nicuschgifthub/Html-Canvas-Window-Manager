@@ -5,6 +5,7 @@
 
 class FGMShowFile {
     static get PAGE_KEY() { return 'vt-dmx-console.page'; }
+    static get LAYOUT_KEY() { return 'vt-dmx-console.layout'; }
     static get LAYOUT_CHECK_MS() { return 300; }
 
     constructor() {
@@ -13,6 +14,8 @@ class FGMShowFile {
         this.HCWClass = null;
         this._layoutSig = null;
         this._layoutTimer = null;
+        this._layoutName = this._readLayoutName();
+        this._shownLayout = null;
 
         this.loadShow();
     }
@@ -51,8 +54,73 @@ class FGMShowFile {
         return this.HCWClass;
     }
 
+    /* Name of the layout this screen uses, null = the one all screens share. */
+    getLayoutName() {
+        return this._layoutName !== null && Object.hasOwn(this.showFile.layouts || {}, this._layoutName) ? this._layoutName : null;
+    }
+
     getPages() {
-        return this.showFile.pages.content;
+        const name = this.getLayoutName();
+        return name === null ? this.showFile.pages.content : this.showFile.layouts[name];
+    }
+
+    /* Location ids of the windows in the layouts of other screens. */
+    _otherLocations() {
+        const layouts = [this._shownLayout === null ? null : this.showFile.pages.content,
+            ...Object.entries(this.showFile.layouts || {}).filter(([name]) => name !== this._shownLayout).map(([, pages]) => pages)];
+        return layouts.filter(Boolean).flatMap(pages => Object.values(pages).flat()).map(w => w?.contextfield?.address?.locationId).filter(Boolean).map(String);
+    }
+
+    /* A new window must not get the id of a control of another screen, or an assignment nobody sees. */
+    usedLocationIds() {
+        return new Set([...this._otherLocations(), ...Object.keys(this.showFile.memory?.mapping?.controls || {})]);
+    }
+
+    usedOnOtherScreen(locationId) {
+        return this._otherLocations().includes(String(locationId));
+    }
+
+    _setPages(name, pages) {
+        if (name === null) this.showFile.pages.content = pages;
+        else this.showFile.layouts[name] = pages;
+    }
+
+    /* A tab remembers its own layout, a new one takes the last choice made on this computer. */
+    _readLayoutName() {
+        try {
+            const own = sessionStorage.getItem(FGMShowFile.LAYOUT_KEY);
+            return (own !== null ? own : localStorage.getItem(FGMShowFile.LAYOUT_KEY)) || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    setLayoutName(name) {
+        this.checkLayout();
+        this._layoutName = name || null;
+        try {
+            sessionStorage.setItem(FGMShowFile.LAYOUT_KEY, name || '');
+            localStorage.setItem(FGMShowFile.LAYOUT_KEY, name || '');
+        } catch (e) { /* only for this visit then */ }
+        this.applyLayout(this.getPages(), true);
+    }
+
+    /* Windows changed on another screen: only drawn when this screen uses the same layout. */
+    layoutsChanged({ pages = null, layouts = {} }) {
+        if (pages) this.showFile.pages.content = pages;
+        Object.entries(layouts).forEach(([name, content]) => {
+            if (content) this.showFile.layouts[name] = content;
+            else delete this.showFile.layouts[name];
+        });
+        const name = this.getLayoutName();
+        if (name !== this._shownLayout) this.applyLayout(this.getPages(), true);
+        else if (name === null ? pages : layouts[name]) this.applyLayout(this.getPages(), false);
+    }
+
+    /* Name of a page for the user, 0 is the menu page. */
+    pageName(page) {
+        const n = Number(page);
+        return (this.showFile.pageNames || {})[n] || (n === 0 ? 'Menu' : n < 0 ? 'All pages' : `Page ${n}`);
     }
 
     _readPageCursor() {
@@ -83,12 +151,10 @@ class FGMShowFile {
     applyPageNames() {
         const menu = HCWDB.getContextFieldByLocationId(GLOBAL_CORE.CONTEXT_FIELDS.PAGE_MENU.LOCATION_ID);
         if (!menu || !Array.isArray(menu.presets)) return;
-        const names = this.showFile.pageNames || {};
         menu.presets.forEach(p => {
             const d = p.getData && p.getData();
             if (!d || d._pageChangeTo === undefined) return;
-            const n = Number(d._pageChangeTo);
-            p.setLabel(names[n] || (n === 0 ? 'Menu' : `Page ${n}`));
+            p.setLabel(this.pageName(d._pageChangeTo));
         });
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
     }
@@ -149,11 +215,13 @@ class FGMShowFile {
         return [
             w.getId(), w.getPageId(), w.x, w.y, w.sx, w.sy, w.minsizex, w.minsizey,
             f ? f.className : null,
-            f ? f.label : null,
+            f && !f.panel ? f.label : null,
             f && f.address ? f.address.locationId : null,
             f && f.sheetOptions ? f.sheetOptions : null,
             f && f.sequenceSlot ? f.sequenceSlot : null,
-            f && f.viewerOptions ? f.viewerOptions : null
+            f && f.viewerOptions ? f.viewerOptions : null,
+            f && f.panel ? [f.panel, f.panelOptions || null, f.columnWidths || null] : null,
+            f && f.className === 'HCWNetworkField' ? f.page : null
         ];
     }
 
@@ -173,8 +241,8 @@ class FGMShowFile {
         if (sig === this._layoutSig) return;
         this._layoutSig = sig;
         const pages = this.serializeLayout();
-        this.showFile.pages.content = pages;
-        ConsoleLink.Show.setLayout(pages).catch(e => console.warn('Layout not sent:', e.message));
+        this._setPages(this._shownLayout, pages);
+        ConsoleLink.Show.setLayout(pages, this._shownLayout).catch(e => console.warn('Layout not sent:', e.message));
     }
 
     startLayoutSync() {
@@ -219,14 +287,26 @@ class FGMShowFile {
             });
         }
 
-        this.showFile.pages.content = pages || {};
+        this._shownLayout = this.getLayoutName();
+        this._setPages(this._shownLayout, pages || {});
         HCWDB._syncIndexes();
+        this._fillMenus();
         this.applyPageNames();
         this.setPageCursor();
         this._layoutSig = full && !incoming.length ? null : this.layoutSignature();
         if (typeof FGMMapping !== 'undefined') FGMMapping.refreshAll(true);
         if (typeof FGMFixtureSheet !== 'undefined') FGMFixtureSheet.refreshAll();
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
+    }
+
+    /* The tiles of the page and config menu are not saved, they come fresh from their builders. */
+    _fillMenus() {
+        const M = GLOBAL_CORE.CONTEXT_FIELDS;
+        [[M.PAGE_MENU, 'window-page-menu'], [M.SETTINGS_MENU, 'window-config-menu']].forEach(([menu, key]) => {
+            const field = HCWDB.getContextFieldByLocationId(menu.LOCATION_ID);
+            if (!field || !Array.isArray(field.presets) || field.presets.length) return;
+            field.addPresets(...FGMBuildStructs.build(key).getContextField().presets);
+        });
     }
 
     _updateWindow(w, data) {
@@ -240,6 +320,8 @@ class FGMShowFile {
         if (df.sheetOptions) field.sheetOptions = df.sheetOptions;
         if (df.sequenceSlot !== undefined) field.sequenceSlot = df.sequenceSlot;
         if (df.viewerOptions) field.viewerOptions = df.viewerOptions;
+        if (df.panel) Object.assign(field, { panel: df.panel, panelOptions: df.panelOptions || null, columnWidths: df.columnWidths || null, _filled: false });
+        if (df.className === 'HCWNetworkField' && df.page) field.page = df.page;
     }
 
     async exportShowToFile(filename = null) {

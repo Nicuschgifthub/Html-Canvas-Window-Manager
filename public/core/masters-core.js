@@ -1,6 +1,6 @@
 /*
  * MastersCore (global `Masters`): grand master, blackout and the master level
- * of every sequence (executor faders). Grand master and blackout belong to the
+ * of every sequence (executor faders). Grand master, blackout and programmer time belong to the
  * running console and are not saved, the sequence masters are part of the show.
  */
 
@@ -8,6 +8,8 @@ class MastersCore {
     constructor() {
         this.grandMaster = 1;
         this.blackout = false;
+        /* Seconds typed values, presets and Clear need to fade in the programmer. */
+        this.programmerTime = 0;
         this._listeners = [];
     }
 
@@ -32,6 +34,15 @@ class MastersCore {
         if (!!on === this.blackout) return;
         this.blackout = !!on;
         this._emit('grandMaster', {});
+    }
+
+    static get MAX_PROGRAMMER_TIME() { return 10; }
+
+    setProgrammerTime(seconds) {
+        const next = Math.round(Math.max(0, Math.min(60, Number(seconds) || 0)) * 10) / 10;
+        if (next === this.programmerTime) return;
+        this.programmerTime = next;
+        this._emit('programmerTime', {});
     }
 
     _executors() {
@@ -68,13 +79,14 @@ class MastersCore {
     }
 
     toJSON() {
-        return { grandMaster: this.grandMaster, blackout: this.blackout };
+        return { grandMaster: this.grandMaster, blackout: this.blackout, programmerTime: this.programmerTime };
     }
 
     hydrate(data) {
         if (data) {
             this.grandMaster = MastersCore._level(data.grandMaster);
             this.blackout = !!data.blackout;
+            this.programmerTime = Number(data.programmerTime) || 0;
         }
         this._emit('server', {});
     }

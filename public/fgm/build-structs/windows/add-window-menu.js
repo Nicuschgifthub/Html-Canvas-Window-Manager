@@ -16,14 +16,16 @@ _DEFS_STORE.add('window-add-menu', () => {
         { label: "Fixture Viewer", key: "fixtureViewer" },
         { label: "Effect Engine", key: "effectEngine" },
         { label: "Command Line", key: "commandLine" },
+        { label: "3D Stage View", key: "viewer3D" },
+        { label: "Patch", key: "panelPatch" },
+        { label: "Assignments", key: "panelAssign" },
+        { label: "Fixture Types", key: "panelTypes" },
+        { label: "DMX Universe", key: "panelUniverse" },
+        { label: "Output & Network", key: "network" },
+        { label: "Inputs (MIDI, OSC …)", key: "panelInputs" },
+        { label: "Show Settings", key: "panelShow" },
         { label: "Page Menu", key: "pageMenu" },
-        { label: "Settings Generator", key: "settings" },
-        { label: "Settings Menu", key: "settingsMenu", internalOnly: true },
-        { label: "3D Stage View", key: "viewer3D", internalOnly: true },
-        { label: "Table", key: "table", internalOnly: true },
-        { label: "Search Bar", key: "search", internalOnly: true },
-        { label: "Keyboard", key: "keyboard", internalOnly: true },
-        { label: "Numpad", key: "number", internalOnly: true }
+        { label: "Config Menu", key: "settingsMenu" }
     ];
 
     const windowMenu = new HCWPresetField("Add Window")

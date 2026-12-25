@@ -5,7 +5,6 @@
  */
 
 class FGMFixtureViewer {
-    static _queued = false;
     static _timer = null;
     static _images = new Map();
 
@@ -21,12 +20,7 @@ class FGMFixtureViewer {
     }
 
     static queueRedraw() {
-        if (this._queued) return;
-        this._queued = true;
-        Promise.resolve().then(() => {
-            this._queued = false;
-            if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.updateFrame();
-        });
+        if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.queueFrame();
     }
 
     static fields() {
@@ -52,7 +46,7 @@ class FGMFixtureViewer {
         let img = this._images.get(url);
         if (!img) {
             img = new Image();
-            img.onload = () => this.queueRedraw();
+            img.onload = () => HCWRender.queueFrame();
             img.src = url;
             this._images.set(url, img);
         }
@@ -62,15 +56,21 @@ class FGMFixtureViewer {
     static reader(fixture) {
         const universe = (ch) => fixture.getBreakStart(ch.dmxBreak).universe;
         return (ch) => {
-            if (ch.offsets.length && DMXOutput.connected && DMXOutput.universes.has(universe(ch))) {
-                return fixture.outputRaw(ch, DMXOutput.readChannel(fixture, ch).raw);
+            if (ch.offsets.length && DMXOutput.connected && DMXOutput.shown.has(universe(ch))) {
+                return fixture.outputRaw(ch, DMXOutput.readChannel(fixture, ch, DMXOutput.shown).raw);
             }
             return typeof Sequences !== 'undefined' ? Sequences.resolveRaw(fixture, ch) : Programmer.resolveRaw(fixture, ch);
         };
     }
 
     static isLive(fixture) {
-        return DMXOutput.connected && DMXOutput.universes.has(fixture.universe);
+        return DMXOutput.connected && DMXOutput.shown.has(fixture.universe);
+    }
+
+    /* For the titles of the views, empty without Blind. */
+    static blindLabel() {
+        const cue = Programmer.blindCue;
+        return !Programmer.blind ? '' : cue ? `BLIND · seq ${cue.slot} cue ${cue.no}` : 'BLIND';
     }
 
     /* Level of the dimmer channels. The live colour already contains a virtual dimmer. */
@@ -162,11 +162,8 @@ class FGMFixtureViewer {
         });
     }
 
-    static stateOf(fixture) {
-        const read = this.reader(fixture);
-        const has = (attr) => fixture.hasAttribute(attr);
-        const A = (attr) => this._attr(fixture, read, attr);
-
+    /* What comes out of a light: { dimmer, color, shutter, strobeHz, children }. */
+    static lightOf(fixture, read) {
         const dimmer = this._level(fixture, read, fixture.getChannelsForAttribute('Dimmer'));
         const rgb = this._rgbOf(fixture, read);
 
@@ -181,6 +178,12 @@ class FGMFixtureViewer {
                 strobeHz = sh.fn.physicalTo !== sh.fn.physicalFrom ? Math.max(0.5, sh.phys) : 2 + sh.norm * 18;
             }
         }
+        return { dimmer, color: this._rgbToHex(rgb), shutter, strobeHz, children: this._childStates(fixture, read) };
+    }
+
+    /* What shapes the beam: { gobos, prism, soft (0 sharp … 1), iris (1 = open) }. */
+    static opticsOf(fixture, read) {
+        const A = (attr) => this._attr(fixture, read, attr);
 
         const gobos = [];
         ['Gobo1', 'Gobo2', 'Gobo3'].forEach(attr => {
@@ -204,15 +207,30 @@ class FGMFixtureViewer {
         let prism = null;
         const pr = this._channelOf(fixture, read, 'Prism1');
         if (pr && !(pr.set && /open|off|out/i.test(pr.set.name)) && pr.norm > 0.02) {
-            const facets = Number((/(\d+)/.exec(pr.set?.name || pr.fn.name) || [])[1]) || 3;
-            prism = { name: pr.set?.name || pr.fn.name, facets: Math.max(2, Math.min(8, facets)) };
+            const name = pr.set?.name || pr.fn.name, turn = A('Prism1PosRotate'), pos = A('Prism1Pos');
+            /* "Prism 1 - 6 - facet linear": the first number only counts the prisms. */
+            const facets = /(\d+)\W*(?:facet|fold|way|fach)/i.exec(name) || /(\d+)/.exec(name.replace(/prisma?\s*\d+/i, ''));
+            prism = {
+                name, facets: Math.max(2, Math.min(8, Number(facets?.[1]) || 3)), linear: /linear/i.test(name),
+                spin: turn ? turn.phys || (turn.norm - 0.5) * 360 : 0, angle: pos ? pos.phys : 0
+            };
         }
 
-        const zoomA = A('Zoom');
-        const zoom = zoomA ? zoomA.norm : 0.5;
         const focus = A('Focus1');
         const frost = A('Frost1');
-        const soft = Math.max(frost ? frost.norm : 0, focus ? Math.abs(focus.norm - 0.5) * 0.6 : 0);
+        /* A focus nobody touched counts as sharp. */
+        const soft = Math.max(frost ? frost.norm : 0, focus && focus.raw !== focus.ch.default ? Math.abs(focus.norm - 0.5) * 0.6 : 0);
+        const iris = A('Iris');
+        const closed = iris ? Math.abs(iris.norm - FixturePatch.rawToNorm(iris.fn, Math.max(iris.fn.dmxFrom, Math.min(iris.fn.dmxTo, iris.ch.default)))) : 0;
+        return { gobos, prism, soft, iris: 1 - 0.9 * Math.min(1, closed) };
+    }
+
+    static stateOf(fixture) {
+        const read = this.reader(fixture);
+        const A = (attr) => this._attr(fixture, read, attr);
+        const { gobos, prism, soft } = this.opticsOf(fixture, read);
+        const zoomA = A('Zoom');
+        const zoom = zoomA ? zoomA.norm : 0.5;
 
         const pan = A('Pan');
         const tilt = A('Tilt');
@@ -221,14 +239,10 @@ class FGMFixtureViewer {
         return {
             fixture,
             selected: Programmer.isSelected(fixture.fid) || Programmer.hasSelectedCells(fixture.fid),
-            children: this._childStates(fixture, read),
+            ...this.lightOf(fixture, read),
             childLayout: fixture.cellLayout,
             programmed: Programmer.hasValues(fixture.fid),
             live: DMXOutput.connected && DMXOutput.universes.size > 0,
-            dimmer,
-            color: this._rgbToHex(rgb),
-            shutter,
-            strobeHz,
             gobos,
             prism,
             zoom,

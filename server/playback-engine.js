@@ -5,6 +5,9 @@
  * When several sequences control the same light, the highest dimmer wins (HTP)
  * and for everything else the sequence that was started last (LTP). The master
  * of a sequence scales its dimmer values.
+ *
+ * With "Move in Black" a light that is dark goes to its place in the next cue
+ * as soon as the running cue is done, see _planBlack.
  */
 
 const EffectEngine = require('./effect-engine.js');
@@ -15,11 +18,17 @@ class PlaybackEngine {
         this.players = new Map();
         this._order = 0;
         this._flashes = new Map();
+        /* Players whose sequence or last cue was deleted while they were running, Undo starts them again. */
+        this._gone = new Map();
+        /* The cue shown in Blind, a player that is never on stage. */
+        this._blind = null;
         /* Sequence that Go, Back, Cue … without a number are for. */
         this.lastUsed = null;
         this.onChange = null;
         /* Start time of an effect running in the programmer, so it runs on without a jump when a cue takes it over. */
         this.effectStart = () => undefined;
+        /* What a channel still gets from the programmer while a value of it fades in or out. */
+        this.programmerFade = () => undefined;
     }
 
     current() {
@@ -94,6 +103,8 @@ class PlaybackEngine {
     }
 
     releaseAll() {
+        this._gone.clear();
+        this._blind = null;
         if (!this.players.size) return;
         this.players.clear();
         this._flashes.clear();
@@ -147,10 +158,12 @@ class PlaybackEngine {
     }
 
     presetsChanged() {
-        let changed = false;
+        let changed = !!this._blind;
+        this._blind = null;
         this.players.forEach((p, slot) => {
             if (p.releasing || p.held) return;
             this._setTarget(p, slot, p.index);
+            p.planned = false;
             changed = true;
         });
         if (changed) this._notify();
@@ -165,10 +178,18 @@ class PlaybackEngine {
      */
     cueChanged(slot, { renumbered = null, stored = null, restored = false } = {}) {
         slot = Number(slot);
+        const seq = Sequences.get(slot);
+        this._blindCueChanged(slot, renumbered);
+        if (!seq || !seq.cues.length) {
+            const running = this.players.get(slot);
+            if (running && !running.releasing && !running.flashed) this._gone.set(slot, running);
+            this.release(slot);
+            return;
+        }
+        if (restored && this._gone.has(slot) && !this.players.has(slot)) this.players.set(slot, this._gone.get(slot));
+        this._gone.delete(slot);
         const p = this.players.get(slot);
         if (!p || p.releasing) return;
-        const seq = Sequences.get(slot);
-        if (!seq || !seq.cues.length) { this.release(slot); return; }
         if (renumbered && !p.held && p.cueNo === renumbered.from) p.cueNo = renumbered.to;
 
         const index = seq.cues.findIndex(c => c.no === p.cueNo);
@@ -181,13 +202,70 @@ class PlaybackEngine {
             p.delay = (Number(seq.cues[index].delay) || 0) * 1000;
         }
         p.done = false;
+        p.planned = false;
         this._schedule(p, seq);
         this._notify();
     }
 
+    /* The cue shown in Blind was edited, got another number or is gone. */
+    _blindCueChanged(slot, renumbered) {
+        const cue = Programmer.blindCue;
+        if (!cue || cue.slot !== slot) return;
+        this._blind = null;
+        const no = renumbered && renumbered.from === cue.no ? renumbered.to : cue.no;
+        if (no !== cue.no || !Sequences.getCue(slot, no)) Programmer.setBlind(true, Sequences.getCue(slot, no) ? slot : null, no);
+    }
+
+    /* The cue shown in Blind like a running player, null when Blind shows the stage. */
+    _blindPlayer() {
+        const cue = Programmer.blindCue;
+        const index = cue ? Sequences.cueIndex(cue.slot, cue.no) : -1;
+        if (index < 0) return this._blind = null;
+        if (!this._blind || this._blind.slot !== cue.slot || this._blind.cueNo !== cue.no) {
+            this._blind = { slot: cue.slot, cueNo: cue.no, index, to: new Map(), effectStarts: new Map(), effects: new Map() };
+            this._setTarget(this._blind, cue.slot, index);
+        }
+        return this._blind;
+    }
+
+    /*
+     * The cue a channel ("fid\tchannelKey") has its value from: { slot, no, entry },
+     * `no` is the cue that is on. With several sequences `owner` is preferred.
+     */
+    sourceOf(key, owner = null) {
+        const blind = this._blindPlayer();
+        const list = blind ? [blind] : [...this.players.values()].filter(p => !p.releasing && !p.held && !p.flashed).sort((a, b) => b.order - a.order);
+        const having = list.filter(p => p.to.has(key));
+        const p = having.find(o => o.slot === owner) || having[0];
+        return p ? { slot: p.slot, no: p.cueNo, entry: p.to.get(key) } : null;
+    }
+
+    /* What Blind shows without the programmer: its cue, or the stage. */
+    preview(writeRaw, now = Date.now()) {
+        const blind = this._blindPlayer();
+        if (!blind) { this._layer(now).forEach(({ fixture, ch, raw }) => writeRaw(fixture, ch, raw)); return; }
+        blind.to.forEach((entry, key) => {
+            const hit = PlaybackEngine._channel(key);
+            if (hit) writeRaw(hit.fixture, hit.ch, PlaybackEngine._value(hit.ch, entry, { raw: hit.ch.default, fnIndex: -1 }, now).raw);
+        });
+    }
+
     /* Undo changed sequences, presets or effects behind the players' back. */
     refresh() {
-        [...this.players.keys()].forEach(slot => this.cueChanged(slot, { restored: true }));
+        if (Programmer.blindCue) this._blindCueChanged(Programmer.blindCue.slot, null);
+        new Set([...this.players.keys(), ...this._gone.keys()]).forEach(slot => this.cueChanged(slot, { restored: true }));
+    }
+
+    /* Fade per attribute group in ms, null when the cue fades everything the same. */
+    static _groupFades(cue, seconds) {
+        const own = Object.entries(cue.fades || {});
+        return own.length ? new Map(own.flatMap(([key, v]) => SequencesCore.featureGroupsOf(key).map(g => [g, seconds(v)]))) : null;
+    }
+
+    /* Times that run over the lights: { order: Map ref → 0 … 1, time, fade as [first, last], known: Map key → [time, fade] }. */
+    static _spread(cue, seconds) {
+        const order = SequencesCore.lightOrder(cue);
+        return order && { order, time: [seconds(cue.time), seconds(cue.timeTo ?? cue.time)], fade: [seconds(cue.fade), seconds(cue.fadeTo ?? cue.fade)], known: new Map() };
     }
 
     /* Sets what the player goes to, with its effects ready to play. */
@@ -202,7 +280,10 @@ class PlaybackEngine {
             if (!effect) {
                 effect = EffectEngine.normalise({ ...SequencesCore.effectOf(cueEffect), id: cueEffect.id, fids: cueEffect.fids, slots: cueEffect.slots, running: true });
                 ready.set(cueEffect, effect);
-                if (!p.effectStarts.has(effect.id)) p.effectStarts.set(effect.id, this.effectStart(effect.id) ?? now);
+                const started = p.effectStarts.get(effect.id);
+                if (started === undefined) p.effectStarts.set(effect.id, this.effectStart(effect.id) ?? now);
+                else if (p.effects.has(effect.id)) p.effectStarts.set(effect.id, EffectEngine.keepPhase(started, p.effects.get(effect.id), effect, now));
+                p.effects.set(effect.id, effect);
             }
             entry.fx = { effect, index: at, start: p.effectStarts.get(effect.id) };
         });
@@ -214,8 +295,16 @@ class PlaybackEngine {
         const cue = seq.cues[index];
         this.lastUsed = slot;
         const old = this.players.get(slot);
+        this._gone.delete(slot);
         const from = old ? this._output(old, now) : new Map();
         const seconds = (v) => (instant ? 0 : (Number(v) || 0) * 1000);
+        const fade = seconds(release ? Sequences.settingsOf(slot).offFade : cue.fade);
+        const fades = release ? null : PlaybackEngine._groupFades(cue, seconds);
+        const spread = release || instant ? null : PlaybackEngine._spread(cue, seconds);
+        /* `time` + `fade` of the player are from the first light that starts to the last one that is there. */
+        const time = release ? 0 : Math.min(...(spread ? spread.time : [seconds(cue.time)]));
+        const longest = Math.max(...(fades ? fades.values() : []));
+        const end = Math.max(...(spread ? spread.time.map((t, i) => t + Math.max(spread.fade[i], longest)) : [time + Math.max(fade, longest)]));
         const p = {
             slot,
             index,
@@ -224,13 +313,19 @@ class PlaybackEngine {
             from,
             to: new Map(),
             effectStarts: old ? old.effectStarts : new Map(),
+            effects: old ? old.effects : new Map(),
             goAt: now,
-            time: release ? 0 : seconds(cue.time),
-            fade: seconds(release ? Sequences.settingsOf(slot).offFade : cue.fade),
+            time,
+            fade: end - time,
+            baseFade: fade,
+            fades,
+            spread,
             delay: release ? 0 : seconds(cue.delay),
             order: ++this._order,
             paused: false,
             pausedAt: null,
+            black: null,
+            planned: false,
             releasing: release,
             nextAt: null,
             done: false
@@ -254,21 +349,54 @@ class PlaybackEngine {
         if (p.held) return;
         const next = seq.cues[this._nextIndex(p, seq)];
         if (!next || next.trig !== 'follow') return;
-        p.nextAt = p.goAt + p.time + p.fade + p.delay;
+        const moving = Sequences.settingsOf(p.slot).realFade ? PlaybackEngine._realFade(p) : 0;
+        p.nextAt = p.goAt + p.time + Math.max(p.fade, moving) + p.delay;
     }
 
-    _progress(p, now) {
+    /* How long the slowest light needs for this change by its GDTF ("RealFade"), in ms. */
+    static _realFade(p) {
+        let longest = 0;
+        p.to.forEach((entry, key) => {
+            const hit = PlaybackEngine._channel(key);
+            const fn = hit && hit.ch.functions[entry.fnIndex];
+            if (!fn || !fn.realFade || entry.raw === undefined) return;
+            const before = p.from.get(key)?.raw ?? hit.ch.default;
+            const way = Math.abs(entry.raw - before) / Math.max(1, fn.dmxTo - fn.dmxFrom);
+            const [time] = PlaybackEngine._timesOf(p, key, hit.fixture, hit.ch, entry.attribute);
+            longest = Math.max(longest, time - p.time + fn.realFade * 1000 * Math.min(1, way));
+        });
+        return longest;
+    }
+
+    _progress(p, now, fade = p.fade, time = p.time) {
         const at = p.paused ? p.pausedAt : now;
-        const elapsed = at - p.goAt - p.time;
+        const elapsed = at - p.goAt - time;
         if (elapsed < 0) return -1;
-        if (p.fade <= 0) return 1;
-        return Math.min(1, elapsed / p.fade);
+        if (fade <= 0) return 1;
+        return Math.min(1, elapsed / fade);
     }
 
+    /* [time, fade] of one channel in ms. */
+    static _timesOf(p, key, fixture, ch, attribute) {
+        const known = p.spread && p.spread.known.get(key);
+        if (known) return known;
+        const own = p.fades ? p.fades.get(fixture.type.attributes[attribute]?.featureGroup) : undefined;
+        if (!p.spread) return [p.time, own ?? p.baseFade];
+        const { order, time, fade } = p.spread;
+        const cell = fixture.cells.find(c => c.channels.includes(ch));
+        const at = (cell && order.get(cell.ref)) ?? order.get(fixture.fid) ?? 0;
+        const between = ([a, b]) => a + (b - a) * at;
+        const times = [between(time), own ?? between(fade)];
+        p.spread.known.set(key, times);
+        return times;
+    }
+
+    /* Does this change jump? Wheels do, other functions and what the GDTF marks with Snap. */
     static _discrete(ch, a, b) {
         if (a.fnIndex !== b.fnIndex) return true;
         const fn = ch.functions[b.fnIndex];
-        return !!(fn && fn.wheel);
+        if (!fn) return false;
+        return !!fn.wheel || /^(yes|on)$/i.test(ch.logicalChannels?.[fn.logicalIndex]?.snap || '');
     }
 
     static _sameEffect(a, b) {
@@ -280,13 +408,10 @@ class PlaybackEngine {
         if (!entry.fx) return entry;
         const { effect, index, start } = entry.fx;
         const fn = ch.functions[entry.fnIndex];
-        const w = EffectCurve.valueAt(effect, index, (now - start) * effect.bpm * effect.rate / 60000);
-        let norm = effect.low + (effect.high - effect.low) * w;
-        if (effect.mode === 'relative') {
-            const raw = entry.raw ?? rest.raw;
-            norm = (raw >= fn.dmxFrom && raw <= fn.dmxTo ? FixturePatch.rawToNorm(fn, raw) : 0) + (w - 0.5) * effect.size;
-        }
-        return { raw: FixturePatch.normToRaw(fn, norm), attribute: entry.attribute, fnIndex: entry.fnIndex };
+        const target = PatchManager.getTarget(effect.fids[index]);
+        const w = EffectCurve.valueAt(effect, index, EffectEngine.cyclesAt(effect, start, now));
+        const raw = w === null || !target ? null : EffectEngine.rawFor(effect, w, target, { channel: ch, fn, attribute: entry.attribute }, () => entry.raw ?? rest.raw);
+        return { raw: raw ?? entry.raw ?? rest.raw, attribute: entry.attribute, fnIndex: entry.fnIndex };
     }
 
     /*
@@ -328,13 +453,12 @@ class PlaybackEngine {
     /* What a player does right now, as the start of its next fade. Effects that go on stay effects. */
     _output(p, now) {
         const t = this._progress(p, now);
-        if (t >= 1) return new Map(p.to);
+        if (t >= 1) return new Map([...p.to, ...PlaybackEngine._blackValues(p, now)]);
         const out = new Map();
         this._layer(now, { own: { player: p, values: out } });
         out.forEach((v, key) => {
             const a = p.from.get(key), b = p.to.get(key);
             if (a && b && PlaybackEngine._sameEffect(a, b)) out.set(key, b);
-            else if (a && t < 0) out.set(key, a);
         });
         return out;
     }
@@ -358,19 +482,19 @@ class PlaybackEngine {
     _layer(now, { still = false, own = null } = {}) {
         const out = new Map();
         const list = [...this.players.values()].sort((a, b) => a.order - b.order);
-        const progress = list.map(p => this._progress(p, now));
         const calm = (e) => (!e || !e.fx ? e : e.raw === undefined ? undefined : { raw: e.raw, attribute: e.attribute, fnIndex: e.fnIndex });
         const usedByOthers = (key, p) => list.some(o => o !== p && (o.to.has(key) || o.from.has(key)));
 
-        list.forEach((p, i) => {
-            const t = progress[i];
+        list.forEach(p => {
             const master = this.masterOf(p.slot);
-            for (const key of PlaybackEngine._keys(p, t)) {
+            for (const key of PlaybackEngine._keys(p, this._progress(p, now))) {
                 const hit = PlaybackEngine._channel(key);
                 if (!hit) continue;
                 const { fixture, ch } = hit;
                 let a = p.from.get(key), b = p.to.get(key);
                 if (still) { a = calm(a); b = calm(b); }
+                const [time, fade] = PlaybackEngine._timesOf(p, key, fixture, ch, (b || a)?.attribute);
+                const t = this._progress(p, now, fade, time);
                 const below = out.get(key);
                 const isDimmer = (b || a)?.attribute === 'Dimmer';
 
@@ -381,7 +505,7 @@ class PlaybackEngine {
                 }
                 const v = PlaybackEngine._mix(ch, a, b, t, rest, now);
                 if (!v) continue;
-                if (own && own.player === p) own.values.set(key, { raw: v.raw, attribute: v.attribute, fnIndex: v.fnIndex });
+                if (own && own.player === p) own.values.set(key, t >= 1 && b ? b : t < 0 && a ? a : { raw: v.raw, attribute: v.attribute, fnIndex: v.fnIndex });
 
                 let raw = v.raw;
                 if (v.attribute === 'Dimmer') {
@@ -394,7 +518,128 @@ class PlaybackEngine {
         });
 
         if (list.some(p => this.masterOf(p.slot) < 1)) this._dimColors(out);
+        if (!own) list.forEach(p => { if (p.black) this._applyBlack(p, out, now); });
         return out;
+    }
+
+    /* ---- Move in Black ---- */
+
+    static get BLACK_MOVE_MS() { return 1000; }
+
+    /* The dimmers that make a channel dark: the shared ones and those of its cell, as [shared, own]. */
+    static _dimmersFor(fixture, ch) {
+        const dimmers = fixture.channels.filter(c => c.attribute === 'Dimmer');
+        const shared = dimmers.filter(c => fixture.sharedChannels.includes(c));
+        const cell = fixture.cells.find(c => c.channels.includes(ch));
+        return [shared, dimmers.filter(c => !shared.includes(c) && (!cell || cell.channels.includes(c)))];
+    }
+
+    /* Is the light of a channel off? `zero(dimmer)` tells it for one dimmer channel. */
+    static _dark([shared, own], zero) {
+        return shared.some(zero) || (own.length > 0 && own.every(zero));
+    }
+
+    /*
+     * When a cue is done: what its dark lights take over from the next cue already,
+     * as p.black = { moves: [{ key, ch, entry, dimmers }], at: Map key → { since, from } }.
+     * Only lights that are on in the next cue, and never their dimmer or control
+     * channels. After an edit the lights that moved already stay where they are.
+     */
+    _planBlack(p, now) {
+        const old = p.black ? p.black.at : new Map();
+        p.planned = true;
+        p.black = { moves: [], at: new Map() };
+        this._findMoves(p);
+        p.black.moves.forEach(({ key, ch, entry }) => {
+            const move = old.get(key);
+            if (!move) return;
+            const same = move.entry.raw === entry.raw && move.entry.fnIndex === entry.fnIndex;
+            p.black.at.set(key, same ? move : { since: now, from: PlaybackEngine._blackValue(move, now), ch, entry });
+        });
+    }
+
+    _findMoves(p) {
+        const seq = Sequences.get(p.slot);
+        if (p.releasing || p.held || p.flashed || !Sequences.settingsOf(p.slot).moveInBlack) return;
+        const index = this._nextIndex(p, seq);
+        if (index < 0) return;
+        const next = Sequences.trackedState(p.slot, index);
+        const plans = new Map();
+        next.forEach((entry, key) => {
+            const hit = PlaybackEngine._channel(key);
+            if (!hit || entry.attribute === 'Dimmer') return;
+            const { fixture, ch } = hit;
+            if (fixture.type.attributes[entry.attribute]?.featureGroup === 'Control') return;
+            const before = p.to.get(key);
+            if (before && !before.fx && !entry.fx && before.raw === entry.raw && before.fnIndex === entry.fnIndex) return;
+            const cell = fixture.cells.find(c => c.channels.includes(ch)) || fixture;
+            if (!plans.has(cell)) {
+                const dimmers = PlaybackEngine._dimmersFor(fixture, ch);
+                const zeroNext = (c) => {
+                    const e = next.get(`${fixture.fid}\t${c.key}`);
+                    return e ? !e.fx && e.raw <= (c.functions[e.fnIndex]?.dmxFrom || 0) : c.default === 0;
+                };
+                plans.set(cell, PlaybackEngine._dark(dimmers, zeroNext) || !dimmers.flat().length ? null : dimmers.map(list => list.map(c => ({ key: `${fixture.fid}\t${c.key}`, ch: c }))));
+            }
+            const dimmers = plans.get(cell);
+            /* An effect of the next cue only starts with it, its light waits at the value below it. */
+            if (dimmers && entry.raw !== undefined) p.black.moves.push({ key, fixture, ch, dimmers, entry: { raw: entry.raw, attribute: entry.attribute, fnIndex: entry.fnIndex } });
+        });
+    }
+
+    /* Nothing keeps this dimmer up: no sequence, no effect, not the programmer, no highlight and it is not parked. */
+    _isZero({ key, ch }, moving) {
+        const zero = (e) => !e || (!e.fx && e.raw !== undefined && e.raw <= (ch.functions[e.fnIndex]?.dmxFrom || 0));
+        const fid = Number(key.slice(0, key.indexOf('\t')));
+        const parked = Park.of(fid)?.[ch.key];
+        if (parked) return zero(parked);
+        if (moving.has(key) || (this.programmerFade(key) || 0) > 0) return false;
+        if (!Programmer.blind) {
+            if (Programmer.highlight && (Programmer.isSelected(fid) || Programmer.hasSelectedCells(fid))) return false;
+            const own = Programmer._values.get(fid)?.get(ch.key);
+            if (own) return zero(own);
+        }
+        let set = false;
+        for (const p of this.players.values()) {
+            const entries = [p.to.get(key), p.done ? null : p.from.get(key)].filter(Boolean);
+            if (entries.length) set = true;
+            if (!entries.every(zero)) return false;
+        }
+        return set || ch.default === 0;
+    }
+
+    /* Channels effects of the programmer move, they can light up any moment. */
+    static _movedByProgrammer() {
+        const running = Programmer.blind ? [] : Effects.list().filter(e => e.running && e.fids.length);
+        return new Set(running.length ? SequencesCore.cueEffectChannels({ effects: running }).map(e => e.key) : []);
+    }
+
+    _applyBlack(p, out, now) {
+        if (!p.black.moves.length || p.releasing) return;
+        const moving = PlaybackEngine._movedByProgrammer();
+        const dark = new Map();
+        const isDark = (dimmers) => {
+            if (!dark.has(dimmers)) dark.set(dimmers, PlaybackEngine._dark(dimmers, d => this._isZero(d, moving)));
+            return dark.get(dimmers);
+        };
+        p.black.moves.forEach(({ key, fixture, ch, entry, dimmers }) => {
+            const below = out.get(key);
+            if ((below && below.slot !== p.slot) || !isDark(dimmers)) { p.black.at.delete(key); return; }
+            if (!p.black.at.has(key)) p.black.at.set(key, { since: now, from: below || { raw: ch.default, fnIndex: entry.fnIndex }, ch, entry });
+            const v = PlaybackEngine._blackValue(p.black.at.get(key), now);
+            out.set(key, { fixture, ch, raw: v.raw, attribute: v.attribute, fnIndex: v.fnIndex, slot: p.slot });
+        });
+    }
+
+    static _blackValue({ since, from, ch, entry }, now) {
+        const t = Math.min(1, (now - since) / PlaybackEngine.BLACK_MOVE_MS);
+        if (t >= 1 || PlaybackEngine._discrete(ch, from, entry)) return entry;
+        return { ...entry, raw: Math.round(from.raw + (entry.raw - from.raw) * t) };
+    }
+
+    /* Where the lights are that moved in the dark, the next cue starts from there. */
+    static _blackValues(p, now) {
+        return p.black ? [...p.black.at].map(([key, move]) => [key, PlaybackEngine._blackValue(move, now)]) : [];
     }
 
     /*
@@ -413,27 +658,37 @@ class PlaybackEngine {
         }));
     }
 
+    /* What the running sequences set, without effects. In Blind with a cue it is what that cue sets. */
     snapshotValues(now = Date.now()) {
         const out = new Map();
-        this._layer(now, { still: true }).forEach(({ fixture, ch, raw, attribute, fnIndex, slot }, key) => {
+        const add = ({ fixture, ch, raw, attribute, fnIndex, slot }, key) => {
             const fn = ch.functions[fnIndex] || fixture.decodeValue(ch, raw).fn;
             out.set(key, [fixture.fid, ch.key, attribute || (fn ? fn.attribute : null), fn ? fn.index : -1, raw, slot]);
+        };
+        const blind = this._blindPlayer();
+        if (!blind) this._layer(now, { still: true }).forEach(add);
+        else blind.to.forEach((entry, key) => {
+            const hit = entry.raw === undefined ? null : PlaybackEngine._channel(key);
+            if (hit) add({ ...hit, ...entry, slot: blind.slot }, key);
         });
         return out;
     }
 
     apply(writeRaw, now = Date.now()) {
+        this.players.forEach(p => { if (p.done && !p.planned) this._planBlack(p, now); });
         this._layer(now).forEach(({ fixture, ch, raw }) => writeRaw(fixture, ch, raw));
         this.players.forEach(p => {
             if (p.done || this._progress(p, now) < 1) return;
             p.done = true;
             p.from = new Map();
+            p.planned = false;
             this._notify();
         });
     }
 
     /* Is a cue playing effects? They need a new frame all the time. */
     hasEffects() {
+        for (const e of this._blindPlayer()?.to.values() || []) if (e.fx) return true;
         for (const p of this.players.values()) {
             for (const e of p.to.values()) if (e.fx) return true;
             for (const e of p.from.values()) if (e.fx) return true;
@@ -444,7 +699,8 @@ class PlaybackEngine {
     hasRunning(now = Date.now()) {
         for (const p of this.players.values()) {
             if (p.paused) continue;
-            if (!p.done || p.nextAt !== null) return true;
+            if (!p.done || p.nextAt !== null || !p.planned) return true;
+            for (const { since } of p.black.at.values()) if (now - since < PlaybackEngine.BLACK_MOVE_MS + 100) return true;
         }
         return false;
     }

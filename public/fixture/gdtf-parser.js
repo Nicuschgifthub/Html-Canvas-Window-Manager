@@ -131,6 +131,7 @@ class GDTFParser {
             emitters: GDTFParser._parseEmitters(phys),
             physical: GDTFParser._parsePhysical(phys),
             geometry,
+            models: GDTFParser._parseModels(GDTFXml.child(ft, 'Models')),
             modes: [],
             revisions: GDTFXml.childrenOf(GDTFXml.child(ft, 'Revisions'), 'Revision').map(r => ({
                 text: r.attr.Text || '', date: r.attr.Date || '', modifiedBy: r.attr.ModifiedBy || ''
@@ -138,18 +139,72 @@ class GDTFParser {
             images: {},
             warnings
         };
+        const profiles = GDTFParser._parseProfiles(phys);
+        const rdm = GDTFParser._parseRdm(GDTFXml.child(ft, 'Protocols'));
+        if (rdm) model.rdm = rdm;
 
         const geoIndex = GDTFParser._indexGeometries(geometry);
 
         GDTFXml.childrenOf(GDTFXml.child(ft, 'DMXModes'), 'DMXMode').forEach(modeEl => {
             try {
-                model.modes.push(GDTFParser._parseMode(modeEl, model, geoIndex, warnings));
+                const mode = GDTFParser._parseMode(modeEl, model, geoIndex, warnings);
+                GDTFParser._applyProfiles(mode, profiles);
+                const macros = GDTFParser._parseMacros(modeEl);
+                if (macros.length) mode.macros = macros;
+                model.modes.push(mode);
             } catch (e) {
                 warnings.push(`Mode "${modeEl.attr.Name}": ${e.message}`);
             }
         });
 
         return model;
+    }
+
+    /*
+     * DMX profiles (curves): { name: [[from, c0, c1, c2, c3]] }. From the point on, the
+     * output is c0 + c1·d + c2·d² + c3·d³ with d = the way from the point, all 0 … 1.
+     */
+    static _parseProfiles(phys) {
+        const out = {};
+        GDTFXml.childrenOf(GDTFXml.child(phys, 'DMXProfiles'), 'DMXProfile').forEach(p => {
+            const points = GDTFXml.childrenOf(p, 'Point')
+                .map(({ attr }) => [attr.DMXPercentage, attr.CFC0, attr.CFC1, attr.CFC2, attr.CFC3].map(v => Number(v) || 0))
+                .sort((x, y) => x[0] - y[0]);
+            if (p.attr.Name && points.length) out[p.attr.Name] = points;
+        });
+        return out;
+    }
+
+    /* Puts the curve on the functions that use one, a function without `curve` is linear. */
+    static _applyProfiles(mode, profiles) {
+        mode.channels.forEach(ch => ch.functions.forEach(fn => {
+            const curve = fn.profile && profiles[fn.profile];
+            if (curve) fn.curve = curve;
+        }));
+    }
+
+    static _parseMacros(modeEl) {
+        return GDTFXml.childrenOf(GDTFXml.child(modeEl, 'FTMacros'), 'FTMacro').map(m => ({
+            name: m.attr.Name || 'Macro',
+            steps: GDTFXml.childrenOf(GDTFXml.child(m, 'MacroDMX'), 'MacroDMXStep').map(s => ({
+                duration: s.attr.Duration === undefined ? 1 : Math.max(0, Number(s.attr.Duration) || 0),
+                values: GDTFXml.childrenOf(s, 'MacroDMXValue')
+                    .filter(v => v.attr.DMXChannel && v.attr.Value).map(v => ({ channel: v.attr.DMXChannel, value: v.attr.Value }))
+            }))
+        })).filter(m => m.steps.some(s => s.values.length));
+    }
+
+    /* RDM: who the light says it is, and the number of every DMX mode in its menu. */
+    static _parseRdm(protocols) {
+        const rdm = GDTFXml.child(protocols, 'FTRDM') || GDTFXml.child(protocols, 'RDM');
+        if (!rdm) return null;
+        return {
+            manufacturerId: rdm.attr.ManufacturerID || '',
+            deviceModelId: rdm.attr.DeviceModelID || '',
+            personalities: GDTFXml.childrenOf(rdm, 'SoftwareVersionID').flatMap(v => GDTFXml.childrenOf(v, 'DMXPersonality').map(p => ({
+                software: v.attr.Value || '', value: parseInt(p.attr.Value, String(p.attr.Value).startsWith('0x') ? 16 : 10) || 0, mode: p.attr.DMXMode || ''
+            })))
+        };
     }
 
     static _parseAttributes(attrDefs) {
@@ -238,12 +293,28 @@ class GDTFParser {
         return a.map(row => [0, 1, 2, 3].map(c => row.reduce((n, v, k) => n + v * b[k][c], 0)));
     }
 
+    /* Sizes of the parts in metres: { name: { size: [x, y, z], mesh } }, `mesh` = has a shape of its own. */
+    static _parseModels(modelsEl) {
+        const out = {};
+        GDTFXml.childrenOf(modelsEl, 'Model').forEach(({ attr }) => {
+            const size = [attr.Length, attr.Width, attr.Height].map(v => Math.round((Number(v) || 0) * 10000) / 10000);
+            if (attr.Name && size.some(v => v > 0)) out[attr.Name] = { size, mesh: !attr.PrimitiveType || attr.PrimitiveType === 'Undefined' };
+        });
+        return out;
+    }
+
+    /*
+     * Tree of the parts. `pos` and `mat` (3 x 3 in rows, only when turned) are the
+     * place inside the fixture, not relative to the part before.
+     */
     static _parseGeometries(geomEl) {
         const walk = (el, parentMatrix = null) => {
             const node = { type: el.tag, name: el.attr.Name || '', model: el.attr.Model || null, children: [] };
             const local = GDTFParser._parseMatrix(el.attr.Position);
             const matrix = parentMatrix ? GDTFParser._multiply(parentMatrix, local) : local;
             node.pos = [0, 1, 2].map(i => Math.round(matrix[i][3] * 10000) / 10000);
+            const turn = [0, 1, 2].flatMap(r => [0, 1, 2].map(c => Math.round(matrix[r][c] * 100000) / 100000));
+            if (turn.some((v, i) => v !== (i % 4 ? 0 : 1))) node.mat = turn;
             if (el.tag === 'GeometryReference') {
                 node.geometry = el.attr.Geometry || null;
                 node.breaks = GDTFXml.childrenOf(el, 'Break').map(b => ({
@@ -258,7 +329,9 @@ class GDTFParser {
                     beamAngle: el.attr.BeamAngle ? Number(el.attr.BeamAngle) : null,
                     fieldAngle: el.attr.FieldAngle ? Number(el.attr.FieldAngle) : null,
                     luminousFlux: el.attr.LuminousFlux ? Number(el.attr.LuminousFlux) : null,
-                    colorTemperature: el.attr.ColorTemperature ? Number(el.attr.ColorTemperature) : null
+                    colorTemperature: el.attr.ColorTemperature ? Number(el.attr.ColorTemperature) : null,
+                    colorRenderingIndex: el.attr.ColorRenderingIndex ? Number(el.attr.ColorRenderingIndex) : null,
+                    radius: el.attr.BeamRadius ? Number(el.attr.BeamRadius) : null
                 };
             }
             node.children = el.children.filter(c => c.attr.Name !== undefined && c.tag !== 'Break').map(c => walk(c, matrix));
@@ -387,6 +460,7 @@ class GDTFParser {
                     wheel: c.Wheel || null,
                     emitter: c.Emitter || null,
                     filter: c.Filter || null,
+                    ...(c.DMXProfile ? { profile: c.DMXProfile } : {}),
                     modeMaster: c.ModeMaster || null,
                     modeFrom: c.ModeMaster ? (c.ModeFrom || '0/1') : null,
                     modeTo: c.ModeMaster ? (c.ModeTo || '0/1') : null,

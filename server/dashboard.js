@@ -159,7 +159,7 @@ class Dashboard {
                 ['Saved', Dashboard.dateTime(info.savedAt), 'Source port', eng.artnet.boundPort === 6454 ? '6454' : `\x1b[33m${eng.artnet.boundPort || '—'} (not 6454)\x1b[0m`],
                 ['Fixtures', String(PatchManager._fixtures.size), 'sACN', eng.sacnSettings.enabled ? `\x1b[32mON\x1b[0m → ${eng.sacnSettings.mode === 'unicast' ? eng.sacnSettings.ip : 'multicast'} · ${eng.sacn.stats.packets} pkts${eng.sacn.stats.errors ? `  \x1b[31m${eng.sacn.stats.errors} errors\x1b[0m` : ''}` : 'off'],
                 ['', '', 'Universes', String(eng.universes.size)],
-                ['Programmer', `${values} values · ${Programmer.selection.length} selected${Programmer.highlight ? ' · HIGHLIGHT' : ''}`, 'Frames', `${fps.toFixed(1)}/s (rate ${s.rate}) · ${rps.toFixed(1)} renders/s`],
+                ['Programmer', `${values} values · ${Programmer.selection.length} selected${Programmer.highlight ? ' · HIGHLIGHT' : ''}${Park.fids.length ? ` · ${Park.fids.length} lights parked` : ''}`, 'Frames', `${fps.toFixed(1)}/s (rate ${s.rate}) · ${rps.toFixed(1)} renders/s`],
                 ['Effects', `${Effects.list().length} · ${eng.effects.runningCount()} running`, 'Render time', `${eng._frameMs.toFixed(2)} ms`],
                 ['Armed', Pools.armed ? Pools.armed.action.toUpperCase() : '—', 'Memory', Dashboard.bytes(process.memoryUsage().rss)]
             ],

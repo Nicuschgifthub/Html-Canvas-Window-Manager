@@ -55,7 +55,7 @@ class GlobalInterrupter {
     }
 
     static waitForAll(...GlobalActionTypes) {
-        return Promise.all(GlobalActionTypes.map(type => this.waitFor(type)));
+        return Promise.all(GlobalActionTypes.map(type => this.waitForSome(type)));
     }
 
     static resolveEvent(GlobalActionType, resolvedAction) {

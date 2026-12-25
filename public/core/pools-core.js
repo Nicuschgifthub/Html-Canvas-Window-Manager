@@ -10,7 +10,15 @@ class PoolsCore {
         this.lastRecalled = {};
         this.message = null;
         this.uiRequest = null;
+        this.storeOptions = PoolsCore.STORE_OPTIONS;
         this._listeners = [];
+    }
+
+    /* What Store takes: `groups` = keys of the attribute pools, null = all attributes. They stay until changed. */
+    static get STORE_OPTIONS() { return { selectedOnly: false, universal: false, groups: null }; }
+
+    static get SLOT_COLORS() {
+        return ['#8b1e1e', '#a0521a', '#8a7a12', '#2f7a2a', '#1a7a6b', '#1f5f9e', '#3a3fa8', '#6d2fa0', '#9c2a72', '#5b4632', '#5a6470', '#c9d1d9'];
     }
 
     static get TYPES() {
@@ -112,15 +120,16 @@ class PoolsCore {
     slotPressed(poolType, slot) {
         slot = Number(slot);
         const armed = this.armed;
-        if (armed && armed.action === 'move') {
+        if (armed && (armed.action === 'move' || armed.action === 'copy')) {
+            const { action } = armed;
             if (!armed.from) {
-                if (!this.getSlot(poolType, slot)) return this._fail('Move: slot is empty — tap a used slot first');
-                this.armed = { action: 'move', from: { pool: poolType, slot } };
+                if (!this.getSlot(poolType, slot)) return this._fail(`${action === 'move' ? 'Move' : 'Copy'}: slot is empty — tap a used slot first`);
+                this.armed = { action, from: { pool: poolType, slot } };
                 this._changed();
                 return;
             }
             this.disarm();
-            this.move(armed.from.pool, armed.from.slot, poolType, slot);
+            this[action](armed.from.pool, armed.from.slot, poolType, slot);
             this._changed();
             return;
         }
@@ -130,11 +139,20 @@ class PoolsCore {
             else if (armed.action === 'store') this.store(poolType, slot);
             else if (armed.action === 'delete') this.remove(poolType, slot);
             else if (armed.action === 'label') this.label(poolType, slot);
+            else if (armed.action === 'color') this.askColor(poolType, slot);
             else if (armed.action === 'inside') this.inside(poolType, slot);
             this._changed();
             return;
         }
         this.recall(poolType, slot);
+        this._changed();
+    }
+
+    /* Long press on a slot: the editor of what is in it, groups only have a name. */
+    edit(poolType, slot) {
+        this.disarm();
+        if (this.getType(poolType)?.isGroup) this.label(poolType, slot);
+        else this.inside(poolType, slot);
         this._changed();
     }
 
@@ -164,21 +182,56 @@ class PoolsCore {
         return !!result;
     }
 
-    entriesFor(poolType) {
-        const def = this.getType(poolType);
+    setStoreOptions(options = {}) {
+        const known = PoolsCore.TYPES.filter(t => t.featureGroups).map(t => t.key);
+        const groups = Array.isArray(options.groups) ? options.groups.filter(k => known.includes(k)) : null;
+        this.storeOptions = {
+            selectedOnly: !!options.selectedOnly,
+            universal: !!options.universal,
+            groups: groups && groups.length && groups.length < known.length ? groups : null
+        };
+        this._changed();
+        return this.storeOptions;
+    }
+
+    hasStoreOptions() {
+        const { selectedOnly, universal, groups } = this.storeOptions;
+        return selectedOnly || universal || !!groups;
+    }
+
+    askStoreOptions() {
+        this._ask({ action: 'storeOptions' });
+    }
+
+    askParked() {
+        this._ask({ action: 'parked' });
+    }
+
+    /* The programmer values Store takes, after the store options. `poolType` null = all attributes (a cue). */
+    entriesFor(poolType = null, options = this.storeOptions) {
+        const def = poolType ? this.getType(poolType) : null;
+        const allowed = options.groups && options.groups.flatMap(k => this.getType(k).featureGroups);
         return Programmer.getEntries((fixture, channel, entry) => {
-            if (!def.featureGroups) return true;
             const group = fixture.type.attributes[entry.attribute]?.featureGroup;
-            return def.featureGroups.includes(group);
+            if (def && def.featureGroups && !def.featureGroups.includes(group)) return false;
+            if (allowed && !(def && def.featureGroups) && !allowed.includes(group)) return false;
+            return !options.selectedOnly || PoolsCore._selectsChannel(fixture, channel);
         });
     }
 
-    store(poolType, slot, mode = 'ask') {
+    /* Is this channel selected: the whole light, or one of its children it belongs to (or that needs it)? */
+    static _selectsChannel(fixture, channel) {
+        if (Programmer.isSelected(fixture.ref)) return true;
+        if (!Programmer.hasSelectedCells(fixture.fid)) return false;
+        return fixture.sharedChannels.includes(channel) || fixture.cells.some(c => c.channels.includes(channel) && Programmer.isSelected(c.ref));
+    }
+
+    store(poolType, slot, mode = 'ask', options = this.storeOptions) {
         slot = Number(slot);
         const def = this.getType(poolType);
         if (!def) return false;
         if (def.isEffect) return this._fail('Effects are created with MAKE + tap');
-        if (def.isSequence) return Sequences.storeCue(slot, null, mode) !== false;
+        if (def.isSequence) return Sequences.storeCue(slot, null, mode, options) !== false;
         const pool = this._pools()[poolType];
         const existing = pool[String(slot)];
         const merge = !!existing && mode === 'merge';
@@ -189,13 +242,16 @@ class PoolsCore {
             const fids = merge
                 ? PatchManager.combineRefs(existing.fids, Programmer.selection, 'add')
                 : [...Programmer.selection];
-            pool[String(slot)] = { name: existing?.name || this._groupName(fids), fids };
+            pool[String(slot)] = { ...PoolsCore._look(existing), name: existing?.name || this._groupName(fids), fids };
             this.lastRecalled[poolType] = slot;
             return true;
         }
 
-        const values = this.entriesFor(poolType);
-        if (!values.length) return this._fail(`Store ${def.label}: no ${def.label.toLowerCase()} values in the programmer`);
+        const values = this.entriesFor(poolType, options);
+        if (!values.length) {
+            const limited = Programmer.hasValues() && (options.selectedOnly || options.groups);
+            return this._fail(`Store ${def.label}: no ${def.label.toLowerCase()} values in the programmer${limited ? ' that the store options allow' : ''}`);
+        }
         if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing);
 
         const fresh = values.map(v => ({ fid: v.fid, channelKey: v.channelKey, attribute: v.attribute, fnIndex: v.fnIndex, raw: v.raw }));
@@ -213,12 +269,18 @@ class PoolsCore {
             stored = [...map.values()];
         }
 
-        const item = { name: existing?.name || this._autoName(def, values, slot), values: stored, types };
+        const item = { ...PoolsCore._look(existing), name: existing?.name || this._autoName(def, values, slot), values: stored, types };
         if (merge && existing.global) item.global = existing.global;
+        if (options.universal || (existing && existing.universal)) item.universal = true;
         pool[String(slot)] = item;
         this.lastRecalled[poolType] = slot;
         this._presetEdited(poolType, slot);
         return merge ? 'merge' : 'overwrite';
+    }
+
+    /* What a slot keeps when it is stored again. */
+    static _look(existing) {
+        return existing && existing.color ? { color: existing.color } : {};
     }
 
     _askStoreMode(def, poolType, slot, existing) {
@@ -291,6 +353,36 @@ class PoolsCore {
         return true;
     }
 
+    /*
+     * Update: new values for what this preset does with some lights, written where
+     * they have it from. That is the value of the light itself, the one all lights
+     * of its type share (only when all of them get the same), or a new own one.
+     */
+    updateValues(poolType, slot, entries) {
+        const item = this._editable(poolType, slot);
+        const plain = ({ channelKey, attribute, fnIndex, raw }) => ({ channelKey, attribute, fnIndex, raw });
+        const same = (a, b) => !!a && a.raw === b.raw && a.fnIndex === b.fnIndex;
+        const own = (e) => item.values.find(v => v.fid === e.fid && v.channelKey === e.channelKey);
+
+        const rest = entries.filter(e => { const v = own(e); if (v) Object.assign(v, plain(e)); return !v; });
+        const shared = new Map();
+        rest.forEach(e => {
+            const v = item.global?.[PoolsCore.typeId(PatchManager.getFixture(e.fid))]?.find(g => g.channelKey === e.channelKey);
+            if (v) shared.set(v, [...(shared.get(v) || []), e]);
+        });
+        shared.forEach((list, v) => { if (list.every(e => same(e, list[0]))) Object.assign(v, plain(list[0])); });
+        rest.forEach(e => {
+            const now = this.resolveValues(item, [e.fid]);
+            if (same(now.find(v => v.channelKey === e.channelKey), e)) return;
+            const borrowed = !item.global?.[PoolsCore.typeId(PatchManager.getFixture(e.fid))] && !item.values.some(v => v.fid === e.fid);
+            if (borrowed) now.forEach(v => item.values.push({ fid: e.fid, ...plain(v) }));
+            const v = own(e);
+            if (v) Object.assign(v, plain(e)); else item.values.push({ fid: e.fid, ...plain(e) });
+        });
+        this._presetEdited(poolType, slot);
+        return true;
+    }
+
     removePresetValue(poolType, slot, target, channelKey = null) {
         const item = this._editable(poolType, slot);
         const hit = (v) => channelKey === null || v.channelKey === channelKey;
@@ -356,6 +448,14 @@ class PoolsCore {
         return added;
     }
 
+    /* A universal preset also works for light types it was not stored with. */
+    setUniversal(poolType, slot, on) {
+        const item = this._editable(poolType, slot);
+        if (on) item.universal = true; else delete item.universal;
+        this._presetEdited(poolType, slot);
+        return !!on;
+    }
+
     _presetEdited(poolType, slot) {
         this._emit('presetEdited', { pool: poolType, slot: Number(slot) });
         this._changed();
@@ -406,6 +506,57 @@ class PoolsCore {
         }
         if (typeof Sequences !== 'undefined' && Sequences.relinkPreset) Sequences.relinkPreset(poolType, swap);
         if (typeof Programmer !== 'undefined' && Programmer.relinkPreset) Programmer.relinkPreset(poolType, swap);
+        return true;
+    }
+
+    copy(poolType, from, toPool, to) {
+        from = Number(from); to = Number(to);
+        if (toPool !== poolType) return this._fail('Copy: the target must be in the same pool');
+        if (!Number.isInteger(to) || to < 1) return this._fail('Copy: invalid target slot');
+        if (from === to) return false;
+        const item = this.getSlot(poolType, from);
+        if (!item) return this._fail('Copy: slot is empty');
+        const used = this.getSlot(poolType, to);
+        if (used) return this._fail(`Copy: slot ${to} is used by "${used.name}" — delete it first`);
+
+        if (this.isEffectPool(poolType)) Effects.copyPreset(from, to);
+        else if (this.isSequencePool(poolType)) Sequences.copy(from, to);
+        else {
+            const copy = JSON.parse(JSON.stringify(item));
+            copy.name = PoolsCore.copyName(item.name);
+            this._pools()[poolType][String(to)] = copy;
+        }
+        return true;
+    }
+
+    static copyName(name) {
+        const m = /^(.*) copy(?: (\d+))?$/.exec(name);
+        return m ? `${m[1]} copy ${(Number(m[2]) || 1) + 1}` : `${name} copy`;
+    }
+
+    colorOf(poolType, slot) {
+        const item = this.getSlot(poolType, slot);
+        return (item && (item.effect || item.sequence || item).color) || null;
+    }
+
+    askColor(poolType, slot) {
+        const item = this.getSlot(poolType, slot);
+        if (!item) return this._fail('Slot Color: slot is empty');
+        this._ask({ action: 'slotColor', pool: poolType, slot, name: item.name, color: this.colorOf(poolType, slot) });
+        return true;
+    }
+
+    /* `color` as #rrggbb, null = the colour the pool gives the slot. */
+    setColor(poolType, slot, color) {
+        const item = this.getSlot(poolType, slot);
+        if (!item || (color && !/^#[0-9a-f]{6}$/i.test(color))) return false;
+        if (item.effect) Effects.update(item.effect.id, { color: color || null });
+        else {
+            const owner = item.sequence || item;
+            if (color) owner.color = color; else delete owner.color;
+            if (item.sequence) Sequences.notify();
+        }
+        this._changed();
         return true;
     }
 
@@ -474,10 +625,78 @@ class PoolsCore {
             }
             const merged = new Map(base.map(v => [v.channelKey, v]));
             own.forEach(v => merged.set(v.channelKey, v));
+            if (!merged.size && item.universal && f) { out.push(...this._universalEntries(item, f)); return; }
             const mine = f && f.parent ? new Set(f.channels.map(ch => ch.key)) : null;
             merged.forEach(v => { if (!mine || mine.has(v.channelKey)) out.push({ ...v, fid }); });
         });
         return out;
+    }
+
+    /*
+     * The values of a universal preset for a light of another type: the same colour
+     * with whatever it mixes, the same angle or percentage, wheel slots by name.
+     */
+    _universalEntries(item, target) {
+        const donors = new Map();
+        const add = (fixture, v) => {
+            if (!fixture || !fixture.getChannel(v.channelKey)) return;
+            if (!donors.has(fixture)) donors.set(fixture, new Map());
+            donors.get(fixture).set(v.channelKey, v);
+        };
+        item.values.forEach(v => add(PatchManager.getFixture(v.fid), v));
+        Object.entries(item.global || {}).forEach(([typeId, list]) => list.forEach(v => add(this.fixtureOfType(typeId), v)));
+        return this.convertValues(donors, target);
+    }
+
+    /* `donors`: Map fixture → Map(channelKey → value), what these lights do. Returns the values for another light. */
+    convertValues(donors, target) {
+        const out = new Map();
+        const write = (ch, fn, raw) => out.set(ch.key, { fid: target.fid, channelKey: ch.key, attribute: fn.attribute, fnIndex: fn.index, raw });
+        const writeAttribute = (attribute, raw) => target.getChannelsForAttribute(attribute).forEach(ch => {
+            const fn = target.pickFunction(ch, attribute);
+            if (fn) write(ch, fn, raw(fn));
+        });
+        let color = null;
+        const done = new Set();
+        donors.forEach((values, fixture) => {
+            const isColor = [...values.values()].some(v => VirtualDimmer.isColor(v.attribute) || /^Color(Sub_|\d)/.test(v.attribute));
+            if (isColor && !color) {
+                const place = [fixture, ...fixture.cells].find(t => ColorMix.systemOf(t) && t.channels.some(ch => values.has(ch.key) && /^Color/.test(values.get(ch.key).attribute)));
+                color = place && ColorMix.colorOf(place, (ch) => values.get(ch.key)?.raw ?? ch.default);
+            }
+            values.forEach((v, key) => {
+                const ch = fixture.getChannel(key);
+                const fn = ch.functions[v.fnIndex];
+                if (!fn || done.has(v.attribute) || /^Color(Add|RGB|Sub)?_|^Color\d$/.test(v.attribute) || !target.hasAttribute(v.attribute)) return;
+                done.add(v.attribute);
+                if (fn.wheel) {
+                    const { set } = fixture.decodeValue(ch, v.raw);
+                    target.getChannelsForAttribute(v.attribute).forEach(c => {
+                        const hit = set && set.name && c.functions.map(f => ({ f, s: f.sets.find(s => s.name.toLowerCase() === set.name.toLowerCase()) })).find(x => x.s);
+                        if (hit) write(c, hit.f, hit.s.dmxFrom);
+                    });
+                    return;
+                }
+                const unit = (t) => t.type.attributes[v.attribute]?.physicalUnit || 'None';
+                const norm = FixtureProgrammer.normIn(fn, v.raw);
+                const physical = FixturePatch.rawToPhysical(fn, v.raw);
+                const same = unit(fixture) !== 'None' && unit(fixture) === unit(target);
+                writeAttribute(v.attribute, (to) => (same && to.physicalTo !== to.physicalFrom && fn.physicalTo !== fn.physicalFrom
+                    ? FixturePatch.physicalToRaw(to, physical) : FixturePatch.normToRaw(to, norm)));
+            });
+        });
+        if (color) {
+            const mode = FGMShowHandler.getShowFile().settings?.colorMix || 'direct';
+            const levels = ColorMix.levels(target, color, mode);
+            if (levels.wheel) {
+                const { attribute, set } = levels.wheel;
+                target.getChannelsForAttribute(attribute).forEach(ch => {
+                    const fn = ch.functions.find(f => f.attribute === attribute && f.sets.some(s => s.name === set));
+                    if (fn) write(ch, fn, fn.sets.find(s => s.name === set).dmxFrom);
+                });
+            } else Object.entries(levels).forEach(([attribute, level]) => writeAttribute(attribute, (fn) => FixturePatch.normToRaw(fn, level)));
+        }
+        return [...out.values()];
     }
 
     isActive(poolType, slot) {
@@ -548,6 +767,7 @@ class PoolsCore {
         return {
             armed: this.armed,
             lastRecalled: this.lastRecalled,
+            storeOptions: this.storeOptions,
             message: left > 0 ? { text: this.message.text, ms: left } : null
         };
     }
@@ -555,6 +775,7 @@ class PoolsCore {
     hydrateRuntime(rt = {}) {
         this.armed = rt.armed || null;
         this.lastRecalled = rt.lastRecalled || {};
+        this.storeOptions = rt.storeOptions || PoolsCore.STORE_OPTIONS;
         this.message = rt.message ? { text: rt.message.text, until: Date.now() + rt.message.ms } : null;
         this._emit('runtime', {});
     }
@@ -563,6 +784,7 @@ class PoolsCore {
         this.armed = null;
         this.lastRecalled = {};
         this.message = null;
+        this.storeOptions = PoolsCore.STORE_OPTIONS;
         this._changed();
     }
 

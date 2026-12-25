@@ -9,7 +9,7 @@ class FGMCommandLine {
     static cursor = 0;
     static history = [];
     static _browse = null;
-    static _busy = false;
+    static _queue = Promise.resolve();
 
     static get MAX_HISTORY() { return 100; }
 
@@ -77,10 +77,14 @@ class FGMCommandLine {
         if (line) this.run(line, true);
     }
 
-    /* A line with a mistake stays in the input to be corrected. */
-    static async run(line, typed = false) {
-        if (this._busy) return;
-        this._busy = true;
+    /* Lines run one after the other, the input is free for the next one at once. */
+    static run(line, typed = false) {
+        if (typed) this.setText('');
+        this._queue = this._queue.then(() => this._send(line, typed));
+        return this._queue;
+    }
+
+    static async _send(line, typed) {
         let result;
         try {
             const page = /^page\s+(\d+)$/i.exec(line);
@@ -92,13 +96,12 @@ class FGMCommandLine {
             }
         } catch (e) {
             result = { ok: false, error: e.message };
-        } finally {
-            this._busy = false;
         }
         this.history.push({ line, ok: result.ok, message: result.ok ? result.message || '' : result.error });
         if (this.history.length > this.MAX_HISTORY) this.history.shift();
         this._browse = null;
-        if (typed && result.ok) this.setText('');
+        /* A line with a mistake comes back to be corrected, but not over a new one. */
+        if (typed && !result.ok && !this.text) this.setText(line);
         else this._changed();
     }
 

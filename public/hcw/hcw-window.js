@@ -12,7 +12,7 @@ class HCWWindow {
             sx: 100,
             sy: 100,
             type: GLOBAL_TYPES.WINDOW.TYPE,
-            id: Date.now(),
+            id: HCWWindow._newId(),
             minsizex: 0,
             minsizey: 0,
             basecolor: (typeof GS !== 'undefined' && GS.WINDOW) ? GS.WINDOW.BASE_COLOR : '#454545',
@@ -38,8 +38,16 @@ class HCWWindow {
         this._init();
     }
 
+    static _lastId = 0;
+
+    /* Its own number also when windows are made in the same millisecond. */
+    static _newId() {
+        HCWWindow._lastId = Math.max(Date.now(), HCWWindow._lastId + 1);
+        return HCWWindow._lastId;
+    }
+
     toJSON() {
-        const { temp, _dragStart, ...persistentData } = this;
+        const { temp, _dragStart, touchzones, boundingbox, contextwindow, hidden, ...persistentData } = this;
         return JSON.parse(JSON.stringify(persistentData));
     }
 
@@ -257,25 +265,40 @@ class HCWWindow {
             });
 
         displaced.sort((a, b) => (b.sx * b.sy) - (a.sx * a.sy));
-        const { gx, gy } = area;
         displaced.forEach(w => {
-            const maxX = Math.floor((area.w - w.sx) / gx) * gx;
-            const maxY = Math.floor((area.h - w.sy) / gy) * gy;
-            let best = null;
-            for (let x = 0; x <= maxX; x += gx) {
-                for (let y = 0; y <= maxY; y += gy) {
-                    const r = rect(w, x, y);
-                    if (fixed.some(f => HCWWindow._overlaps(r, f))) continue;
-                    const score = Math.hypot(x - w.x, (y - w.y) * 1.1);
-                    if (!best || score < best.score) best = { x, y, score };
-                }
-            }
+            const best = HCWWindow._freeSpot(w, fixed, area);
             if (!best) { failed.push(w); return; }
             plan.set(w, { x: best.x, y: best.y });
             fixed.push(rect(w, best.x, best.y));
         });
 
         return { plan, failed };
+    }
+
+    /* The place next to where `w` is that none of `taken` covers, null when there is no room. */
+    static _freeSpot(w, taken, { gx, gy, w: width, h: height }) {
+        const maxX = Math.floor((width - w.sx) / gx) * gx;
+        const maxY = Math.floor((height - w.sy) / gy) * gy;
+        let best = null;
+        for (let x = 0; x <= maxX; x += gx) {
+            for (let y = 0; y <= maxY; y += gy) {
+                if (taken.some(t => HCWWindow._overlaps({ x, y, sx: w.sx, sy: w.sy }, t))) continue;
+                const score = Math.hypot(x - w.x, (y - w.y) * 1.1);
+                if (!best || score < best.score) best = { x, y, score };
+            }
+        }
+        return best;
+    }
+
+    /* Moves a window to a page, next to the windows that are there already. */
+    static putOnPage(w, page) {
+        const always = GLOBAL_CORE.DEFS.PAGES.SHOW_ALWAYS;
+        w.setPageId(page);
+        const there = HCW.windows.filter(o => o !== w && (o.getPageId() === page || o.getPageId() === always || page === always) && o.getPageId() >= always);
+        const taken = there.filter(o => HCWWindow._overlaps(o, w)).length ? HCWWindow._freeSpot(w, there, HCWWindow._area()) : null;
+        if (taken) w.setPosition(taken.x, taken.y);
+        HCWWindow._recalc(w);
+        return w;
     }
 
     _calculateTouchZones() {
@@ -367,6 +390,7 @@ var HCWFactory = {
 
     _postLink(instance) {
         if (instance instanceof HCWWindow) {
+            instance._init();
             const field = instance.contextfield || instance.contextField;
             if (field && typeof field === 'object') {
                 instance.setContextField(field);

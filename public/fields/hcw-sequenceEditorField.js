@@ -26,6 +26,8 @@ class HCWSequenceEditorField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.SEQUENCE_EDITOR;
     }
 
+    get holdTitleHeight() { return this.titleHeight; }
+
     getExcludedJSONKeys() {
         return [...super.getExcludedJSONKeys(), 'modal', '_drag', 'renderProps', 'scrollY'];
     }

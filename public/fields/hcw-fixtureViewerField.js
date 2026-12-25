@@ -26,6 +26,8 @@ class HCWFixtureViewerField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.FIXTURE_VIEWER;
     }
 
+    get holdTitleHeight() { return this.titleHeight; }
+
     getExcludedJSONKeys() {
         return [...super.getExcludedJSONKeys(), '_drag', '_animating', 'renderProps', 'scrollY'];
     }
@@ -101,7 +103,8 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.fillRect(x, y, sx, sy);
 
         const fixtures = ctl ? ctl.fixturesFor(this) : [];
-        ctx.fillStyle = S.TITLE_BG;
+        const blind = ctl ? ctl.blindLabel() : '';
+        ctx.fillStyle = blind ? GS.HEADER.BLIND_BG : S.TITLE_BG;
         ctx.fillRect(x, y, sx, this.titleHeight);
         ctx.fillStyle = GS.UI.TITLE_BAR_LINE;
         ctx.fillRect(x, y + this.titleHeight - 2, sx, 2);
@@ -118,7 +121,7 @@ class HCWFixtureViewerField extends HCWBaseField {
         ctx.font = GS.FONTS.TITLE;
         ctx.fillStyle = GS.TEXT.PRIMARY;
         const live = typeof DMXOutput !== 'undefined' && DMXOutput.connected && DMXOutput.universes.size > 0;
-        ctx.fillText(this._fit(ctx, `${this.getLabel()} · ${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}${live ? ' · live' : ''}`, sx - 124), x + 8, y + this.titleHeight / 2);
+        ctx.fillText(this._fit(ctx, `${this.getLabel()} · ${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}${blind ? ` · ${blind}` : live ? ' · live' : ''}`, sx - 124), x + 8, y + this.titleHeight / 2);
 
         const top = y + this.titleHeight;
         const viewH = sy - this.titleHeight;
@@ -274,7 +277,8 @@ class HCWFixtureViewerField extends HCWBaseField {
             const pr = r * 0.55;
             for (let i = 0; i < n; i++) {
                 const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-                drawSpot(cx + Math.cos(a) * pr * 0.75, cy + Math.sin(a) * pr * 0.75, pr);
+                if (s.prism.linear) drawSpot(cx + (i / (n - 1) * 2 - 1) * r * 0.75, cy, r * 0.25);
+                else drawSpot(cx + Math.cos(a) * pr * 0.75, cy + Math.sin(a) * pr * 0.75, pr);
             }
         } else {
             drawSpot(cx, cy, r);

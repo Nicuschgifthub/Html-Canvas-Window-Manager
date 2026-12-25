@@ -11,6 +11,11 @@ class FixtureProgrammer {
         this.selection = [];
         this._values = new Map();
         this.highlight = false;
+        this.isolate = null;
+        /* Blind, null or { slot, no }, see setBlind. */
+        this.blind = null;
+        this.attribute = null;
+        this._stepFrom = null;
         this._listeners = [];
 
         this.patch.on((event, data) => {
@@ -35,13 +40,57 @@ class FixtureProgrammer {
         this._setSelection([]);
     }
 
+    /*
+     * Next / Prev. With several lights selected it goes through these one by one
+     * until something else is selected, otherwise through the whole patch.
+     */
     step(direction = 1) {
+        const one = this.selection.length === 1 ? this.selection[0] : null;
+        const from = this._stepFrom && this._stepFrom.at === one ? this._stepFrom.refs.filter(ref => this.patch.getTarget(ref)) : null;
+        const group = from && from.includes(one) ? from : this.selection.length > 1 ? this.selection : null;
+        if (group) {
+            const at = group === from ? group.indexOf(one) + direction : direction > 0 ? 0 : group.length - 1;
+            const next = group[(at + group.length) % group.length];
+            this._setSelection([next]);
+            this._stepFrom = { refs: [...group], at: next };
+            return;
+        }
         const last = this.selection.length ? this.patch.getTarget(this.selection[this.selection.length - 1]) : null;
         const all = (last && last.parent ? this.patch.getAllUnits() : this.patch.getAllFixtures()).map(f => f.ref);
         if (!all.length) return;
         const current = last ? all.indexOf(last.ref) : -1;
-        const next = (current + direction + all.length) % all.length;
+        const next = current < 0 ? (direction > 0 ? 0 : all.length - 1) : (current + direction + all.length) % all.length;
         this._setSelection([all[next]]);
+    }
+
+    /* After Next / Prev through a group: all of its lights again. */
+    stepAll() {
+        if (!this._stepFrom || this.selection.length !== 1 || this.selection[0] !== this._stepFrom.at) return false;
+        this._setSelection(this.patch.combineRefs([], this._stepFrom.refs));
+        return true;
+    }
+
+    static get PATTERNS() { return ['odd', 'even', 'reverse', 'shuffle', 'invert']; }
+
+    /* Odd / Even count the lights in the order they were selected, without a selection in the patch. */
+    selectPattern(pattern) {
+        const all = this.patch.getAllFixtures().map(f => f.ref);
+        const list = this.selection.length || pattern === 'invert' ? [...this.selection] : all;
+        switch (pattern) {
+            case 'odd': this._setSelection(list.filter((_, i) => i % 2 === 0)); break;
+            case 'even': this._setSelection(list.filter((_, i) => i % 2 === 1)); break;
+            case 'reverse': this._setSelection(list.reverse()); break;
+            case 'invert': this._setSelection(this.patch.combineRefs(all, list, 'remove')); break;
+            case 'shuffle':
+                for (let i = list.length - 1; i > 0; i--) {
+                    const k = Math.floor(Math.random() * (i + 1));
+                    [list[i], list[k]] = [list[k], list[i]];
+                }
+                this._setSelection(list);
+                break;
+            default: return false;
+        }
+        return true;
     }
 
     /* A cell counts as selected when its whole fixture is, a fixture when all of its cells are. */
@@ -63,8 +112,9 @@ class FixtureProgrammer {
         const changed = list.length !== this.selection.length || list.some((v, i) => v !== this.selection[i]);
         if (!changed) return;
         this.selection = list;
+        this._stepFrom = null;
         this._emit('selection', { selection: [...list] });
-        if (this.highlight) this._emit('values', { reason: 'highlight' });
+        if (this.highlight || this.isolate) this._emit('values', { reason: 'highlight' });
     }
 
     _targets(fids) {
@@ -77,6 +127,17 @@ class FixtureProgrammer {
         return entry ? entry.raw : channel.default;
     }
 
+    /* Reads what lights do right now: the programmer, else the running sequences, else the default. */
+    stageReader() {
+        const played = typeof Playback !== 'undefined' ? Playback.snapshotValues() : null;
+        return (fixture, ch) => {
+            const entry = this._values.get(fixture.fid)?.get(ch.key);
+            if (entry) return entry.raw;
+            if (played) return played.get(`${fixture.fid}\t${ch.key}`)?.[4] ?? ch.default;
+            return typeof Sequences !== 'undefined' ? Sequences.resolveRaw(fixture, ch) : ch.default;
+        };
+    }
+
     _reader(fixture) {
         return (ch) => this.resolveRaw(fixture, ch);
     }
@@ -84,7 +145,15 @@ class FixtureProgrammer {
     _store(fixture, channel, fn, raw) {
         let map = this._values.get(fixture.fid);
         if (!map) { map = new Map(); this._values.set(fixture.fid, map); }
-        map.set(channel.key, { attribute: fn.attribute, fnIndex: fn.index, raw });
+        const entry = { attribute: fn.attribute, fnIndex: fn.index, raw };
+        if (this._live) entry.live = true;
+        map.set(channel.key, entry);
+    }
+
+    /* Changes made by a control somebody holds: the programmer time does not slow them down. */
+    live(change) {
+        this._live = true;
+        try { return change(); } finally { this._live = false; }
     }
 
     _apply(attribute, fids, compute, meta = {}) {
@@ -122,12 +191,65 @@ class FixtureProgrammer {
         return this._apply(attribute, fids, (f, ch, fn) => FixturePatch.physicalToRaw(fn, physical), meta);
     }
 
+    /* Many channels at once, each with a value of its own in degrees: [{ fid, channelKey, attribute, physical }]. */
+    setPhysicals(entries) {
+        const attributes = new Set();
+        this.live(() => (Array.isArray(entries) ? entries : []).forEach(e => {
+            const fixture = this.patch.getFixture(Number(e.fid));
+            const channel = fixture && fixture.getChannel(e.channelKey);
+            const read = fixture && this._reader(fixture);
+            const fn = channel && Number.isFinite(e.physical) && fixture.pickFunction(channel, e.attribute, read);
+            if (!fn) return;
+            this._activateModeMaster(fixture, fn, read);
+            this._store(fixture, channel, fn, FixturePatch.physicalToRaw(fn, e.physical));
+            attributes.add(fn.attribute);
+        }));
+        if (attributes.size) this._emit('values', attributes.size === 1 ? { attribute: [...attributes][0] } : {});
+        return attributes.size;
+    }
+
+    /* `part` (0 – 1) of the whole DMX range, whatever function lies there. */
+    setAttributeRaw(attribute, part, fids = null) {
+        let touched = 0;
+        this._targets(fids).forEach(fixture => fixture.getChannelsForAttribute(attribute).forEach(channel => {
+            const raw = Math.round(Math.max(0, Math.min(1, Number(part) || 0)) * GDTFParser.maxValue(channel.bytes));
+            const { fn } = fixture.decodeValue(channel, raw, this._reader(fixture));
+            if (!fn) return;
+            this._store(fixture, channel, fn, raw);
+            touched++;
+        }));
+        if (touched) this._emit('values', { attribute });
+        return touched;
+    }
+
+    /* The attribute that controls set to "Chosen attribute" move. */
+    chooseAttribute(attribute) {
+        this._setChosen(attribute);
+    }
+
+    _setChosen(attribute) {
+        const next = attribute ? String(attribute) : null;
+        if (next === this.attribute) return;
+        this.attribute = next;
+        this._emit('attribute', { attribute: next });
+    }
+
     nudgeAttribute(attribute, delta, fids = null, meta = {}) {
-        return this._apply(attribute, fids, (f, ch, fn) => {
-            const raw = this.resolveRaw(f, ch);
-            const base = (raw >= fn.dmxFrom && raw <= fn.dmxTo) ? FixturePatch.rawToNorm(fn, raw) : 0;
-            return FixturePatch.normToRaw(fn, base + delta);
-        }, meta);
+        const read = this.stageReader();
+        return this._apply(attribute, fids, (f, ch, fn) => FixturePatch.normToRaw(fn, FixtureProgrammer.normIn(fn, read(f, ch)) + delta), meta);
+    }
+
+    /* Position of a raw value in a function, 0 when another function is active. */
+    static normIn(fn, raw) {
+        return raw >= fn.dmxFrom && raw <= fn.dmxTo ? FixturePatch.rawToNorm(fn, raw) : 0;
+    }
+
+    /* Every channel setAttribute would write: [{ fixture, channel, fn, index }], index = place of the light. */
+    channelsFor(attribute, fids = null) {
+        const targets = this._targets(fids).filter(f => f.hasAttribute(attribute));
+        return targets.flatMap((fixture, index) => fixture.getChannelsForAttribute(attribute)
+            .map(channel => ({ fixture, channel, fn: fixture.pickFunction(channel, attribute, this._reader(fixture)), index, count: targets.length }))
+            .filter(e => e.fn));
     }
 
     /* `compute(fixture, channel, fn)` gives the raw value of every channel. */
@@ -160,6 +282,32 @@ class FixtureProgrammer {
         return removed;
     }
 
+    /* Takes the values of attribute groups (e.g. ['Beam', 'Shapers']) out, of the selection or of all lights. */
+    clearFeature(featureGroups, fids = null) {
+        const targets = fids ? this._targets(fids) : this.selection.length ? this.getSelectedFixtures() : this.patch.getAllFixtures();
+        let removed = 0;
+        targets.forEach(f => {
+            const map = this._values.get(f.fid);
+            if (!map) return;
+            f.channels.forEach(ch => {
+                const entry = map.get(ch.key);
+                if (entry && featureGroups.includes(f.type.attributes[entry.attribute]?.featureGroup) && map.delete(ch.key)) removed++;
+            });
+            if (!map.size) this._values.delete(f.fid);
+        });
+        if (removed) this._emit('values', { cleared: true });
+        return removed;
+    }
+
+    /* Removes the selected lights from the programmer: their values and the selection. */
+    knockOut() {
+        const refs = [...this.selection];
+        if (!refs.length) return refs;
+        this.clearFixtures(refs);
+        this.clearSelection();
+        return refs;
+    }
+
     clearFixtures(fids = null) {
         this._targets(fids).forEach(f => {
             const map = this._values.get(f.fid);
@@ -167,6 +315,18 @@ class FixtureProgrammer {
             if (!f.parent || (map && !map.size)) this._values.delete(f.fid);
         });
         this._emit('values', { cleared: true });
+    }
+
+    /* Takes single channels out, `list` = [{ fid, channelKey }]. */
+    dropChannels(list) {
+        let removed = 0;
+        list.forEach(({ fid, channelKey }) => {
+            const map = this._values.get(fid);
+            if (map && map.delete(channelKey)) removed++;
+            if (map && !map.size) this._values.delete(fid);
+        });
+        if (removed) this._emit('values', { cleared: true });
+        return removed;
     }
 
     clear() {
@@ -289,6 +449,51 @@ class FixtureProgrammer {
         this.setHighlight(!this.highlight);
     }
 
+    static get LOWLIGHT_LEVEL() { return 0.2; }
+
+    /* Lights that are not selected are dimmed ('low') or dark ('solo'), null switches it off. */
+    setIsolate(mode) {
+        const next = mode === 'low' || mode === 'solo' ? mode : null;
+        if (next === this.isolate) return;
+        this.isolate = next;
+        this._emit('highlight', { isolate: next });
+        this._emit('values', { reason: 'highlight' });
+    }
+
+    /*
+     * Blind: nothing of the programmer is on stage, the 3D view and the fixture
+     * viewer show what it would look like. With a cue they show that cue instead
+     * of the running ones, so it can be changed and put back with Update.
+     */
+    setBlind(on, slot = null, no = null) {
+        const cue = on && Number(slot) > 0 && Number(no) > 0;
+        const next = on ? { slot: cue ? Number(slot) : null, no: cue ? Number(no) : null } : null;
+        if (JSON.stringify(next) === JSON.stringify(this.blind)) return;
+        this.blind = next;
+        this._emit('highlight', { blind: next });
+        this._emit('values', { reason: 'highlight' });
+    }
+
+    toggleBlind() {
+        this.setBlind(!this.blind);
+    }
+
+    /* The cue shown in Blind, null when it shows the stage. */
+    get blindCue() {
+        return this.blind && this.blind.slot ? this.blind : null;
+    }
+
+    toggleIsolate(mode) {
+        this.setIsolate(this.isolate === mode ? null : mode);
+    }
+
+    /* What the dimmer of a light is scaled with because of Lowlight / Solo. */
+    isolateLevel(fixture) {
+        if (!this.isolate || !this.selection.length) return 1;
+        if (this.isSelected(fixture.ref) || this.hasSelectedCells(fixture.fid)) return 1;
+        return this.isolate === 'solo' ? 0 : FixtureProgrammer.LOWLIGHT_LEVEL;
+    }
+
     snapshotValues() {
         const out = new Map();
         this._values.forEach((map, fid) => {
@@ -299,7 +504,7 @@ class FixtureProgrammer {
         return out;
     }
 
-    hydrate({ full = false, set = [], del = [], selection, highlight } = {}) {
+    hydrate({ full = false, set = [], del = [], selection, highlight, isolate, blind, attribute } = {}) {
         let valuesChanged = full || set.length > 0 || del.length > 0;
         if (full) this._values.clear();
         del.forEach(([fid, key]) => {
@@ -324,6 +529,15 @@ class FixtureProgrammer {
             this.highlight = !!highlight;
             this._emit('highlight', { highlight: this.highlight });
         }
+        if (isolate !== undefined && isolate !== this.isolate) {
+            this.isolate = isolate;
+            this._emit('highlight', { isolate });
+        }
+        if (blind !== undefined && JSON.stringify(blind) !== JSON.stringify(this.blind)) {
+            this.blind = blind;
+            this._emit('highlight', { blind });
+        }
+        if (attribute !== undefined) this._setChosen(attribute);
         if (valuesChanged) this._emit('values', { reason: 'server' });
     }
 
@@ -347,13 +561,17 @@ class FixtureProgrammer {
     }
 
     toJSON() {
-        return { values: [...this.snapshotValues().values()], selection: [...this.selection], highlight: this.highlight };
+        return { values: [...this.snapshotValues().values()], selection: [...this.selection], highlight: this.highlight, blind: !!this.blind };
     }
 
     loadJSON(data) {
         this._values.clear();
         this.selection = [];
         this.highlight = false;
+        this.isolate = null;
+        this.blind = data && data.blind ? { slot: null, no: null } : null;
+        this.attribute = null;
+        this._stepFrom = null;
         if (data && Array.isArray(data.values)) {
             data.values.forEach(([fid, key, attribute, fnIndex, raw, src]) => {
                 const fixture = this.patch.getFixture(fid);

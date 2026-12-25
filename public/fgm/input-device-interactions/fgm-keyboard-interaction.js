@@ -12,7 +12,8 @@ class FGMKeyboardInteractionSettings {
             onEnter: () => { },
             onCancel: () => { },
             verify: () => { return { valid: true, infoText: "" } },
-            isNumeric: false,
+            numpad: null,
+            secret: false,
             sizeX: undefined,
             sizeY: undefined
         };
@@ -53,9 +54,15 @@ class FGMKeyboardInteractionSettings {
         return this;
     }
 
-    numericOnly() {
-        this.config.isNumeric = true;
-        this.config.verify = (val) => /^\d+$/.test(val);
+    /* 'number' or 'lights' (with Thru, + and −) instead of the whole keyboard. */
+    setNumpad(keys) {
+        this.config.numpad = keys;
+        return this;
+    }
+
+    /* Shows dots instead of the text. */
+    setSecret() {
+        this.config.secret = true;
         return this;
     }
 
@@ -71,16 +78,17 @@ class FGMKeyboardInteraction {
     static createKeyboard(settings) {
         const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition(1);
 
-        const width = settings.sizeX || sx;
+        const width = settings.sizeX || (settings.numpad ? Math.min(sx, 420) : sx);
         const height = settings.sizeY || sy;
 
-        this.keyboardField = new HCWKeyboardField(settings.label)
-            .setValue(settings.initialValue)
-            .selectAll();
+        this.keyboardField = settings.numpad
+            ? new HCWNumberField(settings.label).setKeys(settings.numpad).setValue(settings.initialValue).selectAll()
+            : new HCWKeyboardField(settings.label).setValue(settings.initialValue).selectAll();
+        this.keyboardField.secret = settings.secret;
 
         this.keyboardWindow = new HCWWindow()
             .setTouchZoneColor(GLOBAL_STYLES.FIELDS_GLOBAL.TEMP_INPUT_FIELD_TOUCH_ZONE_COLOR)
-            .setPosition(x, y)
+            .setPosition(x + Math.max(0, Math.floor((sx - width) / 2)), y)
             .setSize(width, height)
             .setContextField(this.keyboardField)
             .setPageId(GLOBAL_CORE.CONTEXT_FIELDS._KEYBOARD.PAGE)

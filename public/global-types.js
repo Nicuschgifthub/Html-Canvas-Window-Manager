@@ -40,9 +40,6 @@ class GLOBAL_TYPES {
                 return 'ACTION_XY_PAD_UPDATE';
             },
 
-            get VIEWER_3D_UPDATE() {
-                return 'ACTION_VIEWER_3D_UPDATE';
-            },
 
             get FADER_VALUE_UPDATE() {
                 return 'ACTION_FADER_VALUE_UPDATE';
@@ -54,6 +51,10 @@ class GLOBAL_TYPES {
 
             get PRESET_PRESS() {
                 return 'ACTION_PRESET_PRESSED';
+            },
+
+            get PRESET_HOLD() {
+                return 'ACTION_PRESET_HOLD';
             },
 
             get COLOR_FIELD_UPDATE() {
@@ -163,6 +164,15 @@ class GLOBAL_TYPES {
                 return {
                     get ROW_PRESS() {
                         return 'ACTION_FIXTURE_SHEET_ROW_PRESS';
+                    },
+                    get CELL_PRESS() {
+                        return 'ACTION_FIXTURE_SHEET_CELL_PRESS';
+                    },
+                    get HEADER_PRESS() {
+                        return 'ACTION_FIXTURE_SHEET_HEADER_PRESS';
+                    },
+                    get FILTER_PRESS() {
+                        return 'ACTION_FIXTURE_SHEET_FILTER_PRESS';
                     }
                 }
             },

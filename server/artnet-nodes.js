@@ -10,7 +10,7 @@ const POLL_MS = 3000;
 const OFFLINE_MS = 10000;
 const FORGET_MS = 5 * 60000;
 
-const OP = { POLL: 0x2000, POLL_REPLY: 0x2100, ADDRESS: 0x6000, IP_PROG: 0xf800, IP_PROG_REPLY: 0xf900 };
+const OP = { DMX: 0x5000, POLL: 0x2000, POLL_REPLY: 0x2100, ADDRESS: 0x6000, IP_PROG: 0xf800, IP_PROG_REPLY: 0xf900 };
 
 const CMD = {
     none: 0x00, cancelMerge: 0x01, ledNormal: 0x02, ledMute: 0x03, ledLocate: 0x04, resetRx: 0x05,
@@ -30,6 +30,7 @@ class ArtNetNodes {
         this.ipProg = new Map();
         this.lastPoll = 0;
         this.onChange = null;
+        this.onDmx = null;
         sender.onPacket = (msg, rinfo) => this._receive(msg, rinfo);
         this._timer = setInterval(() => this.poll(), POLL_MS);
         setTimeout(() => this.poll(), 500);
@@ -189,7 +190,9 @@ class ArtNetNodes {
     _receive(m, rinfo) {
         if (m.length < 12 || m.toString('ascii', 0, 8) !== 'Art-Net\0') return;
         const op = m.readUInt16LE(8);
-        if (op === OP.POLL_REPLY && m.length >= 207) {
+        if (op === OP.DMX) {
+            if (this.onDmx) this.onDmx(m, rinfo, this.sender.boundPort);
+        } else if (op === OP.POLL_REPLY && m.length >= 207) {
             const reply = ArtNetNodes.parsePollReply(m);
             reply.from = rinfo.address;
             reply.seenAt = Date.now();

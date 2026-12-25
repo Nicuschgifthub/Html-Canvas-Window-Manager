@@ -5,7 +5,6 @@
  */
 
 class FGMSequences {
-    static _queued = false;
 
     static get MODAL() { return { ID: 1014, LOCATION_ID: '0.014' }; }
 
@@ -94,12 +93,7 @@ class FGMSequences {
     }
 
     static queueRedraw() {
-        if (this._queued) return;
-        this._queued = true;
-        Promise.resolve().then(() => {
-            this._queued = false;
-            if (typeof HCWRender !== 'undefined' && this.fields().some(({ w }) => !w.getHiddenStatus())) HCWRender.updateFrame();
-        });
+        if (typeof HCWRender !== 'undefined' && this.fields().some(({ w }) => !w.getHiddenStatus())) HCWRender.queueFrame();
     }
 
     static fields() {
@@ -116,6 +110,12 @@ class FGMSequences {
     static _sec(v) {
         const n = Number(v) || 0;
         return n ? `${Math.round(n * 100) / 100} s` : '';
+    }
+
+    /* Time or fade of a cue, "0 … 2 s" when it runs over the lights. */
+    static _times(cue, key) {
+        const to = cue[`${key}To`];
+        return to === undefined ? this._sec(cue[key]) : `${this._sec(cue[key]).replace(' s', '') || 0} … ${this._sec(to) || '0 s'}`;
     }
 
     static titleButtons(field, seq, run, width) {
@@ -152,6 +152,15 @@ class FGMSequences {
         return `Cue ${run.cueNo} (${run.index + 1}/${run.count}) · ${name} · ${state}${next}`;
     }
 
+    static fadesLabel(cue) {
+        return Object.entries(cue.fades || {}).map(([key, v]) => `${key} ${v} s`).join(' · ') || 'all the same';
+    }
+
+    static orderLabel(cue) {
+        const { direction = 'selection', pixels = false } = cue.spread || {};
+        return `${FixtureGridStore.DIRECTIONS.find(d => d.key === direction).label}${pixels ? ' · every pixel' : ''}`;
+    }
+
     static trigLabel(cue) {
         return (SequencesCore.TRIGGERS.find(t => t.key === cue.trig) || SequencesCore.TRIGGERS[0]).label;
     }
@@ -160,10 +169,13 @@ class FGMSequences {
         const S = GS.FIELDS.SEQUENCE_EDITOR;
         switch (col) {
             case 'no': return { text: String(cue.no) };
-            case 'name': return { text: cue.name };
+            case 'name': {
+                const blind = Programmer.blindCue;
+                return blind && blind.slot === slot && blind.no === cue.no ? { text: `BLIND · ${cue.name}`, color: S.LINK_TEXT } : { text: cue.name };
+            }
             case 'trig': return { text: this.trigLabel(cue), color: cue.trig && cue.trig !== 'go' ? S.TRIG_AUTO : null };
-            case 'time': return { text: this._sec(cue.time) };
-            case 'fade': return { text: this._sec(cue.fade) };
+            case 'time': return { text: this._times(cue, 'time'), color: cue.timeTo !== undefined ? S.LINK_TEXT : null };
+            case 'fade': return { text: `${this._times(cue, 'fade')}${cue.fades ? ' +' : ''}`.trim(), color: cue.fades || cue.fadeTo !== undefined ? S.LINK_TEXT : null };
             case 'delay': {
                 const seq = Sequences.get(slot);
                 const i = seq ? seq.cues.indexOf(cue) : -1;
@@ -298,6 +310,14 @@ class FGMSequences {
 
     static async editCueField(slot, cue, col) {
         const num = (label, initial) => FGMModal.input({ label, initial: String(initial ?? 0), verify: FGMEffectEngine.verifyNumber(0, 3600) });
+        /* Also "0 Thru 2": one light after the other. */
+        const times = async (label, key) => {
+            const v = await FGMModal.input({
+                label, initial: SequencesCore.timeText(cue, key), keys: 'times',
+                verify: (val) => (SequencesCore.parseTime(val) ? { valid: true, infoText: '' } : { valid: false, infoText: '2 or 0 Thru 2' })
+            });
+            return v === null ? null : { [key]: SequencesCore.parseTime(v) };
+        };
         let changes = null;
         switch (col) {
             case 'no': {
@@ -322,13 +342,40 @@ class FGMSequences {
                 break;
             }
             case 'time': {
-                const v = await num(`Cue ${cue.no}: Time — seconds after Go before the fade starts`, cue.time);
-                if (v !== null) changes = { time: FGMEffectEngine._parse(v) };
+                changes = await times(`Cue ${cue.no}: Time before the fade (0 Thru 2 = one light after the other)`, 'time');
                 break;
             }
             case 'fade': {
-                const v = await num(`Cue ${cue.no}: Fade in (seconds)`, cue.fade);
-                if (v !== null) changes = { fade: FGMEffectEngine._parse(v) };
+                changes = await times(`Cue ${cue.no}: Fade in seconds (1 Thru 4 = first light 1 s, last 4 s)`, 'fade');
+                break;
+            }
+            case 'spread': {
+                const { direction = 'selection', refs, pixels = false } = cue.spread || {};
+                const picked = Sequences.pickedFor(cue);
+                const inPixels = SequencesCore.fidsOfCue(cue).some(fid => PatchManager.getFixture(fid)?.cells.length);
+                const v = await FGMModal.choose({
+                    title: `Cue ${cue.no}: which light first?`,
+                    options: [
+                        ...FixtureGridStore.DIRECTIONS.map(d => ({ label: d.key === 'selection' && picked.length > 1 ? `${d.label} (as selected now)` : d.label, value: d.key, selected: d.key === direction })),
+                        ...(inPixels ? [{ label: `Every pixel by itself: ${pixels ? 'on' : 'off'}`, value: 'pixels', selected: pixels, color: GS.MENU_BUTTONS.CREATE }] : [])
+                    ]
+                });
+                if (!v) break;
+                changes = { spread: v === 'pixels' ? { direction, refs, pixels: !pixels } : { direction: v, refs: v === 'selection' && picked.length > 1 ? picked : refs, pixels } };
+                break;
+            }
+            case 'fades': {
+                const group = await FGMModal.choose({
+                    title: `Cue ${cue.no}: own fade for…`,
+                    options: SequencesCore.FADE_GROUPS.map(g => ({ label: `${g.label} (${cue.fades?.[g.key] === undefined ? `like the cue, ${cue.fade || 0} s` : `${cue.fades[g.key]} s`})`, value: g.key, color: g.color, selected: cue.fades?.[g.key] !== undefined }))
+                });
+                if (!group) break;
+                const own = cue.fades?.[group];
+                const v = await FGMModal.input({
+                    label: `${group} fade in seconds (empty = like the cue)`, initial: own === undefined ? '' : String(own),
+                    verify: (val) => (String(val).trim() === '' ? { valid: true, infoText: '' } : FGMEffectEngine.verifyNumber(0, 3600)(val))
+                });
+                if (v !== null) changes = { fades: { ...(cue.fades || {}), [group]: String(v).trim() === '' ? null : FGMEffectEngine._parse(v) } };
                 break;
             }
             case 'delay': {
@@ -410,7 +457,9 @@ class FGMSequences {
                             { type: 'toggle', id: 'wrap', label: 'Wrap (Go after the last cue → first cue)', value: s.wrap },
                             { type: 'value', id: 'offFade', label: 'Off fade', value: `${s.offFade} s` },
                             { type: 'toggle', id: 'faderStart', label: 'Executor fader starts it when raised from 0', value: s.faderStart },
-                            { type: 'toggle', id: 'faderStop', label: 'Executor fader at 0 switches it off', value: s.faderStop }
+                            { type: 'toggle', id: 'faderStop', label: 'Executor fader at 0 switches it off', value: s.faderStop },
+                            { type: 'toggle', id: 'realFade', label: 'Follow waits until the lights are there (GDTF RealFade)', value: s.realFade },
+                            { type: 'toggle', id: 'moveInBlack', label: 'Move in Black (dark lights go ahead)', value: s.moveInBlack }
                         ]
                     },
                     {
@@ -488,6 +537,7 @@ class FGMSequences {
             resolved.get(key).sources.push(`~ ${this.effectName(fx.cueEffect)}`);
         });
         const S = GS.FIELDS.SEQUENCE_EDITOR;
+        const blind = Programmer.blindCue && Programmer.blindCue.slot === slot && Programmer.blindCue.no === cue.no;
         const state = run && run.cueNo === cue.no ? (run.fading ? `running · fading ${Math.round(run.progress * 100)} %` : 'running') : 'not running';
 
         return {
@@ -498,8 +548,10 @@ class FGMSequences {
                         { type: 'value', id: 'no', label: 'Number', value: String(cue.no) },
                         { type: 'value', id: 'name', label: 'Name', value: cue.name },
                         { type: 'radio', id: 'trig', label: 'Starts with', options: SequencesCore.TRIGGERS.map(t => ({ label: t.label, value: t.key })), value: cue.trig || 'go' },
-                        { type: 'value', id: 'time', label: '1. Time (before the fade)', value: `${cue.time || 0} s` },
-                        { type: 'value', id: 'fade', label: '2. Fade in', value: `${cue.fade || 0} s` },
+                        { type: 'value', id: 'time', label: '1. Time (before the fade)', value: this._times(cue, 'time') || '0 s' },
+                        { type: 'value', id: 'fade', label: '2. Fade in', value: this._times(cue, 'fade') || '0 s' },
+                        ...(SequencesCore.runsOver(cue) ? [{ type: 'value', id: 'spread', label: 'Which light first', value: this.orderLabel(cue) }] : []),
+                        { type: 'value', id: 'fades', label: 'Own fade per attribute group', value: this.fadesLabel(cue) },
                         { type: 'value', id: 'delay', label: '3. Delay (before a Follow cue)', value: `${cue.delay || 0} s` }
                     ]
                 },
@@ -509,9 +561,9 @@ class FGMSequences {
                             type: 'button', id: `link|${g.pool}|${g.slot}`,
                             label: `${g.poolLabel} ${g.slot} · ${g.name}`,
                             hint: `${g.live ? '' : '⚠ preset gone — stored values · '}${this._fidList(g.fids)}`,
-                            color: g.live ? S.LINK_TEXT : GS.STATUS.WARN
+                            color: g.live ? null : GS.STATUS.WARN
                         }))
-                        : [{ type: 'info', id: 'nolinks', label: 'No preset links — recall presets before Store to link them', value: '', color: GS.TEXT.DIM }]
+                        : [{ type: 'info', id: 'nolinks', label: 'No preset links — recall presets before Store to link them', value: '' }]
                 },
                 {
                     type: 'folder', id: 'effects', title: `Effects (${(cue.effects || []).length})`, items: (cue.effects || []).length
@@ -519,9 +571,9 @@ class FGMSequences {
                             type: 'button', id: `fx|${e.id}`,
                             label: `${this.effectName(e)} · ${FGMMapping.attributeLabel(SequencesCore.effectOf(e).attribute)}`,
                             hint: `${Effects.get(e.id) ? '' : '⚠ effect gone, stored copy · '}${FGMEffectEngine.countLabel(e.fids)}`,
-                            color: Effects.get(e.id) ? S.LINK_TEXT : GS.STATUS.WARN
+                            color: Effects.get(e.id) ? null : GS.STATUS.WARN
                         }))
-                        : [{ type: 'info', id: 'noeffects', label: 'No effects: run one on the selection before Store', value: '', color: GS.TEXT.DIM }]
+                        : [{ type: 'info', id: 'noeffects', label: 'No effects: run one on the selection before Store', value: '' }]
                 },
                 {
                     type: 'folder', id: 'values', title: `Hard values (${byFid.size} fixture${byFid.size === 1 ? '' : 's'})`, items: byFid.size
@@ -530,7 +582,7 @@ class FGMSequences {
                             label: this.fixtureName(fid),
                             hint: vals.map(v => this.valueText(fid, v.channelKey, v.attribute, v.raw)).join(' · ')
                         }))
-                        : [{ type: 'info', id: 'novalues', label: 'No hard values', value: '', color: GS.TEXT.DIM }]
+                        : [{ type: 'info', id: 'novalues', label: 'No hard values', value: '' }]
                 },
                 {
                     type: 'folder', id: 'output', title: 'Output of this cue', collapsed: true, items: [...resolved.values()]
@@ -553,6 +605,7 @@ class FGMSequences {
                 {
                     type: 'folder', id: 'actions', title: 'Actions', items: [
                         { type: 'button', id: 'goto', label: `Goto cue ${cue.no}`, color: GS.STATUS.GOOD },
+                        { type: 'button', id: 'blind', label: blind ? 'Leave Blind' : 'Change it in Blind (not on stage), then press Update' },
                         { type: 'button', id: 'merge', label: 'Store programmer → merge into this cue' },
                         { type: 'button', id: 'overwrite', label: 'Store programmer → overwrite this cue', color: GS.STATUS.WARN },
                         { type: 'button', id: 'delete', label: `Delete cue ${cue.no}`, color: GS.STATUS.ERROR }
@@ -585,7 +638,7 @@ class FGMSequences {
                 if (a.type === 'change' && a.id === 'trig') await Sequences.updateCue(slot, cueNo, { trig: a.value });
                 if (a.type === 'press') {
                     const [kind, p1, p2] = String(a.id).split('|');
-                    if (['no', 'name', 'time', 'fade', 'delay'].includes(kind)) {
+                    if (['no', 'name', 'time', 'fade', 'fades', 'spread', 'delay'].includes(kind)) {
                         const changes = await this.editCueField(slot, cue, kind);
                         if (changes && changes.no !== undefined && Sequences.getCue(slot, changes.no)) cueNo = changes.no;
                     } else if (kind === 'link') {
@@ -609,6 +662,10 @@ class FGMSequences {
                         if (ok) await Sequences.removeValues(slot, cueNo, Number(p1));
                     } else if (kind === 'goto') {
                         this.command(`Seq ${slot} Goto ${cueNo}`);
+                    } else if (kind === 'blind') {
+                        const cueShown = Programmer.blindCue;
+                        this.command(cueShown && cueShown.slot === slot && cueShown.no === cueNo ? 'Blind Off' : `Blind Seq ${slot} Cue ${cueNo}`);
+                        break; // back to the page, to change the lights there
                     } else if (kind === 'merge' || kind === 'overwrite') {
                         this.command(`Store Seq ${slot} Cue ${cueNo} ${kind}`);
                     } else if (kind === 'delete') {

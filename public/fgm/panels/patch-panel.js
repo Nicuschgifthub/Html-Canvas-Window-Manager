@@ -1,52 +1,53 @@
 /*
- * FGMPatchPanel: list, add, edit and remove patched fixtures (FID, name, mode,
- * address, pan / tilt invert).
+ * FGMPatchPanel: list, add, edit and remove patched fixtures (FID, name, type,
+ * mode, address, pan / tilt invert, place on the stage) and the tools for many
+ * lights at once: clone, renumber, copy data, line up.
  */
 
 class FGMPatchPanel {
-    static _message = null;
+    static open() {
+        return FGMPanels.open('patch');
+    }
 
-    static async open() {
-        while (true) {
-            const fixtures = PatchManager.getAllFixtures();
-            const title = `Patch — ${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}`
-                + (this._message ? `  ·  ${this._message}` : '');
-            this._message = null;
+    static view() {
+        const fixtures = PatchManager.getAllFixtures();
+        const clash = PatchManager.overlappingFids();
+        return {
+            title: `Patch — ${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}`,
+            headers: ['FID', 'Name', 'Type', 'Mode', 'Address', 'Invert', 'Stage'],
+            rows: fixtures.map(f => [
+                String(f.fid),
+                f.name,
+                f.type.shortName || f.type.name,
+                `${f.modeName} (${f.footprint})`,
+                f.dmxInputs.map(i => this._address(i)).join(' / ') + (clash.has(f.fid) ? ' ⚠' : ''),
+                f.invertLabel || '—',
+                this._stageText(f.stage)
+            ]),
+            keys: fixtures.map(f => f.fid),
+            addLabel: '+ Add / Import a plan / Clone …',
+            removable: true
+        };
+    }
 
-            const { window } = FGMModal.openTable({
-                title,
-                headers: ['FID', 'Name', 'Type', 'Mode', 'Address', 'Invert'],
-                rows: fixtures.map(f => [
-                    String(f.fid),
-                    f.name,
-                    f.type.shortName || f.type.name,
-                    `${f.modeName} (${f.footprint})`,
-                    f.addressString + (PatchManager.findCollisions(f).length ? ' ⚠' : ''),
-                    f.invertLabel || '—'
-                ]),
-                addLabel: '+ Add Fixtures',
-                removable: true
-            });
+    static async act({ type, key, col }) {
+        if (type === 'add') return this.tools();
+        const f = PatchManager.getFixture(key);
+        if (!f) return null;
+        if (type === 'cell') return this.editCell(f, col);
+        if (await this.confirmRemove(f)) await PatchManager.removeFixture(f.fid);
+        return null;
+    }
 
-            const action = await FGMModal.nextTableAction();
+    static _address({ universe, address }) {
+        return `${universe}.${String(address).padStart(3, '0')}`;
+    }
 
-            if (action.type === 'close') { FGMModal.close(window); return; }
-
-            try {
-                if (action.type === 'add') {
-                    await this.addFlow();
-                } else if (action.type === 'delete') {
-                    const f = fixtures[action.rowIndex];
-                    if (f && await this.confirmRemove(f)) await PatchManager.removeFixture(f.fid);
-                } else if (action.type === 'cell') {
-                    const f = fixtures[action.rowIndex];
-                    if (f) await this.editCell(f, action.colIndex);
-                }
-            } catch (e) {
-                console.error('Patch panel:', e);
-                this._message = `⚠ ${e.message}`;
-            }
-        }
+    static _stageText(stage) {
+        if (!stage) return '—';
+        const num = (v) => String(Math.round(v * 100) / 100);
+        const turned = stage.rx || stage.ry || stage.rz;
+        return `${num(stage.x)} / ${num(stage.y)} / ${num(stage.z)}${turned ? ' ↻' : ''}`;
     }
 
     static async confirmRemove(f) {
@@ -60,12 +61,18 @@ class FGMPatchPanel {
         return answer === 'yes';
     }
 
+    /* A light that is selected stands for the whole selection. */
+    static _targets(f) {
+        return Programmer.isSelected(f.fid) ? FixturePatch.fidsOf(Programmer.selection) : [f.fid];
+    }
+
     static async editCell(f, col) {
         switch (col) {
             case 0: {
                 const v = await FGMModal.input({
                     label: `FID for ${f.name}`,
                     initial: f.fid,
+                    numeric: true,
                     verify: (val) => {
                         const r = FGMModal.verifyInt(1, 99999)(val);
                         if (!r.valid) return r;
@@ -74,7 +81,7 @@ class FGMPatchPanel {
                     }
                 });
                 if (v !== null) await PatchManager.updateFixture(f.fid, { fid: Number(v) });
-                return;
+                return null;
             }
             case 1: {
                 const v = await FGMModal.input({
@@ -83,37 +90,65 @@ class FGMPatchPanel {
                     verify: (val) => String(val).trim() ? { valid: true, infoText: '' } : { valid: false, infoText: 'Empty' }
                 });
                 if (v !== null) await PatchManager.updateFixture(f.fid, { name: String(v).trim() });
-                return;
+                return null;
             }
-            case 2:
-                await FGMLibraryPanel.openType(f.typeKey);
-                return;
+            case 2: return this.editType(f);
             case 3: {
                 const mode = await this.chooseMode(f.type, f.modeName);
-                if (mode) {
-                    await PatchManager.updateFixture(f.fid, { modeName: mode });
-                    this._checkCollisions(PatchManager.getFixture(f.fid));
-                }
-                return;
+                if (!mode) return null;
+                await PatchManager.updateFixture(f.fid, { modeName: mode });
+                return this._overlapText(f.fid);
             }
-            case 4: {
-                const v = await FGMModal.input({ label: `Address of FID ${f.fid} (universe.address)`, initial: f.addressString, verify: FGMModal.verifyAddress() });
-                if (v !== null) {
-                    const a = FGMModal.parseAddress(v);
-                    await PatchManager.updateFixture(f.fid, a);
-                    this._checkCollisions(PatchManager.getFixture(f.fid));
-                }
-                return;
-            }
-            case 5:
-                await this.editInvert(f);
-                return;
+            case 4: return this.editAddress(f);
+            case 5: return this.editInvert(f);
+            case 6: return this.editStage(f);
         }
+        return null;
+    }
+
+    static async editType(f) {
+        const targets = this._targets(f);
+        const what = await FGMModal.choose({
+            title: targets.length > 1 ? `Type of ${targets.length} selected lights` : `FID ${f.fid}: ${f.typeName}`,
+            options: [
+                { label: 'Use another type, keep the programmed data', value: 'swap', color: GS.MENU_BUTTONS.CREATE },
+                { label: 'Show what is in this type', value: 'show' }
+            ]
+        });
+        if (what === 'show') { await FGMLibraryPanel.openType(f.typeKey); return null; }
+        if (what !== 'swap') return null;
+        const typeKey = await this.chooseType();
+        if (!typeKey) return null;
+        const mode = await this.chooseMode(PatchManager.getType(typeKey));
+        if (!mode) return null;
+        const { count, moved } = await PatchTools.swapType(targets, typeKey, mode);
+        return `✓ ${count} light${count === 1 ? '' : 's'} changed${moved.length ? `, new address for ${this.rangeText(moved)}` : ''}`;
+    }
+
+    static async editAddress(f) {
+        const inputs = f.dmxInputs;
+        let input = inputs[0];
+        if (inputs.length > 1) {
+            const picked = await FGMModal.choose({
+                title: `FID ${f.fid} has ${inputs.length} DMX inputs`,
+                options: [
+                    ...inputs.map(i => ({ label: `Input ${i.dmxBreak}: ${this._address(i)} (${i.size} ch)${i.own ? '' : ' follows'}`, value: i.dmxBreak })),
+                    ...(inputs.some(i => i.dmxBreak > 1 && i.own) ? [{ label: 'All inputs behind each other', value: 'follow', color: GS.MENU_BUTTONS.NONE }] : [])
+                ]
+            });
+            if (!picked) return null;
+            if (picked === 'follow') { await PatchManager.updateFixture(f.fid, { breakStarts: {} }); return this._overlapText(f.fid); }
+            input = inputs.find(i => i.dmxBreak === picked);
+        }
+        const v = await FGMModal.input({ label: `Address of FID ${f.fid}${inputs.length > 1 ? `, input ${input.dmxBreak}` : ''} (universe.address)`, initial: this._address(input), verify: FGMModal.verifyAddress() });
+        if (v === null) return null;
+        const at = FGMModal.parseAddress(v);
+        await PatchManager.updateFixture(f.fid, !input || input.dmxBreak === 1 ? at : { breakStarts: { ...f.breakStarts, [input.dmxBreak]: at } });
+        return this._overlapText(f.fid);
     }
 
     static async editInvert(f) {
-        const selected = Programmer.isSelected(f.fid) ? FixturePatch.fidsOf(Programmer.selection) : [f.fid];
-        const targets = selected.length ? selected : [f.fid];
+        const targets = this._targets(f);
         const picked = await FGMModal.choose({
             title: targets.length > 1 ? `Invert — ${targets.length} selected fixtures` : `Invert — FID ${f.fid}`,
             multi: true,
@@ -123,44 +158,165 @@ class FGMPatchPanel {
                 { label: 'Invert Tilt', value: 'tilt' }
             ]
         });
-        if (!picked) return;
+        if (!picked) return null;
         const changes = { invertPan: picked.includes('pan'), invertTilt: picked.includes('tilt') };
         for (const fid of targets) await PatchManager.updateFixture(fid, changes);
-        if (targets.length > 1) this._message = `✓ invert set on ${targets.length} fixtures`;
+        return targets.length > 1 ? `✓ invert set on ${targets.length} fixtures` : null;
     }
 
-    static _checkCollisions(f) {
-        if (!f) return;
-        const clash = PatchManager.findCollisions(f);
-        if (clash.length) this._message = `⚠ ${f.fid} overlaps ${clash.map(c => c.fid).join(', ')}`;
+    static get STAGE_FIELDS() {
+        return [
+            ['x', 'Left − / right +', 'm'], ['y', 'Front − / back +', 'm'], ['z', 'Height', 'm'],
+            ['rx', 'Tilt over (0 = hanging, 180 = standing)', '°'], ['ry', 'Lean to the side', '°'], ['rz', 'Turn', '°']
+        ];
+    }
+
+    static async editStage(f) {
+        const targets = this._targets(f);
+        while (true) {
+            const stage = PatchManager.getFixture(f.fid)?.stage;
+            const key = await FGMModal.choose({
+                title: targets.length > 1 ? `Stage — ${targets.length} selected lights` : `Stage — FID ${f.fid} ${f.name}`,
+                options: [
+                    ...this.STAGE_FIELDS.map(([k, label, unit]) => ({ label: `${label}: ${stage ? stage[k] : 0} ${unit}`, value: k })),
+                    ...(targets.length > 1 ? [{ label: 'Line them up between two points', value: 'line', color: GS.MENU_BUTTONS.CREATE }] : []),
+                    ...(stage ? [{ label: 'Take off the stage', value: 'off', color: GS.MENU_BUTTONS.DANGER }] : []),
+                    { label: 'Done', value: null, color: GS.MENU_BUTTONS.CONFIRM }
+                ]
+            });
+            if (!key) return null;
+            if (key === 'off') { for (const fid of targets) await PatchManager.updateFixture(fid, { stage: null }); return null; }
+            if (key === 'line') return this.lineUp(targets);
+            const [, label, unit] = this.STAGE_FIELDS.find(([k]) => k === key);
+            const limit = unit === 'm' ? 1000 : 360;
+            const v = await FGMModal.input({ label: `${label} in ${unit === 'm' ? 'metres' : 'degrees'}`, initial: stage ? stage[key] : 0, verify: FGMEffectEngine.verifyNumber(-limit, limit) });
+            if (v !== null) await PatchTools.setStage(targets, { [key]: FGMEffectEngine._parse(v) });
+        }
+    }
+
+    static async lineUp(fids) {
+        const point = async (label, initial) => {
+            const v = await FGMModal.input({ label, initial, verify: (s) => (this._point(s) ? { valid: true, infoText: '' } : { valid: false, infoText: 'x / y / z, e.g. -4 / 0 / 5' }) });
+            return v === null ? null : this._point(v);
+        };
+        const from = await point(`First light ${fids[0]}: x / y / z in metres`, '-4 / 0 / 5');
+        if (!from) return null;
+        const to = await point(`Last light ${fids[fids.length - 1]}: x / y / z in metres`, `${-from.x} / ${from.y} / ${from.z}`);
+        if (!to) return null;
+        await PatchTools.lineUp(fids, from, to);
+        return `✓ ${fids.length} lights lined up`;
+    }
+
+    static _point(text) {
+        const n = String(text).split(/[\/;]/).map(s => Number(s.trim().replace(',', '.')));
+        return n.length === 3 && n.every(Number.isFinite) ? { x: n[0], y: n[1], z: n[2] } : null;
+    }
+
+    static _overlapText(fid) {
+        const f = PatchManager.getFixture(fid);
+        const clash = f ? PatchManager.findCollisions(f) : [];
+        return clash.length ? `⚠ ${fid} overlaps ${this.rangeText(clash.map(c => c.fid))}` : null;
+    }
+
+    /* [1, 2, 3, 7] → "1 Thru 3 + 7" */
+    static rangeText(fids) {
+        const out = [];
+        fids.forEach(fid => {
+            const last = out[out.length - 1];
+            if (last && fid === last[1] + 1) last[1] = fid; else out.push([fid, fid]);
+        });
+        return out.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a} + ${b}` : `${a} Thru ${b}`)).join(' + ');
+    }
+
+    static async tools() {
+        const tool = await FGMModal.choose({
+            title: 'Patch',
+            options: [
+                { label: 'Add lights', value: 'add', color: GS.MENU_BUTTONS.CREATE },
+                { label: 'Import a stage plan (.mvr)', value: 'mvr', color: GS.MENU_BUTTONS.CREATE },
+                { label: 'Clone lights with their data', value: 'clone' },
+                { label: 'Renumber', value: 'renumber' },
+                { label: 'Copy the data of one light to others', value: 'copy' },
+                { label: 'Line up on the stage', value: 'line' },
+                { label: 'Run a macro (lamp on, reset …)', value: 'macro' }
+            ]
+        });
+        if (tool === 'add') return this.addFlow();
+        if (tool === 'mvr') return FGMMvrImport.run();
+        if (tool === 'macro') return this.macroFlow();
+        if (tool === 'copy') return this.copyFlow();
+        if (!tool) return null;
+        const fids = await this.askLights({ clone: 'Clone which lights?', renumber: 'Renumber which lights?', line: 'Line up which lights?' }[tool]);
+        if (!fids) return null;
+        if (tool === 'line') return this.lineUp(fids);
+
+        const first = await FGMModal.input({ label: 'First new FID', initial: PatchManager.nextFreeFid(), verify: FGMModal.verifyInt(1, 99999) });
+        if (first === null) return null;
+        if (tool === 'renumber') {
+            await PatchTools.renumber(fids, Number(first));
+            return `✓ ${fids.length} lights renumbered`;
+        }
+        const count = await FGMModal.input({ label: `How many copies of ${this.rangeText(fids)}?`, initial: 1, verify: FGMModal.verifyInt(1, 512) });
+        if (count === null) return null;
+        const data = await FGMModal.choose({
+            title: 'The copies…',
+            options: [
+                { label: 'do the same in groups, presets, cues and effects', value: 'same', color: GS.MENU_BUTTONS.CREATE },
+                { label: 'are only patched', value: 'empty' }
+            ]
+        });
+        if (!data) return null;
+        const made = await PatchTools.clone(fids, { count: Number(count), fid: Number(first), data: data === 'same' });
+        return made.errors.length ? `⚠ ${made.errors[0]}` : `✓ new: ${this.rangeText(made.fids)}`;
+    }
+
+    static async askLights(label) {
+        const v = await FGMModal.input({ label, initial: this.rangeText(FixturePatch.fidsOf(Programmer.selection)), keys: 'lights', verify: FGMModal.verifyLights() });
+        return v === null ? null : FGMModal.parseLights(v);
+    }
+
+    static async copyFlow() {
+        const from = await FGMModal.input({ label: 'Copy the data of which light?', initial: FixturePatch.fidsOf(Programmer.selection)[0] ?? '', keys: 'lights', verify: FGMModal.verifyLights(1) });
+        if (from === null) return null;
+        const [source] = FGMModal.parseLights(from);
+        const to = await this.askLights(`${source} → to which lights? What they did in the same places is replaced`);
+        if (!to) return null;
+        const targets = to.filter(fid => fid !== source);
+        for (const fid of targets) await PatchTools.copyData(source, fid);
+        return `✓ copied ${source} to ${this.rangeText(targets)}`;
+    }
+
+    static async macroFlow() {
+        const fids = FixturePatch.fidsOf(Programmer.selection);
+        const names = [...new Set(fids.flatMap(fid => PatchManager.getFixture(fid)?.macros.map(m => m.name) || []))];
+        if (!fids.length) return '⚠ select the lights first';
+        if (!names.length) return '⚠ the selected lights have no macros in their GDTF file';
+        const name = await FGMModal.choose({
+            title: `Macro for ${this.rangeText(fids)}`,
+            options: [...names.map(n => ({ label: n, value: n })), { label: 'Stop', value: 'off', color: GS.MENU_BUTTONS.NONE }]
+        });
+        if (!name) return null;
+        const r = await ConsoleLink.Console.run(`Macro "${name.replace(/"/g, '')}"`);
+        return r.ok ? `✓ ${r.message}` : `⚠ ${r.error}`;
     }
 
     static async chooseType() {
         const loaded = PatchManager.getTypes();
         const files = await FixtureLibrary.listServerFiles();
+        const generic = GenericTypes.LIST.filter(g => !loaded.some(({ type }) => GenericTypes.isGeneric(type) && type.name === g.name));
 
-        const options = [
-            ...loaded.map(({ key, type }) => ({
-                label: `${type.manufacturer} ${type.name}`,
-                value: { key },
-                color: GS.MENU_BUTTONS.CREATE
-            })),
-            ...files
-                .filter(file => !FixtureLibrary.loadedKeyForFile(file.name))
-                .map(file => ({
-                    label: FixtureLibrary.prettyFileName(file.name),
-                    value: { file: file.name }
-                }))
-        ];
-
-        if (options.length === 0) {
-            this._message = '⚠ No fixture types — put .gdtf files in ./gdtf or drop one on the window';
-            return null;
-        }
-
-        const choice = await FGMModal.choose({ title: 'Fixture type  (green = already in show)', options });
+        const choice = await FGMModal.choose({
+            title: 'Fixture type  (green = already in show)',
+            options: [
+                ...loaded.map(({ key, type }) => ({ label: `${type.manufacturer} ${type.name}`, value: { key }, color: GS.MENU_BUTTONS.CREATE })),
+                ...generic.map(g => ({ label: `Generic ${g.name}`, value: { generic: g.name }, color: GS.MENU_BUTTONS.FIXTURE })),
+                ...files.filter(file => !FixtureLibrary.loadedKeyForFile(file.name))
+                    .map(file => ({ label: FixtureLibrary.prettyFileName(file.name), value: { file: file.name } }))
+            ]
+        });
         if (!choice) return null;
         if (choice.key) return choice.key;
+        if (choice.generic) return PatchManager.addType(GenericTypes.create(choice.generic));
         return FixtureLibrary.importServerFile(choice.file);
     }
 
@@ -178,30 +334,30 @@ class FGMPatchPanel {
 
     static async addFlow() {
         const typeKey = await this.chooseType();
-        if (!typeKey) return;
+        if (!typeKey) return null;
         const type = PatchManager.getType(typeKey);
+        if (!type) return '⚠ the type did not arrive from the server, try again';
 
         const modeName = await this.chooseMode(type);
-        if (!modeName) return;
+        if (!modeName) return null;
         const mode = type.modes.find(m => m.name === modeName);
 
         const count = await FGMModal.input({ label: `How many ${type.name}?`, initial: 1, verify: FGMModal.verifyInt(1, 512) });
-        if (count === null) return;
+        if (count === null) return null;
 
         const fid = await FGMModal.input({ label: 'First FID', initial: PatchManager.nextFreeFid(), verify: FGMModal.verifyInt(1, 99999) });
-        if (fid === null) return;
+        if (fid === null) return null;
 
-        const free = PatchManager.nextFreeAddress(mode.footprint);
         const addr = await FGMModal.input({
             label: `Start address (universe.address) — ${mode.footprint} ch each`,
-            initial: `${free.universe}.${String(free.address).padStart(3, '0')}`,
+            initial: this._address(PatchManager.nextFreeAddress(mode.footprint)),
             verify: FGMModal.verifyAddress()
         });
-        if (addr === null) return;
+        if (addr === null) return null;
         const { universe, address } = FGMModal.parseAddress(addr);
 
         const result = await PatchManager.patch({ typeKey, modeName, count: Number(count), fid: Number(fid), universe, address });
-        this._message = result.errors.length
+        return result.errors.length
             ? `⚠ ${result.errors[0]}${result.errors.length > 1 ? ` (+${result.errors.length - 1})` : ''}`
             : `✓ patched ${result.fixtures.length}`;
     }

@@ -17,6 +17,25 @@ class FGMNetwork {
         return win ? { win, field: win.getContextField() } : null;
     }
 
+    /* Output windows that stay open next to the others get the same data as the big one. */
+    static init() {
+        const windows = () => HCWDB.getWindows().filter(w => !w.getHiddenStatus()).map(w => w.getContextField())
+            .filter(f => f instanceof HCWNetworkField && !f.modal);
+        let last = 0;
+        const push = () => windows().forEach(f => f.setData(this._collect()));
+        DMXOutput.on(() => {
+            const now = performance.now();
+            if (now - last < 250) return;
+            last = now;
+            push();
+        });
+        setInterval(async () => {
+            if (!windows().length || this._field()) return;
+            await this._loadNodes();
+            push();
+        }, this.NODES_MS);
+    }
+
     static async open(page = 'artnet') {
         const existing = this._field();
         if (existing) { existing.field.setPage(page); FGMModal.showOnly(existing.win); return; }
@@ -132,7 +151,7 @@ class FGMNetwork {
         } finally {
             setTimeout(() => { field._sub = false; }, 0);
             const open = this._field();
-            if (open) FGMModal.showOnly(open.win);
+            if (open) FGMModal.showOnly(open.win); else FGMShowHandler.setPageCursor();
         }
     }
 

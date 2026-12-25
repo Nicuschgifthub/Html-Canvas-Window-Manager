@@ -6,6 +6,8 @@
 class DMXOutputEngine {
     constructor() {
         this.universes = new Map();
+        /* What Blind shows, null until it arrived. */
+        this.preview = null;
         this.status = null;
         this.stats = { packets: 0, errors: 0, lastError: null };
         this.sacnStats = { packets: 0, errors: 0, lastError: null };
@@ -54,19 +56,28 @@ class DMXOutputEngine {
         return this.universes.get(u) || new Uint8Array(512);
     }
 
-    readChannel(fixture, channel) {
-        const uni = this.getUniverse(fixture.getBreakStart(channel.dmxBreak).universe);
+    /* What the 3D view and the fixture viewer draw: the output, or in Blind what the programmer would make of it. */
+    get shown() {
+        return (Programmer.blind && this.preview) || this.universes;
+    }
+
+    readChannel(fixture, channel, universes = this.universes) {
+        const uni = universes.get(fixture.getBreakStart(channel.dmxBreak).universe) || new Uint8Array(512);
         const bytes = fixture.getChannelAddresses(channel).map(a => uni[a.address - 1] || 0);
         return { raw: bytes.reduce((acc, b) => acc * 256 + b, 0), bytes };
     }
 
-    _onFrame(buffer) {
+    _onFrame(buffer, preview = false) {
         const view = new DataView(buffer);
         const next = new Map();
         for (let o = 1; o + 514 <= buffer.byteLength; o += 514) {
             next.set(view.getUint16(o, true), new Uint8Array(buffer.slice(o + 2, o + 514)));
         }
-        this.universes = next;
+        if (preview) this.preview = next;
+        else {
+            this.universes = next;
+            if (!Programmer.blind) this.preview = null;
+        }
         this._emit('frame', {});
     }
 

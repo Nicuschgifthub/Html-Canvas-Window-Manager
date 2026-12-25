@@ -109,7 +109,7 @@ class HCWNetworkField extends HCWPanelField {
         };
         n.item('artnet', null, 'Art-Net', sub(a.enabled, a.unrouted !== false ? `→ ${a.ip}` : null, a.routes), { text: a.enabled ? 'ON' : 'OFF', color: a.enabled ? C.GOOD : C.OFF });
         n.item('sacn', null, 'sACN', sub(s.enabled, s.unrouted !== false ? `→ ${s.mode === 'unicast' ? s.ip || '?' : 'multicast'}` : null, s.routes), { text: s.enabled ? 'ON' : 'OFF', color: s.enabled ? C.GOOD : C.OFF });
-        n.item('universes', null, 'Routing', 'patch → Art-Net / sACN', { text: HCWNetworkField.plural((d.universes || []).length, 'univ.'), color: C.LABEL });
+        n.item('universes', null, 'Routing', 'patch → Art-Net / sACN', { text: `${(d.universes || []).length} univ.`, color: C.LABEL });
 
         n.gap(6);
         n.section('ART-NET NODES', { label: 'Poll', intent: 'poll' });

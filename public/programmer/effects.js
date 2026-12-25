@@ -14,8 +14,11 @@ class EffectsStore {
         return ['sine', 'triangle', 'ramp', 'saw', 'square', 'random'];
     }
 
+    /* An effect with this attribute turns the hue, whatever the light mixes its colour with. */
+    static get RAINBOW() { return 'Rainbow'; }
+
     static get GROUP_FIELDS() {
-        return ['bpm', 'spread', 'wings', 'fids', 'slots', 'direction', 'running', 'preset', 'name'];
+        return ['bpm', 'speedGroup', 'spread', 'wings', 'blocks', 'groups', 'steps', 'stepCurve', 'fids', 'slots', 'direction', 'running', 'preset', 'name', 'color'];
     }
 
     static get TEMPLATES() {
@@ -54,8 +57,146 @@ class EffectsStore {
                 key: 'tilt-wave', label: 'Tilt Wave',
                 build: () => [{ name: 'Tilt Wave', attribute: 'Tilt', wave: 'sine', mode: 'relative', size: 0.3, bpm: 20, spread: 1 }]
             },
+            {
+                key: 'rainbow', label: 'Rainbow',
+                build: () => [{ name: 'Rainbow', attribute: EffectsStore.RAINBOW, wave: 'ramp', mode: 'absolute', low: 0, high: 1, bpm: 12, spread: 1 }]
+            },
+            { key: 'phaser', label: 'Phaser from presets…', build: null },
             { key: 'custom', label: 'Custom attribute…', build: null }
         ];
+    }
+
+    /* Channels of a light an effect moves: [{ channel, fn, attribute }]. The rainbow moves all colours it mixes with. */
+    static channelsOf(target, attribute, read = null) {
+        const of = (a) => target.getChannelsForAttribute(a)
+            .map(channel => ({ channel, fn: target.pickFunction(channel, a, read), attribute: a })).filter(e => e.fn && e.fn.attribute === a);
+        if (attribute !== EffectsStore.RAINBOW) return of(attribute);
+        const levels = ColorMix.levels(target, { r: 1, g: 0, b: 0 }, EffectsStore.colorMode());
+        return levels.wheel ? of(levels.wheel.attribute) : Object.keys(levels).flatMap(of);
+    }
+
+    static colorMode() {
+        return FGMShowHandler.getShowFile().settings?.colorMix || 'direct';
+    }
+
+    static supports(target, attribute) {
+        return attribute === EffectsStore.RAINBOW ? ColorMix.systemOf(target) !== null : target.hasAttribute(attribute);
+    }
+
+    /* Raw value of one channel of a rainbow at `hue` (0 to 1, starts again after 1). */
+    static rainbowRaw(target, { channel, fn, attribute }, hue) {
+        const levels = ColorMix.levels(target, ColorMix.hsv(hue - Math.floor(hue)), EffectsStore.colorMode());
+        if (levels.wheel) return levels.wheel.attribute === attribute ? levels.wheel.raw : null;
+        return levels[attribute] === undefined ? null : FixturePatch.normToRaw(fn, levels[attribute]);
+    }
+
+    /*
+     * Phaser steps. A step is a preset ({ pool, slot }) or stored values
+     * ({ values: { "101": { Pan: 0.5, Tilt: 0.2 } } }), so one step can hold several
+     * attributes and another value for every light. Returns the level per attribute.
+     */
+    static stepValues(step, ref) {
+        if (step.values) return step.values[ref] || step.values[FixturePatch.fidOf(ref)] || {};
+        const item = Pools.getSlot(step.pool, step.slot);
+        const target = PatchManager.getTarget(ref);
+        if (!item || !item.values || !target) return {};
+        const out = {};
+        Pools.resolveValues(item, [ref]).forEach(v => {
+            const ch = target.root.getChannel(v.channelKey);
+            const fn = ch && (ch.functions[v.fnIndex] || ch.functions[0]);
+            if (fn && out[v.attribute] === undefined) out[v.attribute] = FixtureProgrammer.normIn(fn, v.raw);
+        });
+        return out;
+    }
+
+    /* The curve every light of a phaser goes through, one list of points per light. */
+    static lightPoints(effect) {
+        if (effect.wave !== 'steps' || !Array.isArray(effect.steps)) return null;
+        const n = effect.steps.length;
+        const curve = EffectCurve.TRANSITIONS.includes(effect.stepCurve) ? effect.stepCurve : 'smooth';
+        return (effect.fids || []).map(ref => effect.steps.map((step, i) => ({ pos: i / n, value: EffectsStore.stepValues(step, ref)[effect.attribute], curve }))
+            .filter(p => p.value !== undefined));
+    }
+
+    static stepLabel(step) {
+        if (step.values) return `${Object.keys(step.values).length} lights`;
+        return Pools.getSlot(step.pool, step.slot)?.name || `${Pools.getType(step.pool)?.short || 'Preset'} ${step.slot} (empty)`;
+    }
+
+    static _stepAttributes(steps) {
+        const out = new Set();
+        steps.forEach(step => {
+            if (step.values) Object.values(step.values).forEach(v => Object.keys(v).forEach(a => out.add(a)));
+            else {
+                const item = Pools.getSlot(step.pool, step.slot);
+                (item?.values || []).forEach(v => out.add(v.attribute));
+                Object.values(item?.global || {}).forEach(list => list.forEach(v => out.add(v.attribute)));
+            }
+        });
+        return [...out].filter(a => a !== 'NoFeature');
+    }
+
+    static _cleanSteps(steps) {
+        return (Array.isArray(steps) ? steps : []).filter(s => s && (s.values || (Pools.getType(s.pool)?.featureGroups !== undefined && Number(s.slot) > 0)))
+            .map(s => (s.values ? { values: JSON.parse(JSON.stringify(s.values)) } : { pool: s.pool, slot: Number(s.slot) }));
+    }
+
+    /* The programmer values as a step. */
+    static programmerStep() {
+        const values = {};
+        Programmer.getEntries().forEach(e => {
+            const fn = PatchManager.getFixture(e.fid).getChannel(e.channelKey).functions[e.fnIndex];
+            const place = Programmer.selection.find(ref => PatchManager.getTarget(ref)?.fid === e.fid && PatchManager.getTarget(ref).channels.some(c => c.key === e.channelKey)) ?? e.fid;
+            const light = values[place] = values[place] || {};
+            if (fn && light[e.attribute] === undefined) light[e.attribute] = FixtureProgrammer.normIn(fn, e.raw);
+        });
+        return Object.keys(values).length ? { values } : null;
+    }
+
+    /* A phaser is a group of effects, one per attribute, that share their steps. */
+    createPhaser(steps, fids, { name = 'Phaser', bpm = 30, curve = 'smooth', spread = 0, preset = null, direction = 'selection' } = {}) {
+        const clean = EffectsStore._cleanSteps(steps);
+        const attributes = EffectsStore._stepAttributes(clean);
+        if (clean.length < 2 || !attributes.length) throw new Error('A phaser needs two steps or more with values');
+        const drafts = attributes.map(attribute => ({ name, attribute, wave: 'steps', mode: 'absolute', low: 0, high: 1, bpm, spread, steps: clean, stepCurve: curve }));
+        return this.create(drafts, fids, { running: fids.length > 0, preset, direction });
+    }
+
+    /* Changes the steps, effects for new attributes come and those nobody needs go. */
+    setSteps(id, steps) {
+        const lead = this.get(id);
+        const clean = EffectsStore._cleanSteps(steps);
+        const wanted = EffectsStore._stepAttributes(clean);
+        if (!lead || clean.length < 2 || !wanted.length) throw new Error('A phaser needs two steps or more with values');
+        const list = this.list();
+        const members = this.groupOf(lead);
+        const group = lead.group || (wanted.length > 1 ? this._newId() : null);
+        const kept = members.filter(e => wanted.includes(e.attribute));
+        const at = list.indexOf(members[0]);
+        const made = wanted.filter(a => !kept.some(e => e.attribute === a)).map(attribute => ({ ...JSON.parse(JSON.stringify(lead)), id: this._newId(), attribute }));
+        for (let i = list.length - 1; i >= 0; i--) if (members.includes(list[i])) list.splice(i, 1);
+        const next = [...kept, ...made];
+        next.forEach(e => { e.group = group; e.wave = 'steps'; e.steps = JSON.parse(JSON.stringify(clean)); });
+        list.splice(at, 0, ...next);
+        this._changed();
+        return next[0].id;
+    }
+
+    /* Adds the programmer values as the last step. */
+    addProgrammerStep(id) {
+        const lead = this.get(id);
+        const step = EffectsStore.programmerStep();
+        if (!lead || !step) throw new Error('The programmer is empty');
+        return this.setSteps(id, [...(lead.steps || []), step]);
+    }
+
+    /* Gives an effect the curve of another one. */
+    copyCurve(fromId, toId) {
+        const from = this.get(fromId);
+        const to = this.get(toId);
+        if (!from || !to || from.wave === 'steps' || to.wave === 'steps') return false;
+        this.update(toId, { wave: from.wave, duty: from.duty, points: from.points ? from.points.map(p => ({ ...p })) : null });
+        return true;
     }
 
     list() {
@@ -142,7 +283,7 @@ class EffectsStore {
         const created = drafts.map(draft => ({
             id: this._newId(),
             group,
-            low: 0, high: 1, size: 0.2, phase: 0, spread: 1, duty: 0.5, wings: 1, bpm: 60, rate: 1,
+            low: 0, high: 1, size: 0.2, phase: 0, spread: 1, duty: 0.5, wings: 1, blocks: 1, groups: 0, bpm: 60, rate: 1, speedGroup: null,
             ...draft,
             fids: ordered,
             slots,
@@ -153,6 +294,15 @@ class EffectsStore {
         this.list().push(...created);
         this._changed();
         return created;
+    }
+
+    /* A copy of a pool slot with the same settings, without lights and not running. */
+    copyPreset(from, to) {
+        const lead = this.preset(from);
+        const drafts = this.presetEffects(from).map(({ id, group, fids, slots, running, preset, direction, ...def }) => ({
+            ...JSON.parse(JSON.stringify(def)), name: PoolsCore.copyName(def.name)
+        }));
+        return this.create(drafts, [], { running: false, direction: lead.direction || 'selection', preset: to });
     }
 
     update(id, changes) {
@@ -166,7 +316,7 @@ class EffectsStore {
         Object.assign(effect, own);
         if (Object.keys(groupChanges).length) {
             this.groupOf(effect).forEach(e => {
-                Object.entries(groupChanges).forEach(([k, v]) => { e[k] = Array.isArray(v) ? [...v] : v; });
+                Object.entries(groupChanges).forEach(([k, v]) => { e[k] = Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : v; });
             });
         }
         this._changed();
@@ -224,6 +374,26 @@ class EffectsStore {
             released++;
         });
         if (released) this._changed();
+        return released;
+    }
+
+    /* Takes lights (`null` = all) out of the programmer effects, optionally only out of those of some attribute groups. */
+    releaseFixtures(refs, featureGroups = null) {
+        let released = 0;
+        const seen = new Set();
+        const inGroups = (e) => e.fids.some(ref => featureGroups.includes(PatchManager.getTarget(ref)?.type.attributes[e.attribute]?.featureGroup))
+            || (e.attribute === EffectsStore.RAINBOW && featureGroups.includes('Color'));
+        this.list().forEach(e => {
+            const key = e.group || e.id;
+            if (seen.has(key) || !e.fids.length) return;
+            if (featureGroups && !inGroups(e)) return;
+            seen.add(key);
+            const left = refs ? PatchManager.combineRefs(e.fids, refs, 'remove') : [];
+            if (left.length === e.fids.length && left.every((ref, i) => ref === e.fids[i])) return;
+            released++;
+            this.setFixtures(e.id, left);
+            if (!left.length) this.update(e.id, { running: false });
+        });
         return released;
     }
 

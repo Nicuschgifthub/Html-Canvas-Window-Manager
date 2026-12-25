@@ -5,7 +5,7 @@
 
 class EffectCurve {
     static get WAVES() {
-        return ['sine', 'triangle', 'ramp', 'saw', 'square', 'random', 'custom'];
+        return ['sine', 'triangle', 'ramp', 'saw', 'square', 'random', 'custom', 'steps'];
     }
 
     static get TRANSITIONS() {
@@ -35,7 +35,13 @@ class EffectCurve {
         return (x >>> 0) / 4294967295;
     }
 
-    static order(index, count, wings = 1) {
+    /*
+     * Place of a light in the wave from 0 to 1. Groups: the wave starts again after
+     * that many lights. Blocks: neighbours do the same. Wings: mirrored parts.
+     */
+    static order(index, count, wings = 1, blocks = 1, groups = 0) {
+        if (groups > 0 && groups < count) { index %= groups; count = groups; }
+        if (blocks > 1) { index = Math.floor(index / blocks); count = Math.ceil(count / blocks); }
         if (count <= 1) return 0;
         if (wings <= 1) return index / count;
         const size = Math.ceil(count / wings);
@@ -66,7 +72,7 @@ class EffectCurve {
     }
 
     static phaseOf(effect, index, cycles) {
-        const offset = EffectCurve.order(EffectCurve.slotOf(effect, index), EffectCurve.slotCount(effect), effect.wings || 1) * (effect.spread ?? 1);
+        const offset = EffectCurve.order(EffectCurve.slotOf(effect, index), EffectCurve.slotCount(effect), effect.wings || 1, effect.blocks || 1, effect.groups || 0) * (effect.spread ?? 1);
         return cycles + (effect.phase || 0) - offset;
     }
 
@@ -119,8 +125,13 @@ class EffectCurve {
         return EffectCurve.wave(effect.wave, p, duty, seed);
     }
 
+    /* Value from 0 to 1, null when a phaser has no step for this light. */
     static valueAt(effect, index, cycles) {
         const p = EffectCurve.phaseOf(effect, index, cycles);
+        if (effect.wave === 'steps') {
+            const points = effect.lightPoints && effect.lightPoints[index];
+            return points && points.length ? EffectCurve.evalPoints(points, p) : null;
+        }
         const seed = Math.floor(p) * 7919 + EffectCurve.slotOf(effect, index) * 104729 + String(effect.id || '').length;
         return EffectCurve.value(effect, p, EffectCurve.slotCount(effect), seed);
     }

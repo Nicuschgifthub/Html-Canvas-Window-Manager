@@ -46,7 +46,8 @@ class HCWGridSnap {
         HCW.windows.forEach(window => {
             if (window.hidden) return;
 
-            if (gridX && gridY) {
+            /* A dialog that fits its content is as big as it needs, not as the grid. */
+            if (gridX && gridY && !window.contextfield?.fitsContent) {
                 window.x = Math.max(0, Math.round(window.x / gridX) * gridX);
                 window.y = Math.max(0, Math.round(window.y / gridY) * gridY);
 

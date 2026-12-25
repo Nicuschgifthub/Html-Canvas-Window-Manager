@@ -37,6 +37,8 @@ class HCWEffectEngineField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.EFFECT_ENGINE;
     }
 
+    get holdTitleHeight() { return this.titleHeight; }
+
     getExcludedJSONKeys() {
         return [...super.getExcludedJSONKeys(), 'modal', 'message', '_messageUntil', '_drag', '_listScroll', '_curve', '_curveSig', 'renderProps'];
     }
@@ -155,7 +157,8 @@ class HCWEffectEngineField extends HCWBaseField {
         effects.forEach((e, i) => {
             if (!e.running) return;
             e.fids.forEach(ref => {
-                if (!PatchManager.getTarget(ref)?.hasAttribute(e.attribute)) return;
+                const target = PatchManager.getTarget(ref);
+                if (!target || !EffectsStore.supports(target, e.attribute)) return;
                 [ref, FixturePatch.fidOf(ref)].forEach(key => {
                     if (!running.has(key)) running.set(key, HCWEffectEngineField.effectColor(i));
                 });
@@ -163,6 +166,7 @@ class HCWEffectEngineField extends HCWBaseField {
         });
         return {
             selected,
+            live: selected && typeof FGMEffectEngine !== 'undefined' ? FGMEffectEngine.live(selected) : selected,
             running,
             order: new Map(selection.map((ref, i) => [ref, i])),
             phase: new Map((selected ? selected.fids : []).map((ref, i) => [ref, i])),
@@ -189,8 +193,8 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.fillRect(x, y, w, h);
 
         const target = phase.has(unit.ref) ? unit : unit.parent;
-        if (!header && phaseIndex !== undefined && target.hasAttribute(selected.attribute) && state.cycles !== null && selected.wave !== 'random') {
-            const v = EffectCurve.valueAt(selected, phaseIndex, state.cycles);
+        if (!header && phaseIndex !== undefined && EffectsStore.supports(target, selected.attribute) && state.cycles !== null && selected.wave !== 'random') {
+            const v = EffectCurve.valueAt(state.live, phaseIndex, state.cycles) ?? 0;
             ctx.fillStyle = color;
             ctx.globalAlpha = alpha * 0.35;
             ctx.fillRect(x, y + h * (1 - v), w, h * v);

@@ -70,7 +70,9 @@ class VirtualDimmer {
             if (!colors.length || channels.some(VirtualDimmer._isRealDimmer)) return null;
             const covered = colors.every(ch => realDimmers.some(d => mountedOn(ch, d)));
             const file = fromFile.find(v => colors.some(ch => mountedOn(ch, v)));
-            const level = covered || !file ? 1 : file.default / GDTFParser.maxValue(file.bytes);
+            /* Colours that start lit would shine right after patching. */
+            const lit = colors.some(ch => ch.default > 0);
+            const level = covered ? 1 : file ? file.default / GDTFParser.maxValue(file.bytes) : lit ? 0 : 1;
             let key = geometry ? `${geometry}|Dimmer` : (file ? file.key : 'Virtual|Dimmer');
             while (keys.has(key)) key += '#';
             keys.add(key);
@@ -132,19 +134,25 @@ class VirtualDimmer {
         };
     }
 
-    /*
-     * Last step before the output: the grand master scales every light once, then
-     * the virtual dimmers scale their colours. `values` is a Map channelKey → raw.
-     */
-    static apply(fixture, values, master = 1) {
+    /* The grand master scales every light once, but no dimmer in `held` (parked). */
+    static dim(fixture, values, master, held = null) {
         const read = (ch) => values.get(ch.key) ?? ch.default;
-
         if (master < 1) fixture.masterDimmers.forEach(ch => {
+            if (held && held[ch.key]) return;
             const raw = read(ch);
             const { fn } = fixture.decodeValue(ch, raw, read);
             if (fn && fn.attribute === 'Dimmer') values.set(ch.key, FixturePatch.normToRaw(fn, FixturePatch.rawToNorm(fn, raw) * master));
             else if (master <= 0) values.set(ch.key, ch.functions.find(f => f.attribute === 'Dimmer').dmxFrom);
         });
+    }
+
+    /*
+     * Last step before the output: the grand master, then the virtual dimmers scale
+     * their colours. `values` is a Map channelKey → raw.
+     */
+    static apply(fixture, values, master = 1, held = null) {
+        const read = (ch) => values.get(ch.key) ?? ch.default;
+        VirtualDimmer.dim(fixture, values, master, held);
 
         fixture.virtualDimmers.forEach(({ channel, colors }) => {
             const level = read(channel) / VirtualDimmer.FULL;

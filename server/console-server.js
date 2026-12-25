@@ -10,6 +10,7 @@ const ShowStore = require('./show-store.js');
 const ConsoleEngine = require('./console-engine.js');
 const CommandEngine = require('./command-engine.js');
 const UndoHistory = require('./undo-history.js');
+const Inputs = require('./inputs.js');
 
 const FLUSH_MS = 15;
 const PLAYBACK_UPDATE_MS = 100;
@@ -28,10 +29,26 @@ class ConsoleServer {
             remoteCount: () => this.clients.size
         });
 
+        this.inputs = new Inputs({
+            run: (line, client) => CommandEngine.run(line, { client, history: this.history }),
+            begin: (line, action = null) => this._beginAction({ type: 'cmd', line: line || '' }, action),
+            changed: () => this._changed(),
+            invalidate: () => this.engine.invalidate(),
+            toScreen: (client, msg) => {
+                const ws = [...this.clients].find(([, c]) => c.id === client)?.[0];
+                if (!ws) return false;
+                this._send(ws, msg);
+                return true;
+            }
+        });
+        this.engine.dmxIn = this.inputs.dmx;
+        this.engine.nodes.onDmx = (packet, rinfo, port) => this.inputs.dmx.receive(packet, rinfo, port);
+
         this.api = {
-            PatchManager, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences,
+            PatchManager, PatchTools, Programmer, Effects, FixtureGrid, Mapping, Pools, Sequences, Speed, Scenery, Park,
             Show: this._showApi(),
             ArtNetNodes: this.engine.nodes,
+            Inputs: this.inputs,
             Console: { run: (line) => this._run(line) }
         };
 
@@ -73,10 +90,22 @@ class ConsoleServer {
             this.engine.invalidate();
             this._changed();
         });
+        Speed.on((event) => {
+            if (event !== 'bpm') return;
+            this.engine.setEffects(Effects.list());
+            if (this.engine.playback.hasEffects()) this.engine.playback.presetsChanged();
+            this._changed();
+        });
         FixtureGrid.on(() => this._changed());
+        Scenery.on(() => this._changed());
+        Park.on(() => { this.engine.invalidate(); this._changed(); });
         Mapping.on(() => this._changed());
         Pools.on((event) => {
-            if (event === 'presetEdited') { this.engine.playback.presetsChanged(); this.engine.invalidate(); }
+            if (event === 'presetEdited') {
+                if (Effects.list().some(e => e.wave === 'steps')) this.engine.setEffects(Effects.list());
+                this.engine.playback.presetsChanged();
+                this.engine.invalidate();
+            }
             this._changed();
         });
         Sequences.on(() => { this.engine.invalidate(); this._changed(); });
@@ -88,6 +117,8 @@ class ConsoleServer {
             if (event !== 'loaded') return;
             this._typesVersion++;
             this.engine.playback.releaseAll();
+            this.engine.programmer.reset();
+            this.engine.macros.reset();
             this._syncEngine();
             this._pagesFrom = null;
             this.history.clear();
@@ -101,6 +132,7 @@ class ConsoleServer {
         this.engine.setSettings(this.store.getShowFile().settings.artnet);
         this.engine.setSacnSettings(this.store.getShowFile().settings.sacn);
         this.engine.setEffects(Effects.list());
+        this.inputs.configure(this.store.getShowFile().settings.input);
     }
 
     attach(ws, req) {
@@ -134,6 +166,7 @@ class ConsoleServer {
             this.clients.delete(ws);
             if (this._pagesFrom === ws) this._pagesFrom = null;
             this.engine.playback.releaseFlashes(client.id);
+            this.inputs.clientGone(client.id);
             console.log(`[Console] remote #${client.id} disconnected — ${this.clients.size} connected, output keeps running`);
         });
 
@@ -145,8 +178,8 @@ class ConsoleServer {
     }
 
     /* Changes are collected for a moment. A new kind of action closes the ones before, so each is a step for Undo. */
-    _beginAction(msg) {
-        const action = UndoHistory.actionOf(msg);
+    _beginAction(msg, action = null) {
+        action = action || UndoHistory.actionOf(msg);
         if (this._flushTimer && this._action && this._action.key !== action.key) this._flush();
         this._action = action;
     }
@@ -160,11 +193,13 @@ class ConsoleServer {
         const show = this.store.getShowFile();
         if (step.patch) PatchManager.restorePatch(JSON.parse(step.patch[side]));
         Object.entries(step.memory).forEach(([k, pair]) => { show.memory[k] = pair[side] === undefined ? {} : JSON.parse(pair[side]); });
+        UndoHistory.restoreBeside(step, side, show.memory);
         Programmer.restore([...step.values].map(([key, pair]) => [key, pair[side]]), JSON.parse(step.selection[side]));
         if (step.memory.fixtureGrid) FixtureGrid.notify();
         if (step.memory.effects) Effects.notify();
         if (step.memory.pools) Pools.notify();
         if (step.memory.sequences) Sequences.notify();
+        if (step.memory.parked) Park.notify();
         this.engine.playback.refresh();
         this._restoring = true;
         this._flush();
@@ -195,6 +230,9 @@ class ConsoleServer {
                 this._send(ws, reply);
                 return;
             }
+            case 'midi':
+                this.inputs.screenMidi(this.clients.get(ws)?.id, msg.device, msg.data);
+                return;
             case 'hello': {
                 const c = this.clients.get(ws);
                 if (c && msg.client) c.name = String(msg.client).slice(0, 60);
@@ -215,10 +253,36 @@ class ConsoleServer {
     _showApi() {
         const store = this.store;
         return {
-            setLayout: (pages) => {
+            /* `layout` = the name of an own layout, without it the one all screens share. */
+            setLayout: (pages, layout = null) => {
                 if (!pages || typeof pages !== 'object') throw new Error('No layout');
-                store.getShowFile().pages.content = pages;
+                const show = store.getShowFile();
+                if (layout !== null && !Object.hasOwn(show.layouts, layout)) throw new Error(`There is no layout "${layout}"`);
+                if (layout === null) show.pages.content = pages; else show.layouts[layout] = pages;
                 this._pagesFrom = this._current;
+                return true;
+            },
+            addLayout: (name, from = null) => {
+                const show = store.getShowFile();
+                const clean = String(name || '').trim().slice(0, 40);
+                if (!clean || clean === '__proto__') throw new Error('Name is empty');
+                if (Object.hasOwn(show.layouts, clean)) throw new Error(`"${clean}" exists already`);
+                this._pagesFrom = null;
+                show.layouts[clean] = JSON.parse(JSON.stringify((from !== null && show.layouts[from]) || show.pages.content));
+                return clean;
+            },
+            removeLayout: (name) => {
+                const show = store.getShowFile();
+                if (!Object.hasOwn(show.layouts, name)) return false;
+                this._pagesFrom = null;
+                delete show.layouts[name];
+                return true;
+            },
+            setGrid: (size) => {
+                const n = Number(size);
+                if (![25, 50, 100].includes(n)) throw new Error('The grid is 25, 50 or 100');
+                const show = store.getShowFile();
+                show.hcwSettings = { ...show.hcwSettings, everyPixelX: n, everyPixelY: n };
                 return true;
             },
             setArtnet: (changes) => {
@@ -242,11 +306,22 @@ class ConsoleServer {
                 this.engine.setSacnSettings(next);
                 return next;
             },
+            setInput: (changes) => {
+                const show = store.getShowFile();
+                show.settings.input = Inputs.clean({ ...show.settings.input, ...(changes || {}) });
+                this.inputs.configure(show.settings.input);
+                return show.settings.input;
+            },
             setSettings: (changes) => {
                 const show = store.getShowFile();
-                const { artnet, sacn, ...rest } = changes || {};
+                const { artnet, sacn, input, ...rest } = changes || {};
                 Object.assign(show.settings, rest);
+                if ('colorMix' in rest) { this.engine.setEffects(Effects.list()); this.engine.playback.presetsChanged(); }
                 return show.settings;
+            },
+            setDescription: (text) => {
+                store.getShowFile().description = String(text || '').trim().slice(0, 300);
+                return true;
             },
             setName: (name) => {
                 const clean = String(name || '').trim();
@@ -277,6 +352,7 @@ class ConsoleServer {
     }
 
     _changed() {
+        this.inputs.feedback.changed();
         if (this._flushTimer) return;
         this._flushTimer = setTimeout(() => this._flush(), FLUSH_MS);
     }
@@ -302,13 +378,17 @@ class ConsoleServer {
             values,
             selection: JSON.stringify(Programmer.selection),
             highlight: Programmer.highlight,
-            runtime: JSON.stringify({ armed: rt.armed, lastRecalled: rt.lastRecalled, message: Pools.message }),
+            isolate: Programmer.isolate,
+            blind: JSON.stringify(Programmer.blind),
+            attribute: Programmer.attribute,
+            runtime: JSON.stringify({ ...rt, message: Pools.message }),
             playback: JSON.stringify(this.engine.playback.runtimeJSON()),
             masters: JSON.stringify(Masters),
             playbackValues: this.engine.playback.snapshotValues(),
             show: sigs,
             memory,
             pages: JSON.stringify(show.pages.content),
+            layouts: Object.fromEntries(Object.entries(show.layouts).map(([name, pages]) => [name, JSON.stringify(pages)])),
             file: JSON.stringify([this.store.fileName, show.name, this.store.dirty, this.store.savedAt])
         };
     }
@@ -324,8 +404,8 @@ class ConsoleServer {
         const msg = { type: 'state' };
         let persistent = false;
 
-        if (now.types !== last.types) { msg.types = PatchManager._types; persistent = true; }
-        if (now.patch !== last.patch || msg.types) { msg.patch = PatchManager.toJSON(); persistent = true; }
+        if (now.types !== last.types) { msg.typeRefs = this.store.types.refs(PatchManager._types); persistent = true; }
+        if (now.patch !== last.patch || msg.typeRefs) { msg.patch = PatchManager.toJSON(); persistent = true; }
 
         const set = [];
         const del = [];
@@ -348,6 +428,9 @@ class ConsoleServer {
         if (del.length) programmer.del = del;
         if (now.selection !== last.selection) programmer.selection = Programmer.selection;
         if (now.highlight !== last.highlight) programmer.highlight = Programmer.highlight;
+        if (now.isolate !== last.isolate) programmer.isolate = Programmer.isolate;
+        if (now.blind !== last.blind) programmer.blind = Programmer.blind;
+        if (now.attribute !== last.attribute) programmer.attribute = Programmer.attribute;
         if (Object.keys(programmer).length) { msg.programmer = programmer; persistent = true; }
 
         if (now.runtime !== last.runtime) msg.runtime = Pools.runtimeJSON();
@@ -371,7 +454,12 @@ class ConsoleServer {
         });
         if (now.file !== last.file) msg.file = this.store.info();
 
-        const pagesChanged = now.pages !== last.pages;
+        const layout = {};
+        if (now.pages !== last.pages) layout.pages = show.pages.content;
+        new Set([...Object.keys(now.layouts), ...Object.keys(last.layouts)]).forEach(name => {
+            if (now.layouts[name] !== last.layouts[name]) (layout.layouts = layout.layouts || {})[name] = show.layouts[name] || null;
+        });
+        const pagesChanged = Object.keys(layout).length > 0;
         if (pagesChanged) persistent = true;
 
         this._last = now;
@@ -382,12 +470,13 @@ class ConsoleServer {
 
         const data = hasState ? JSON.stringify(msg) : null;
         const pagesData = pagesChanged
-            ? JSON.stringify(hasState ? { ...msg, pages: show.pages.content } : { type: 'state', pages: show.pages.content })
+            ? JSON.stringify({ ...msg, ...layout })
             : null;
         this.clients.forEach((_, ws) => {
             if (pagesData && ws !== this._pagesFrom) this._send(ws, pagesData);
             else if (data) this._send(ws, data);
         });
+        if (pagesChanged) this._pagesFrom = null;
     }
 
     _fullState() {
@@ -398,13 +487,16 @@ class ConsoleServer {
             type: 'state',
             full: true,
             show: { ...rest, memory: mem },
-            types: PatchManager._types,
+            typeRefs: this.store.types.refs(PatchManager._types),
             patch: PatchManager.toJSON(),
             programmer: {
                 full: true,
                 set: [...Programmer.snapshotValues().values()],
                 selection: Programmer.selection,
-                highlight: Programmer.highlight
+                highlight: Programmer.highlight,
+                isolate: Programmer.isolate,
+                blind: Programmer.blind,
+                attribute: Programmer.attribute
             },
             runtime: Pools.runtimeJSON(),
             playback: this.engine.playback.runtimeJSON(),

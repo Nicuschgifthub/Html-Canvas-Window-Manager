@@ -20,17 +20,11 @@ let HCW = {
 
         userForceWindowSmallerLimit: false,
 
-        contextwindow: null,
-        contextdrag: false,
         focusedField: null,
 
         dragging: false,
         lastMouseX: null,
         lastMouseY: null,
-
-        _windowPressCandidate: null,
-        _windowPressStartX: null,
-        _windowPressStartY: null,
 
         backgroundPress: false,
         backgroundStartX: null,
@@ -55,7 +49,7 @@ class HCWSetup {
 
         this._hcwSettings = {};
 
-        this._loadFiles().then(() => {
+        this.ready = this._loadFiles().then(() => {
             console.log("HCW scripts loaded. Setting up HCW.");
 
             HCW.canvas = document.getElementById(canvasId);
@@ -241,6 +235,7 @@ class HCWDB {
 
     static generateNextLocationId() {
         this._syncIndexes();
+        const used = FGMShowHandler.usedLocationIds();
 
         let major = GLOBAL_CORE.DEFS.ALL_IDS.START_UNRESERVED_LOCATION_IDS.MAJOR;
         let minor = GLOBAL_CORE.DEFS.ALL_IDS.START_UNRESERVED_LOCATION_IDS.MINOR;
@@ -249,7 +244,7 @@ class HCWDB {
             const formattedMinor = minor.toString().padStart(3, '0');
             const candidateId = `${major}.${formattedMinor}`;
 
-            if (!this._locationMap.has(candidateId)) {
+            if (!this._locationMap.has(candidateId) && !used.has(candidateId)) {
                 return candidateId;
             }
 

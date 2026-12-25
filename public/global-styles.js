@@ -154,7 +154,8 @@ class GLOBAL_STYLES {
         const U = this.UI;
         return {
             BG: U.TITLE_BAR_BG,
-            ACCENT_LINE: U.TITLE_BAR_LINE
+            ACCENT_LINE: U.TITLE_BAR_LINE,
+            BLIND_BG: '#1d3a63'
         };
     }
 
@@ -228,6 +229,7 @@ class GLOBAL_STYLES {
         const P = this.PALETTE;
         const T = this.TEXT;
         const U = this.UI;
+        const D = this.FEATURE_GROUPS.DARK;
         return {
             COLOR_MAP: {
                 BACKGROUND: P.BG_PRIMARY,
@@ -392,6 +394,7 @@ class GLOBAL_STYLES {
                 VALUE: T.AXIS,
                 VALUE_PROGRAMMED: this.STATUS.WARN,
                 VALUE_PLAYBACK: '#5cc8ff',
+                VALUE_PARKED: '#f08cff',
                 NO_CHANNEL_BG: P.BG_DARK
             },
             KEYBOARD: {
@@ -469,6 +472,8 @@ class GLOBAL_STYLES {
                 ENTER_KEY_ACTIVE: P.KEY_SPECIAL_ACTIVE
             },
             PRESET_GROUP: {
+                ART_BG: '#0c0c0cb0',
+                ART_LINE: '#5a5a5a',
                 BACKGROUND: P.BG_PRIMARY,
                 HEADER_BG: U.TITLE_BAR_BG,
                 HEADER_TEXT: P.TEXT_PRIMARY,
@@ -481,6 +486,7 @@ class GLOBAL_STYLES {
                 TILE_SELECTED_BG: P.ACCENT_GREEN_SELECTED,
                 TILE_PRESSED_BG: P.ACCENT_GREEN_PRESSED,
                 TILE_PULSE: U.PULSE,
+                TILE_PULSE_TEXT: '#111111',
                 BADGE_BG: '#00000088',
                 DISABLED_OVERLAY: U.OVERLAY_DARK
             },
@@ -577,27 +583,18 @@ class GLOBAL_STYLES {
                 EMPTY_TEXT: T.HINT
             },
             SETTINGS: {
-                BACKGROUND: P.BG_DARK,
-                HEADER_BG: U.TITLE_BAR_BG,
-                BOX_BG: '#111111',
-                BOX_BORDER: '#222222',
-                FOLDER_BG: '#181818',
-                FOLDER_ACTIVE: '#222222',
-                FOLDER_BORDER: '#282828',
-                BUTTON_BG: '#222222',
-                BUTTON_BORDER: '#333333',
-                BUTTON_ACTIVE: P.ACCENT_GREEN,
-                RADIO_BG: '#161616',
-                RADIO_ACTIVE: U.TILE_SELECTED_BG,
-                RADIO_BORDER: U.TILE_BORDER,
-                TOGGLE_ON_BG: U.TILE_SELECTED_BG,
-                TOGGLE_OFF_BG: '#1c1c1c',
-                TOGGLE_OFF_BORDER: '#333333',
-                TOGGLE_OFF_KNOB: '#666666',
-                VALUE_BG: U.VALUE_BOX_BG,
-                VALUE_BORDER: U.VALUE_BOX_BORDER,
-                SCROLL_TRACK: U.SCROLL_TRACK,
-                SCROLL_THUMB: U.SCROLL_THUMB
+                BACKGROUND: P.BG_PRIMARY,
+                SECTION_COLORS: [D.Position, D.Dimmer, D.Color, D.Gobo, D.Beam, D.Focus],
+                SECTION_BORDER: U.TILE_BORDER,
+                ROW_BG: '#141414',
+                BOX_BG: P.BG_SECONDARY,
+                BOX_BORDER: '#666666',
+                ON_BG: P.ACCENT_GREEN_SELECTED,
+                OFF_BG: '#333333',
+                PRESSED_BG: P.ACCENT_GREEN_PRESSED,
+                ACTION_BG: '#090c5f',
+                DELETE_BG: '#3a0d0d',
+                SCROLL_TRACK: U.SCROLL_TRACK
             },
             TABLE: {
                 BACKGROUND: P.BG_PRIMARY,
@@ -615,33 +612,22 @@ class GLOBAL_STYLES {
             VIEWER_3D: {
                 BACKGROUND: '#080808',
                 VIEWPORT_BG: '#050505',
-                VIEWPORT_BORDER: '#1a1a1a',
-                VIGNETTE_INNER: 'rgba(0,0,0,0)',
-                VIGNETTE_OUTER: 'rgba(0,0,0,0.65)',
-                FLOOR_EVEN: '#0d0d0d',
-                FLOOR_ODD: '#111111',
-                GRID: '#1f2923',
-                AXIS: '#00ff9540',
-                YOKE: '#555555',
-                YOKE_OUTLINE: '#222222',
-                HEAD_BODY: '#262626',
-                HEAD_BORDER: '#444444',
-                BEAM_HOTSPOT: '#ffffffdd',
-                BEAM_CORE: P.WHITE,
-                BEAM_DUST: '#ffffff35',
-                LENS_FLARE: P.WHITE,
-                TRUSS_CHORD: '#888888',
-                TRUSS_DIAGONAL: '#666666',
-                TRUSS_JOINT: '#555555',
-                CUBE_EDGE: '#ffffff33',
-                CUBE_FACES: ['#00ff95cc', '#00aa55cc', '#00dd77cc', '#006633cc', '#00ee88cc', '#008844cc'],
-                DEMO_BEAMS: ['#00ff95', '#4499ff', '#ffffff', '#ff4499', '#ffaa00'],
-                DEFAULT_BEAM: P.ACCENT_GREEN,
+                FLOOR: '#121212',
+                GRID: '#22302a',
+                FRONT: '#00ff9580',
+                EDGE: '#6a6a70',
+                SELECTED: P.ACCENT_GREEN,
+                /* Stage objects in Build. */
+                PICKED: '#ffb347',
+                LABEL_BG: '#000000aa',
                 TEXT: P.TEXT_PRIMARY,
-                ACCENT: P.ACCENT_GREEN,
                 BUTTON_BG: U.BADGE_BG,
                 BUTTON_ACTIVE: '#1a3322',
-                BUTTON_BORDER: U.TILE_BORDER
+                BUTTON_MOVE: '#3a2c10',
+                BUTTON_BORDER: U.TILE_BORDER,
+                BOX: '#00ff9522',
+                /* Left / right, front / back, up / down. */
+                AXES: { x: '#ff5a5a', y: '#7ddc3c', z: '#4aa3ff' }
             },
             XY_PAD: {
                 BACKGROUND: P.BG_PRIMARY,
@@ -661,3 +647,6 @@ class GLOBAL_STYLES {
 }
 
 const GS = GLOBAL_STYLES;
+
+globalThis.GLOBAL_STYLES = GLOBAL_STYLES;
+globalThis.GS = GS;

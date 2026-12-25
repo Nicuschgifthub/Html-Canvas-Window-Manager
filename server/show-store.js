@@ -5,6 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const TypeStore = require('./type-store.js');
+const ShowMigrations = require('./show-migrations.js');
 
 class ShowStore {
     constructor(dir) {
@@ -14,6 +16,9 @@ class ShowStore {
         this.savedAt = null;
         this.dirty = false;
         this._listeners = [];
+        this.types = new TypeStore(dir);
+        this._oldFormat = null;
+        this._names = new Map();
         fs.mkdirSync(dir, { recursive: true });
     }
 
@@ -45,11 +50,16 @@ class ShowStore {
     }
 
     _apply(data, fileName) {
+        const format = ShowMigrations.run(data);
+        data.fixtureTypes = this.types.resolve(data.fixtureTypes);
+        this._oldFormat = format < ShowDefaults.FORMAT ? format : null;
         this.show = ShowDefaults.normalise(data);
         this.fileName = fileName;
         this.dirty = false;
         this.savedAt = null;
         PatchManager.loadFromShow(this.show);
+        /* Lights that cannot be read any more would be gone with the next save, so that one keeps the file as well. */
+        if (PatchManager.getAllFixtures().length < this.show.patch.length) this._oldFormat = format;
         Programmer.loadJSON(this.show.memory.programmer);
         Pools.resetRuntime();
         this._writeLast();
@@ -78,10 +88,11 @@ class ShowStore {
         return this.info();
     }
 
-    exportJSON(pretty = false) {
+    /* The whole show in one file, also for another console: with the fixture types inside unless `forDisk`. */
+    exportJSON(pretty = false, { forDisk = false } = {}) {
         const out = {
             ...this.show,
-            fixtureTypes: PatchManager._types,
+            fixtureTypes: forDisk ? this.types.save(PatchManager._types) : PatchManager._types,
             patch: PatchManager.toJSON(),
             memory: { ...this.show.memory, programmer: Programmer.toJSON() }
         };
@@ -93,12 +104,25 @@ class ShowStore {
         fs.mkdirSync(this.dir, { recursive: true });
         const file = this._path(this.fileName);
         const tmp = `${file}.tmp`;
-        fs.writeFileSync(tmp, this.exportJSON(true));
+        fs.writeFileSync(tmp, this.exportJSON(true, { forDisk: true }));
+        this._keepOldFormat(file);
         fs.renameSync(tmp, file);
         this.savedAt = Date.now();
         this._writeLast();
         this._setDirty(false);
         return this.info();
+    }
+
+    /* The first save after an update keeps the file as it was. */
+    _keepOldFormat(file) {
+        if (this._oldFormat === null) return;
+        if (fs.existsSync(file)) {
+            const backup = path.join(this.dir, '.backup');
+            fs.mkdirSync(backup, { recursive: true });
+            const name = path.basename(file).replace(/\.json$/i, `_format${this._oldFormat}_${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+            fs.copyFileSync(file, path.join(backup, name));
+        }
+        this._oldFormat = null;
     }
 
     saveAs(name) {
@@ -124,11 +148,19 @@ class ShowStore {
             .filter(f => f.toLowerCase().endsWith('.json'))
             .map(f => {
                 const stat = fs.statSync(path.join(this.dir, f));
-                let name = f.replace(/\.json$/i, '');
-                try { name = JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8')).name || name; } catch (e) {   }
-                return { fileName: f, name, modified: stat.mtimeMs, size: stat.size, current: f === this.fileName };
+                return { fileName: f, name: this._nameIn(f, stat), modified: stat.mtimeMs, size: stat.size, current: f === this.fileName };
             })
             .sort((a, b) => b.modified - a.modified);
+    }
+
+    /* The list is asked for every few seconds, a file is only read again when it changed. */
+    _nameIn(f, stat) {
+        const known = this._names.get(f);
+        if (known && known.modified === stat.mtimeMs && known.size === stat.size) return known.name;
+        let name = f.replace(/\.json$/i, '');
+        try { name = JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8')).name || name; } catch (e) { /* shown with its file name */ }
+        this._names.set(f, { modified: stat.mtimeMs, size: stat.size, name });
+        return name;
     }
 
     remove(fileName) {

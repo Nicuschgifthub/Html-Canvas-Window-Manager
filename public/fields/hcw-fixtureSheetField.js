@@ -21,6 +21,7 @@ class HCWFixtureSheetField extends HCWBaseField {
 
         this._sheet = { subtitle: '', fixed: 0, columns: [], rows: [] };
         this._drag = null;
+        this._filterButton = null;
 
         this.renderProps = {
             startX: null, startY: null, endX: null, endY: null, sx: null, sy: null,
@@ -43,6 +44,8 @@ class HCWFixtureSheetField extends HCWBaseField {
     getType() {
         return GLOBAL_TYPES.CONTEXT_FIELDS.FIXTURE_SHEET;
     }
+
+    get holdTitleHeight() { return this.titleHeight; }
 
     getExcludedJSONKeys() {
         return [...super.getExcludedJSONKeys(), '_sheet', '_drag', 'titleHeight', 'groupStripHeight', 'headerHeight', 'rowHeight'];
@@ -88,6 +91,31 @@ class HCWFixtureSheetField extends HCWBaseField {
         this.scrollY = Math.min(0, Math.max(-maxY, this.scrollY));
     }
 
+    /* What lies under a point: { part: 'filter' | 'title' | 'header' | 'cell', row, column }. */
+    _hit(px, py) {
+        const { startX, startY } = this.renderProps;
+        const b = this._filterButton;
+        if (py < startY + this.titleHeight) return { part: b && px >= b.x ? 'filter' : 'title' };
+        const fixedW = this._fixedWidth();
+        let left = startX + (px - startX < fixedW ? 0 : this.scrollX);
+        const column = this._sheet.columns.find(col => { left += col.width; return px < left; }) || null;
+        const top = this._bodyTop(startY);
+        if (py < top) return { part: 'header', column };
+        return { part: 'cell', column, row: this._sheet.rows[Math.floor((py - top - this.scrollY) / this.rowHeight)] || null };
+    }
+
+    _pressed(px, py) {
+        const A = GLOBAL_TYPES.ACTIONS.FIXTURE_SHEET_UPDATES;
+        const { part, row, column } = this._hit(px, py);
+        if (part === 'filter') this.emitAction(A.FILTER_PRESS, {});
+        else if (part === 'header' && column && column.attribute) this.emitAction(A.HEADER_PRESS, { attribute: column.attribute });
+        else if (part === 'cell' && row) {
+            const cell = column && column.attribute ? row.cells[this._sheet.columns.indexOf(column)] : null;
+            if (cell && cell.text) this.emitAction(A.CELL_PRESS, { rowId: row.id, attribute: column.attribute });
+            else this.emitAction(A.ROW_PRESS, { rowId: row.id });
+        }
+    }
+
     _interaction(interaction) {
         const { type, mouseX, mouseY } = interaction;
 
@@ -108,13 +136,7 @@ class HCWFixtureSheetField extends HCWBaseField {
         } else if (type === 'mouseup') {
             const drag = this._drag;
             this._drag = null;
-            if (!drag || drag.moved) return;
-
-            const top = this._bodyTop(this.renderProps.startY);
-            if (drag.y < top) return;
-            const index = Math.floor((drag.y - top - this.scrollY) / this.rowHeight);
-            const row = this._sheet.rows[index];
-            if (row) this.emitAction(GLOBAL_TYPES.ACTIONS.FIXTURE_SHEET_UPDATES.ROW_PRESS, { rowId: row.id });
+            if (drag && !drag.moved) this._pressed(drag.x, drag.y);
         } else if (type === 'scroll') {
             this.scrollY -= interaction.deltaY;
             this._clampScroll();
@@ -148,13 +170,25 @@ class HCWFixtureSheetField extends HCWBaseField {
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
-        const title = this._fit(ctx, this.getLabel(), sx * 0.6);
+        const button = sheet.filter ? { w: 92, x: x + sx - 92 } : null;
+        this._filterButton = button;
+        const right = button ? button.x : x + sx;
+        const title = this._fit(ctx, this.getLabel(), (right - x) * 0.6 - 8);
         ctx.fillText(title, x + 8, y + this.titleHeight / 2);
+        const titleEnd = x + 8 + ctx.measureText(title).width;
         if (sheet.subtitle) {
             ctx.font = GS.FONTS.SMALL;
             ctx.fillStyle = GS.PALETTE.TEXT_SECONDARY;
             ctx.textAlign = 'right';
-            ctx.fillText(this._fit(ctx, sheet.subtitle, sx * 0.4 - 16), x + sx - 8, y + this.titleHeight / 2);
+            ctx.fillText(this._fit(ctx, sheet.subtitle, right - titleEnd - 20), right - 8, y + this.titleHeight / 2);
+        }
+        if (button) {
+            ctx.fillStyle = sheet.filter.on ? c.rowSelected : c.header;
+            ctx.fillRect(button.x, y + 2, button.w - 2, this.titleHeight - 5);
+            ctx.font = GS.FONTS.SMALL_BOLD;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = sheet.filter.on ? GS.PALETTE.ACCENT_GREEN : GS.PALETTE.TEXT_PRIMARY;
+            ctx.fillText(this._fit(ctx, sheet.filter.label, button.w - 10), button.x + button.w / 2 - 1, y + this.titleHeight / 2);
         }
 
         const fixedW = this._fixedWidth();
@@ -181,11 +215,11 @@ class HCWFixtureSheetField extends HCWBaseField {
 
                 ctx.fillStyle = col.groupColor || c.header;
                 ctx.fillRect(cx, headY, col.width, this.groupStripHeight);
-                ctx.fillStyle = c.header;
+                ctx.fillStyle = col.chosen ? GS.PALETTE.ACCENT_GREEN : c.header;
                 ctx.fillRect(cx, headY + this.groupStripHeight, col.width, this.headerHeight);
                 ctx.font = GS.FONTS.SMALL_BOLD;
                 ctx.textAlign = 'center';
-                ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
+                ctx.fillStyle = col.chosen ? c.background : GS.PALETTE.TEXT_PRIMARY;
                 ctx.fillText(this._fit(ctx, col.label, col.width - 6), cx + col.width / 2, headY + this.groupStripHeight + this.headerHeight / 2);
 
                 drawRowCells(i, cx, col);
@@ -275,7 +309,7 @@ class HCWFixtureSheetField extends HCWBaseField {
             ctx.font = GS.FONTS.SMALL;
             ctx.textAlign = 'center';
             ctx.fillStyle = c.textDim;
-            ctx.fillText('No fixtures patched — Menu → Patch', x + sx / 2, bodyTop + 30);
+            ctx.fillText(this._fit(ctx, sheet.empty || 'No fixtures patched — Menu → Patch', sx - 16), x + sx / 2, bodyTop + 30);
         }
 
         ctx.restore();

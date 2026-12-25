@@ -155,9 +155,7 @@ class HCWCustomEncoderField extends HCWBaseField {
     }
 
     getExcludedJSONKeys() {
-        const keys = [...super.getExcludedJSONKeys(), 'iconCache', '_loadedImage'];
-        if (this.generatedWheel) keys.push('wheelData');
-        return keys;
+        return [...super.getExcludedJSONKeys(), 'iconCache', 'wheelData'];
     }
 
     setWheelData(dataArray, generated = false) {

@@ -1,6 +1,8 @@
 /*
  * HCWTableField: table / list field with headers, scrolling, editable cells and
- * add / delete row buttons.
+ * add / delete row buttons. Columns are as wide as their text needs, the lines
+ * between the headers can be dragged. With `panel` the table is a panel that
+ * stays open (patch, assign …), FGMPanels fills it.
  */
 
 class HCWTableField extends HCWBaseField {
@@ -11,6 +13,10 @@ class HCWTableField extends HCWBaseField {
 
         this.headers = [];
         this.rows = [];
+        this.rowKeys = [];
+        this.panel = null;
+        this.columnWidths = null;
+        this._drag = null;
         this.renderMode = 'table';
 
         this.addRowLabel = null;
@@ -60,6 +66,8 @@ class HCWTableField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.TABLE;
     }
 
+    get holdTitleHeight() { return this.titleHeight; }
+
     setHeaders(headers) {
         this.headers = headers;
         this.updateFrame();
@@ -70,6 +78,51 @@ class HCWTableField extends HCWBaseField {
         this.rows = rows;
         this.updateFrame();
         return this;
+    }
+
+    /* What each row stands for, e.g. the FID. */
+    setRowKeys(keys) {
+        this.rowKeys = keys || [];
+        return this;
+    }
+
+    setPanel(name) {
+        this.panel = name;
+        this.titleHeight = 28;
+        return this;
+    }
+
+    /* The content of a panel comes from the patch, only its look is saved. */
+    toJSON() {
+        const data = super.toJSON();
+        if (this.panel) ['rows', 'headers', 'rowKeys', 'scrollY', 'label', 'addRowLabel', 'showRemoveButton'].forEach(k => delete data[k]);
+        return data;
+    }
+
+    /* Widths in pixels: every column gets what its text needs, the rest is shared the same way. */
+    _columns(available) {
+        const count = this.headers.length || 1;
+        const need = this.columnWidths && this.columnWidths.length === count ? this.columnWidths : Array.from({ length: count }, (_, i) => {
+            let longest = String(this.headers[i] ?? '').length + 1;
+            for (const row of this.rows) longest = Math.max(longest, String(row[i] ?? '').length);
+            return Math.max(5, Math.min(42, longest + 2));
+        });
+        const total = need.reduce((a, b) => a + b, 0);
+        let x = 0;
+        return need.map(n => {
+            const w = available * n / total;
+            const at = { x, w };
+            x += w;
+            return at;
+        });
+    }
+
+    _dragColumn(mouseX) {
+        const { index, startX, widths } = this._drag;
+        const least = 30;
+        const by = Math.max(least - widths[index], Math.min(widths[index + 1] - least, mouseX - startX));
+        this.columnWidths = widths.map((w, i) => Math.round(i === index ? w + by : i === index + 1 ? w - by : w));
+        this.updateFrame();
     }
 
     setButtonAddRowLabel(label) {
@@ -107,8 +160,13 @@ class HCWTableField extends HCWBaseField {
             this._clickStartY = mouseY;
             this._dragLastY = mouseY;
             this._potentialClick = true;
+            const cols = this.renderProps.columns || [];
+            const index = mouseY < this._contentTop() && mouseY > (this.renderProps.startY || 0) + this.titleHeight
+                ? cols.slice(0, -1).findIndex(c => Math.abs(c.x + c.w - mouseX) < 9) : -1;
+            this._drag = index >= 0 ? { index, startX: mouseX, widths: cols.map(c => c.w) } : null;
         } else if (type === 'mousemove') {
-            if (this._dragLastY !== null) {
+            if (this._drag) this._dragColumn(mouseX);
+            else if (this._dragLastY !== null) {
                 const dy = mouseY - this._dragLastY;
 
                 if (Math.abs(mouseY - this._clickStartY) > 10) {
@@ -124,6 +182,7 @@ class HCWTableField extends HCWBaseField {
             const click = this._potentialClick && this._clickStartY >= this._contentTop();
             this._dragLastY = null;
             this._potentialClick = false;
+            this._drag = null;
 
             if (click) {
                 const clickX = this._clickStartX;
@@ -213,6 +272,7 @@ class HCWTableField extends HCWBaseField {
 
         const ctx = HCW.ctx;
         if (!ctx) return;
+        if (this.panel && !this._filled) FGMPanels.fill(this);
 
         if (this.renderMode === 'list') {
             this._renderList(w, ctx);
@@ -228,7 +288,8 @@ class HCWTableField extends HCWBaseField {
         const pad = 10;
         const deleteColW = 40;
         const availableW = w.sx - pad * 2 - deleteColW;
-        const colW = availableW / (this.headers.length || 1);
+        const cols = this._columns(this.showRemoveButton ? availableW : availableW + deleteColW);
+        this.renderProps.columns = cols.map(c => ({ x: w.x + pad + c.x, w: c.w }));
         const colors = this.renderProps.colors;
 
         ctx.fillStyle = colors.background;
@@ -254,7 +315,7 @@ class HCWTableField extends HCWBaseField {
         ctx.textAlign = 'center';
 
         this.headers.forEach((header, i) => {
-            const x = w.x + pad + i * colW;
+            const { x, w: colW } = this.renderProps.columns[i];
             ctx.fillText(this._fit(ctx, header, colW - 4), x + colW / 2, headerY + this.headerHeight / 2 + 5);
         });
 
@@ -277,7 +338,7 @@ class HCWTableField extends HCWBaseField {
             ctx.fillRect(w.x, rowY, w.sx, this.rowHeight);
 
             row.forEach((cell, colIndex) => {
-                const cellX = w.x + pad + colIndex * colW;
+                const { x: cellX, w: colW } = this.renderProps.columns[colIndex] || { x: 0, w: 0 };
                 ctx.fillStyle = colors.cellText;
                 ctx.fillText(this._fit(ctx, cell, colW - 6), cellX + colW / 2, rowY + this.rowHeight / 2 + 5);
 
@@ -304,7 +365,7 @@ class HCWTableField extends HCWBaseField {
 
         ctx.strokeStyle = colors.gridLines;
         for (let i = 1; i < this.headers.length; i++) {
-            const x = w.x + pad + i * colW;
+            const { x } = this.renderProps.columns[i];
             ctx.beginPath();
             ctx.moveTo(x, headerY + this.headerHeight);
             ctx.lineTo(x, w.y2);

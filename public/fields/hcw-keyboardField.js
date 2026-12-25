@@ -60,6 +60,12 @@ class HCWKeyboardField extends HCWBaseField {
         this._pressedKey = null;
         this._dragLastY = null;
         this._allSelected = false;
+        /* A password: dots instead of the text. */
+        this.secret = false;
+    }
+
+    _shown(text) {
+        return this.secret ? '•'.repeat(text.length) : text;
     }
 
     getType() {
@@ -293,7 +299,7 @@ class HCWKeyboardField extends HCWBaseField {
         if (!da) return;
 
         HCW.ctx.font = GS.FONTS.MONO_DISPLAY;
-        const metrics = HCW.ctx.measureText(this.value);
+        const metrics = HCW.ctx.measureText(this._shown(this.value));
         let textStartX;
 
         if (metrics.width > da.w - 10) {
@@ -305,7 +311,7 @@ class HCWKeyboardField extends HCWBaseField {
         let newCursorPos = this.value.length;
 
         for (let i = 0; i < this.value.length; i++) {
-            const prefix = this.value.slice(0, i + 1);
+            const prefix = this._shown(this.value.slice(0, i + 1));
             const charRightEdge = textStartX + HCW.ctx.measureText(prefix).width;
 
             if (mouseX <= charRightEdge) {
@@ -366,7 +372,7 @@ class HCWKeyboardField extends HCWBaseField {
         ctx.font = GS.FONTS.MONO_DISPLAY;
         ctx.textAlign = "left";
 
-        let textToDraw = this.value;
+        const textToDraw = this._shown(this.value);
         const metrics = ctx.measureText(textToDraw);
         const textY = displayY + 28;
         let cursorX;
@@ -384,14 +390,14 @@ class HCWKeyboardField extends HCWBaseField {
             const textX = x + sx - 12;
             ctx.fillText(textToDraw, textX, textY);
 
-            const prefixWidth = ctx.measureText(this.value.slice(0, this.cursorPos)).width;
+            const prefixWidth = ctx.measureText(textToDraw.slice(0, this.cursorPos)).width;
             cursorX = (textX - metrics.width) + prefixWidth;
         } else {
             ctx.textAlign = "left";
             const textX = x + 12;
             ctx.fillText(textToDraw, textX, textY);
 
-            const prefixWidth = ctx.measureText(this.value.slice(0, this.cursorPos)).width;
+            const prefixWidth = ctx.measureText(textToDraw.slice(0, this.cursorPos)).width;
             cursorX = textX + prefixWidth;
         }
 

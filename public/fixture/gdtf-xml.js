@@ -1,6 +1,7 @@
 /*
- * GDTFXml: tiny dependency-free XML reader for GDTF description.xml files,
- * producing a plain { tag, attr, children } tree.
+ * GDTFXml: tiny dependency-free XML reader for GDTF description.xml files and MVR
+ * stage plans, producing a plain { tag, attr, children } tree. A node with text
+ * in it also has `text`.
  */
 
 class GDTFXml {
@@ -16,6 +17,7 @@ class GDTFXml {
         while (i < len) {
             const lt = text.indexOf('<', i);
             if (lt === -1) break;
+            if (lt > i) GDTFXml._addText(stack[stack.length - 1], GDTFXml.decodeEntities(text.slice(i, lt)));
 
             if (text.startsWith('<!--', lt)) {
                 const end = text.indexOf('-->', lt + 4);
@@ -24,6 +26,7 @@ class GDTFXml {
             }
             if (text.startsWith('<![CDATA[', lt)) {
                 const end = text.indexOf(']]>', lt + 9);
+                GDTFXml._addText(stack[stack.length - 1], text.slice(lt + 9, end === -1 ? len : end));
                 i = end === -1 ? len : end + 3;
                 continue;
             }
@@ -70,6 +73,10 @@ class GDTFXml {
         }
 
         return root;
+    }
+
+    static _addText(node, text) {
+        if (text.trim()) node.text = (node.text || '') + text;
     }
 
     static _parseAttributes(src) {

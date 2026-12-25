@@ -195,6 +195,7 @@ class FGMPresetEditor {
         return {
             title: `Inside ${def ? def.short : 'Preset'} ${field.slot} · ${item.name}`,
             subtitle: parts.join(' · '),
+            universal: !!item.universal,
             columns: [...columns.values()].sort((a, b) => a.order - b.order),
             sections: [
                 {
@@ -241,6 +242,14 @@ class FGMPresetEditor {
                 ConsoleLink.command(`Pool ${field.pool} ${field.slot}`);
                 field.setStatus('Recalled into the programmer');
                 return;
+            case 'universal': {
+                const item = this._item(field);
+                if (!item) return;
+                const on = !item.universal;
+                await Pools.setUniversal(field.pool, field.slot, on);
+                field.setStatus(on ? 'Works for all light types now, also for those it was not stored with' : 'Works only for the light types inside');
+                return;
+            }
             case 'add': {
                 const fids = FixturePatch.fidsOf(Programmer.selection);
                 if (!fids.length) { field.setStatus('Select fixtures first — they get the values of their type', false); return; }

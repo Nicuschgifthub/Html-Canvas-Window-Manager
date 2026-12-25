@@ -84,6 +84,33 @@ class HCWBaseField {
         return text + '…';
     }
 
+    /* Wraps at spaces, breaks words that are wider than maxWidth, ends in … when it does not fit. */
+    _wrapLabel(ctx, name, maxWidth, maxLines) {
+        const fits = (text) => ctx.measureText(text).width <= maxWidth;
+        const lines = [];
+        let line = '';
+        String(name ?? '').split(' ').forEach(word => {
+            const joined = line ? `${line} ${word}` : word;
+            if (fits(joined)) { line = joined; return; }
+            if (line) lines.push(line);
+            line = word;
+            while (!fits(line) && line.length > 1) {
+                let n = line.length - 1;
+                while (n > 1 && !fits(line.slice(0, n))) n--;
+                lines.push(line.slice(0, n));
+                line = line.slice(n);
+            }
+        });
+        lines.push(line);
+        if (lines.length <= maxLines) return lines;
+
+        const shown = lines.slice(0, maxLines);
+        let last = shown[maxLines - 1];
+        while (last.length > 1 && !fits(`${last}…`)) last = last.slice(0, -1);
+        shown[maxLines - 1] = `${last}…`;
+        return shown;
+    }
+
     /* Centred window title that stays inside maxWidth: smaller, then on two lines, then shortened. */
     _drawTitle(ctx, text, cx, y, maxWidth) {
         text = String(text ?? '');
@@ -109,8 +136,9 @@ class HCWBaseField {
         }
     }
 
+    /* Not saved: everything that is measured while drawing, and state that starts with _. */
     getExcludedJSONKeys() {
-        return ['parentWindow'];
+        return ['parentWindow', 'renderProps', 'tag', 'actionFunction', ...Object.keys(this).filter(k => k.startsWith('_'))];
     }
 
     getActionFunction() {
@@ -122,7 +150,30 @@ class HCWBaseField {
         return this;
     }
 
+    /* true: two fingers send { type: 'pinch', ratio, distDelta, dx, dy, midX, midY, turn }. */
+    get canPinch() { return false; }
+
+    /* true: the middle mouse button sends { type: 'look', dx, dy, how: turn / slide / zoom } and 'lookend'. */
+    get canLook() { return false; }
+
+    /* Height of the title, where a long press opens the window settings. 0 = nowhere. */
+    get holdTitleHeight() { return 0; }
+
+    /* What a long press or a right click at a point edits: a function, or null. */
+    holdAction(x, y, rightClick = false) { return null; }
+
+    /* The finger is taken away without pressing what lies under it. */
+    cancelPress() {
+        this._muted = true;
+        if (this._report) this._report = () => {};
+        try { this._interaction({ type: 'mouseup' }); } finally {
+            this._muted = false;
+            if (Object.hasOwn(this, '_report')) delete this._report;
+        }
+    }
+
     emitAction(type, data = {}) {
+        if (this._muted) return;
         if (typeof this.actionFunction !== 'function' && typeof FGMEvents !== 'undefined') {
             this.actionFunction = FGMEvents.onAction;
         }
@@ -204,3 +255,5 @@ class HCWBaseField {
         }
     }
 }
+
+globalThis.HCWBaseField = HCWBaseField;

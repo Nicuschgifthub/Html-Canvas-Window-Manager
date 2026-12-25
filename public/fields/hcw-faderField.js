@@ -136,6 +136,12 @@ class HCWFaderField extends HCWBaseField {
         }
     }
 
+    /* A held flash key still has to go off. */
+    cancelPress() {
+        if (this._held === 'title') this._held = null;
+        this._interaction({ type: 'mouseup' });
+    }
+
     _emitButton(key, down) {
         this.emitAction(GLOBAL_TYPES.ACTIONS.FADER_BUTTON, { key, down });
     }
