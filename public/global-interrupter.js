@@ -49,6 +49,13 @@ class GlobalInterrupter {
         });
     }
 
+    static async replaceWaiting(GlobalActionType) {
+        while (this.hasEventWaiting(GlobalActionType)) {
+            this.resolveEvent(GlobalActionType, {});
+            await new Promise(done => setTimeout(done));
+        }
+    }
+
     static waitForAll(...GlobalActionTypes) {
         return Promise.all(GlobalActionTypes.map(type => this.waitForSome(type)));
     }

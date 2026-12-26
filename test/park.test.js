@@ -180,6 +180,19 @@ test('renumber, swap the type, unpatch', () => {
     assert.deepEqual(dim(102), [0]);
 });
 
+test('a parked dimmer without a channel of its own is stronger than DMX from another console', () => {
+    fresh();
+    bench.generic('LED', 'RGB', 951, 1);
+    const { universe } = PatchManager.getFixture(951);
+    bench.engine.dmxIn = { apply: (uni) => uni(universe).fill(255) };
+    bench.near(bench.out(951, 'ColorAdd_R'), [100]);
+    bench.run('Park 951 Dimmer At 0');
+    bench.near(bench.out(951, 'ColorAdd_R'), [0]);
+    bench.run('Unpark 951');
+    bench.near(bench.out(951, 'ColorAdd_R'), [100]);
+    bench.engine.dmxIn = null;
+});
+
 test('macros, DMX from another console and moves in the dark leave parked channels alone', () => {
     fresh();
     const { universe } = PatchManager.getFixture(101);

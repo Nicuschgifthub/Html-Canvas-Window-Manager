@@ -256,6 +256,8 @@ flowchart LR
 - **Both are off in a new show.** Turn them on in **Menu → Output**. Each one has its own routes, both can run at the same time.
 - **Nothing changes?** Then every universe is still repeated about every 0.8 seconds, so the nodes know that the console is there.
 - **Standard addresses:** universe 1 of the patch is Art-Net address 0 and sACN universe 1.
+- **A universe is not used any more**, for example because its last light was removed or got a new address? It goes to 0, is sent for 2 more seconds and then stops, so no light stays on.
+- **A light that goes over address 512** gets a ⚠ in the patch. The channels above 512 do nothing.
 - The server also looks for Art-Net nodes every 3 seconds, that is the list in **Menu → Nodes**.
 
 ## MIDI, OSC and Art-Net in
@@ -282,6 +284,9 @@ flowchart LR
 ```
 
 MIDI in a browser only works on `localhost` or with https, that is a rule of the browsers. All inputs are off in a new show.
+
+- **Pick up:** a fader of the controller does nothing until it passes the value in the show, so nothing jumps.
+- **Two pages open on the same computer?** Both hear the same MIDI controller, but it counts only once.
 
 ## Where the show is saved
 
@@ -312,6 +317,11 @@ Grand Master, Blackout and running cues are not in the file. After a restart no 
 | … I close the browser? | The light stays, cues and effects go on. Only a Flash button you were holding is let go |
 | … the Wi-Fi of the tablet is gone? | The page shows that it is not connected and takes no input. It tries again by itself, at first after 1 second, later every 5 seconds, and then gets the whole show again |
 | … two people move the same fader? | The last one wins, both screens show it |
+| … I press Store and somebody taps the background of another screen? | Your Store keeps waiting. Only a tap on your own background cancels it |
+| … I delete a preset that is used in a cue? | The cues and phasers keep its last look |
+| … I give a light a new number? | Everything goes along: cues, phasers, groups, faders and inputs |
+| … I use "Save as"? | There is a second file, the old one stays as it was. Only the same name writes over it |
+| … I import another light file with the same maker and name? | If its content is different, it becomes a second type "Name (2)" |
 | … I press Blackout while I am programming? | The cues go dark, the lights in the programmer stay on, and the console tells you how many |
 | … the server stops? | No more DMX goes out. What the lights do then depends on the node (hold the last value, go dark …). **Everything since the last Save is gone** |
 | … there is no internet? | Everything works, only the GDTF Share needs it |

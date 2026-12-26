@@ -12,6 +12,9 @@ const FLUSH_MS = 15;
 const PLAYBACK_UPDATE_MS = 100;
 const VIEW_RATE = 10;
 const MAX_WAITING = 32 * 1024;
+const PING_MS = 1000;
+const SILENT_MS = 4000;
+const GONE_MS = 15000;
 
 class ConsoleServer {
     constructor({ showsDir = path.join(__dirname, '..', 'shows') } = {}) {
@@ -59,6 +62,7 @@ class ConsoleServer {
         this._flushTimer = null;
         this.history = new UndoHistory((step, side) => this._restoreStep(step, side));
         this._action = null;
+        this._moves = [];
         this._restoring = false;
 
         this._wire();
@@ -70,9 +74,12 @@ class ConsoleServer {
     _wire() {
         Pools.init();
         Pools.uiRequest = (request) => {
-            if (this._current) this._send(this._current, { type: 'ui', request });
+            if (!this._current) return false;
+            this._send(this._current, { type: 'ui', request });
+            return true;
         };
         Sequences.uiRequest = Pools.uiRequest;
+        Pools.askedBy = () => this.clients.get(this._current)?.id ?? null;
 
         PatchManager.on((event) => {
             if (event === 'typesChanged') this._typesVersion++;
@@ -109,9 +116,14 @@ class ConsoleServer {
             }
             this._changed();
         });
-        Sequences.on(() => { this.engine.invalidate(); this._changed(); });
+        Sequences.on((event, data) => {
+            if (event === 'moved') this._sequencesSwapped(data);
+            this.engine.invalidate();
+            this._changed();
+        });
         this.engine.playback.onChange = () => { this.engine.invalidate(); this._changed(); };
         setInterval(() => { if (this.engine.playback.hasRunning()) this._changed(); }, PLAYBACK_UPDATE_MS);
+        setInterval(() => this._checkScreens(), PING_MS);
 
         this.store.on((event) => {
             if (event === 'dirty') { setImmediate(() => this._changed()); return; }
@@ -119,6 +131,7 @@ class ConsoleServer {
             if (event !== 'loaded') return;
             this._typesVersion++;
             this.engine.playback.releaseAll();
+            this.engine.playback.lastUsed = null;
             this.engine.programmer.reset();
             this.engine.macros.reset();
             this._syncEngine();
@@ -143,13 +156,16 @@ class ConsoleServer {
             id: this._nextClientId++, name: null, address,
             userAgent: req && req.headers ? String(req.headers['user-agent'] || '') : '',
             connectedAt: Date.now(),
+            heardAt: performance.now(),
             view: { rate: VIEW_RATE, seen: null, next: 0 },
             stats: { inMsgs: 0, inBytes: 0, outMsgs: 0, outBytes: 0, cmds: 0, calls: 0, lastIn: null }
         };
         this.clients.set(ws, client);
         console.log(`[Console] remote #${client.id} connected (${address}) — ${this.clients.size} connected`);
 
+        ws.on('pong', () => { client.heardAt = performance.now(); });
         ws.on('message', (data, isBinary) => {
+            client.heardAt = performance.now();
             client.stats.inMsgs++;
             client.stats.inBytes += data.length || 0;
             client.stats.lastIn = Date.now();
@@ -165,10 +181,11 @@ class ConsoleServer {
                 this._current = null;
             }
         });
+        ws.on('error', (e) => console.warn(`[Console] remote #${client.id}: ${e.message}`));
         ws.on('close', () => {
             this.clients.delete(ws);
             if (this._pagesFrom === ws) this._pagesFrom = null;
-            this.engine.playback.releaseFlashes(client.id);
+            this._letGo(client);
             this.inputs.clientGone(client.id);
             console.log(`[Console] remote #${client.id} disconnected — ${this.clients.size} connected, output keeps running`);
         });
@@ -177,6 +194,31 @@ class ConsoleServer {
         this._send(ws, { type: 'hello', server: 'vt-dmx-console', client: client.id, effects: EffectCurve.WAVES });
         this._send(ws, this._fullState());
         this.engine.sendStatus();
+    }
+
+    _checkScreens(now = performance.now()) {
+        const late = now - (this._checkedAt ?? now) > PING_MS * 2;
+        this._checkedAt = now;
+        this.clients.forEach((client, ws) => {
+            if (!ws.ping) return;
+            if (late) client.heardAt = now;
+            const silent = now - client.heardAt;
+            if (silent > GONE_MS) { ws.terminate(); return; }
+            if (silent > SILENT_MS) this._letGo(client);
+            if (ws.readyState === 1) ws.ping();
+        });
+    }
+
+    _letGo(client) {
+        this.engine.playback.releaseFlashes(client.id);
+        this.inputs.releaseScreen(client.id);
+        Pools.screenGone(client.id);
+    }
+
+    _sequencesSwapped(move) {
+        this._moves.push(move);
+        this.engine.playback.swapped(move.from, move.to);
+        if (WindowBin.swapSequences(this.store.getShowFile(), move.from, move.to)) this._pagesFrom = null;
     }
 
     _beginAction(msg, action = null) {
@@ -211,16 +253,17 @@ class ConsoleServer {
 
     _restoreState(step, side) {
         const show = this.store.getShowFile();
-        if (step.patch) PatchManager.restorePatch(JSON.parse(step.patch[side]));
+        if (step.patch) PatchManager.restorePatch(JSON.parse(step.patch[side]), step.types);
         Object.entries(step.memory).forEach(([k, pair]) => { show.memory[k] = pair[side] === undefined ? {} : JSON.parse(pair[side]); });
         if (step.cues) CueTexts.restore(step.cues, side);
         UndoHistory.restoreBeside(step, side, show.memory);
         Programmer.restore([...step.values].map(([key, pair]) => [key, pair[side]]), JSON.parse(step.selection[side]));
         if (step.memory.fixtureGrid) FixtureGrid.notify();
-        if (step.memory.effects) Effects.notify();
+        if (step.memory.effects || step.memory.pools) Effects.notify();
+        (side ? step.moves : [...step.moves].reverse()).forEach(move => this._sequencesSwapped(move));
         if (step.memory.pools) Pools.notify();
         if (step.memory.parked) Park.notify();
-        this.engine.playback.refresh();
+        this.engine.playback.refresh(CueTexts.moved(step.cues, side));
     }
 
     handle(ws, msg) {
@@ -254,7 +297,7 @@ class ConsoleServer {
                 return;
             }
             case 'midi':
-                this.inputs.screenMidi(this.clients.get(ws)?.id, msg.device, msg.data);
+                this.inputs.screenMidi(this.clients.get(ws)?.id, msg.device, msg.data, this.clients.get(ws)?.address);
                 return;
             case 'hello': {
                 const c = this.clients.get(ws);
@@ -276,14 +319,11 @@ class ConsoleServer {
     _showApi() {
         const store = this.store;
         return {
-            setLayout: (pages, layout = null, untouched = false) => {
-                if (!pages || typeof pages !== 'object') throw new Error('No layout');
-                const show = store.getShowFile();
-                if (layout !== null && !Object.hasOwn(show.layouts, layout)) throw new Error(`There is no layout "${layout}"`);
-                if (layout === null) show.pages.content = pages; else show.layouts[layout] = pages;
+            changeWindows: (changes, layout = null, untouched = false) => {
+                const corrected = WindowBin.change(store.getShowFile(), layout, changes || {});
                 this._pagesFrom = this._current;
                 this._pagesUntouched = untouched === true;
-                return true;
+                return corrected;
             },
             removeWindow: (id, layout = null) => {
                 const bin = WindowBin.take(store.getShowFile(), layout, id);
@@ -385,7 +425,9 @@ class ConsoleServer {
     _changed() {
         this.inputs.feedback.changed();
         if (this._flushTimer) return;
-        this._flushTimer = setTimeout(() => this._flush(), FLUSH_MS);
+        this._flushTimer = setTimeout(() => {
+            try { this._flush(); } catch (e) { console.error('[Console] update failed:', e); }
+        }, FLUSH_MS);
     }
 
     static get SHOW_KEYS() {
@@ -405,6 +447,7 @@ class ConsoleServer {
         const rt = Pools.runtimeJSON();
         return {
             types: this._typesVersion,
+            typeList: { ...PatchManager._types },
             patch: JSON.stringify(PatchManager.toJSON()),
             values,
             selection: JSON.stringify(Programmer.selection),
@@ -442,7 +485,7 @@ class ConsoleServer {
         const set = [];
         const del = [];
         const changed = [];
-        const sig = (v) => `${v[2]}|${v[3]}|${v[4]}`;
+        const sig = (v) => `${v[2]}|${v[3]}|${v[4]}|${v[5] ? `${v[5].pool} ${v[5].slot}` : ''}`;
         now.values.forEach((v, k) => {
             const before = last.values.get(k);
             if (before && sig(before) === sig(v)) return;
@@ -454,7 +497,8 @@ class ConsoleServer {
             del.push([v[0], v[1]]);
             changed.push([k, v, null]);
         });
-        if (!this._restoring) this.history.record(last, now, changed, this._action);
+        if (!this._restoring) this.history.record(last, now, changed, this._action, this._moves);
+        this._moves = [];
         const programmer = {};
         if (set.length) programmer.set = set;
         if (del.length) programmer.del = del;

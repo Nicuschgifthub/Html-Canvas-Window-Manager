@@ -87,7 +87,7 @@ class FGMSequences {
     }
 
     static queueRedraw() {
-        if (typeof HCWRender !== 'undefined' && this.fields().some(({ w }) => !w.getHiddenStatus())) HCWRender.queueFrame();
+        if (typeof HCWRender !== 'undefined' && this.fields().some(({ w }) => !w.getHiddenStatus())) HCWRender.updateFrame();
     }
 
     static fields() {
@@ -236,8 +236,8 @@ class FGMSequences {
     }
 
     static handle(field, intent, data) {
-        if (intent === 'button') this._button(field, data.key).catch(e => console.error('Sequence button:', e));
-        else if (intent === 'cell') this._cell(field, data.no, data.col).catch(e => console.error('Sequence cell:', e));
+        if (intent === 'button') this._button(field, data.key).catch(e => FGMMessages.failed(e));
+        else if (intent === 'cell') this._cell(field, data.no, data.col).catch(e => FGMMessages.failed(e));
     }
 
     static async _sub(field, fn) {
@@ -274,20 +274,40 @@ class FGMSequences {
         }
     }
 
-    static async pickSequence(current = null) {
+    static async pickSequence(current = null, { title = 'Sequence', create = true } = {}) {
         const list = Sequences.list();
         const nextFree = Sequences.highestSlot() + 1;
         const options = list.map(({ slot, sequence }) => ({
             label: `${slot} ${sequence.name} (${sequence.cues.length})`, value: slot,
             selected: slot === current, color: GS.MENU_BUTTONS.DEFAULT
         }));
-        options.push({ label: `+ New sequence ${nextFree}`, value: 'new', color: GS.MENU_BUTTONS.CREATE });
-        const choice = await FGMModal.choose({ title: 'Sequence', options });
-        if (choice === 'new') {
-            await Sequences.create(nextFree);
-            return nextFree;
-        }
+        options.push({ label: `+ New sequence ${nextFree}`, value: nextFree, color: GS.MENU_BUTTONS.CREATE });
+        const choice = await FGMModal.choose({ title, options });
+        if (create && choice === nextFree) await Sequences.create(nextFree);
         return choice;
+    }
+
+    static async placeCue(slot, cue, way) {
+        const verb = way === 'copy' ? 'Copy' : 'Move';
+        const target = await this.pickSequence(slot, { title: `${verb} cue ${cue.no} "${cue.name}" to which sequence?`, create: false });
+        if (!target) return null;
+        const free = target === slot ? way === 'move' : !Sequences.getCue(target, cue.no);
+        const v = await FGMModal.input({
+            label: `${verb} cue ${cue.no} to sequence ${target}: new cue number`,
+            initial: String(free ? cue.no : Sequences.nextCueNo(target)),
+            verify: (val) => {
+                const no = SequencesCore.cleanNo(String(val).replace(',', '.'));
+                if (!no) return { valid: false, infoText: 'Number > 0' };
+                const used = Sequences.getCue(target, no);
+                return used && !(used === cue && way === 'move') ? { valid: false, infoText: `Cue ${no} is used by "${used.name}"` } : { valid: true, infoText: '' };
+            }
+        });
+        if (v === null) return null;
+        const no = SequencesCore.cleanNo(String(v).replace(',', '.'));
+        try {
+            await Sequences[`${way}Cues`](slot, cue.no, cue.no, no, target);
+            return { slot: target, no };
+        } catch (e) { FGMPools._fail(e.message); return null; }
     }
 
     static async _cell(field, no, col) {
@@ -377,12 +397,17 @@ class FGMSequences {
             }
         }
         if (changes) {
-            try { await Sequences.updateCue(slot, cue.no, changes); } catch (e) { FGMPools._fail(e.message); }
+            try {
+                await Sequences.updateCue(slot, cue.no, changes);
+            } catch (e) {
+                FGMPools._fail(e.message);
+                return null;
+            }
         }
         return changes;
     }
 
-    static async askStoreMode({ slot, no, cueName, seqName }) {
+    static async askStoreMode({ slot, no, cueName, seqName, options }) {
         const mode = await FGMModal.choose({
             title: `Cue ${no} "${cueName}" of ${seqName} already exists`,
             options: [
@@ -392,7 +417,7 @@ class FGMSequences {
             ]
         });
         this._restore(this._modalField());
-        if (mode) await Sequences.storeCue(slot, no, mode);
+        if (mode) await Sequences.storeCue(slot, no, mode, options);
     }
 
     static _modalField() {
@@ -462,29 +487,36 @@ class FGMSequences {
                 ]
             };
         };
-        let { window, field } = FGMModal.openSettings({ title: `Sequence ${slot} — Settings`, schema: schemaFor() });
-        while (true) {
-            const a = await FGMModal.nextSettingsAction();
-            if (a.type === 'close') { HCWDB.removeWindowByWindowId(window.getId()); return; }
-            if (!Sequences.get(slot)) { HCWDB.removeWindowByWindowId(window.getId()); return; }
-            if (a.type === 'change') await Sequences.update(slot, { settings: { [a.id]: !!a.value } });
-            if (a.type === 'press' && a.id === 'name') {
-                const v = await FGMModal.input({ label: `Name of sequence ${slot}`, initial: Sequences.get(slot).name });
-                if (v !== null && String(v).trim()) await Sequences.update(slot, { name: String(v).trim() });
+        const { window, field } = FGMModal.openSettings({ title: `Sequence ${slot} — Settings`, schema: schemaFor() });
+        const refresh = () => { if (Sequences.get(slot)) this._keepFolders(field, schemaFor()); };
+        const offSeq = Sequences.on(refresh);
+        try {
+            while (true) {
+                const a = await FGMModal.nextSettingsAction();
+                if (a.type === 'close' || !FGMModal.isOpen(window) || !Sequences.get(slot)) return;
+                if (a.type === 'change') await Sequences.update(slot, { settings: { [a.id]: !!a.value } });
+                if (a.type === 'press' && a.id === 'name') {
+                    const v = await FGMModal.input({ label: `Name of sequence ${slot}`, initial: Sequences.get(slot).name });
+                    if (v !== null && String(v).trim()) await Sequences.update(slot, { name: String(v).trim() });
+                }
+                if (a.type === 'press' && a.id === 'offFade') {
+                    const v = await FGMModal.input({ label: 'Off fade (seconds)', initial: String(Sequences.settingsOf(slot).offFade), verify: FGMEffectEngine.verifyNumber(0, 600) });
+                    if (v !== null) await Sequences.update(slot, { settings: { offFade: FGMEffectEngine._parse(v) } });
+                }
+                if (a.type === 'press' && a.id === 'delete') {
+                    const ok = await FGMModal.choose({
+                        title: `Delete sequence ${slot} "${Sequences.get(slot).name}" with all its cues?`,
+                        options: [{ label: 'Delete', value: true, color: GS.MENU_BUTTONS.DANGER }, { label: 'Keep', value: false }]
+                    });
+                    if (ok) { await Sequences.remove(slot); return; }
+                }
+                if (!FGMModal.isOpen(window) || !Sequences.get(slot)) return;
+                refresh();
+                FGMModal.showOnly(window);
             }
-            if (a.type === 'press' && a.id === 'offFade') {
-                const v = await FGMModal.input({ label: 'Off fade (seconds)', initial: String(Sequences.settingsOf(slot).offFade), verify: FGMEffectEngine.verifyNumber(0, 600) });
-                if (v !== null) await Sequences.update(slot, { settings: { offFade: FGMEffectEngine._parse(v) } });
-            }
-            if (a.type === 'press' && a.id === 'delete') {
-                const ok = await FGMModal.choose({
-                    title: `Delete sequence ${slot} "${Sequences.get(slot).name}" with all its cues?`,
-                    options: [{ label: 'Delete', value: true, color: GS.MENU_BUTTONS.DANGER }, { label: 'Keep', value: false }]
-                });
-                if (ok) { await Sequences.remove(slot); HCWDB.removeWindowByWindowId(window.getId()); return; }
-            }
-            this._keepFolders(field, schemaFor());
-            FGMModal.showOnly(window);
+        } finally {
+            offSeq();
+            FGMModal.drop(window);
         }
     }
 
@@ -600,6 +632,8 @@ class FGMSequences {
                         { type: 'button', id: 'blind', label: blind ? 'Leave Blind' : 'Change it in Blind (not on stage), then press Update' },
                         { type: 'button', id: 'merge', label: 'Store programmer → merge into this cue' },
                         { type: 'button', id: 'overwrite', label: 'Store programmer → overwrite this cue', color: GS.STATUS.WARN },
+                        { type: 'button', id: 'copy', label: 'Copy this cue to…', hint: tracked.size ? 'only what is stored in this cue, not what it tracks' : '' },
+                        { type: 'button', id: 'move', label: 'Move this cue to…' },
                         { type: 'button', id: 'delete', label: `Delete cue ${cue.no}`, color: GS.STATUS.ERROR }
                     ]
                 }
@@ -623,7 +657,7 @@ class FGMSequences {
         try {
             while (true) {
                 const a = await FGMModal.nextSettingsAction();
-                if (a.type === 'close') break;
+                if (a.type === 'close' || !FGMModal.isOpen(window)) break;
                 const cue = Sequences.getCue(slot, cueNo);
                 if (!cue) break;
 
@@ -632,7 +666,7 @@ class FGMSequences {
                     const [kind, p1, p2] = String(a.id).split('|');
                     if (['no', 'name', 'time', 'fade', 'fades', 'spread', 'delay'].includes(kind)) {
                         const changes = await this.editCueField(slot, cue, kind);
-                        if (changes && changes.no !== undefined && Sequences.getCue(slot, changes.no)) cueNo = changes.no;
+                        if (changes && changes.no !== undefined) cueNo = SequencesCore.cleanNo(changes.no);
                     } else if (kind === 'link') {
                         const ok = await FGMModal.choose({
                             title: `Take "${Pools.getSlot(p1, Number(p2))?.name || 'preset ' + p2}" out of cue ${cueNo}?`,
@@ -660,6 +694,10 @@ class FGMSequences {
                         break;
                     } else if (kind === 'merge' || kind === 'overwrite') {
                         this.command(`Store Seq ${slot} Cue ${cueNo} ${kind}`);
+                    } else if (kind === 'copy' || kind === 'move') {
+                        const placed = await this.placeCue(slot, cue, kind);
+                        if (placed && kind === 'move' && placed.slot !== slot) break;
+                        if (placed && kind === 'move') cueNo = placed.no;
                     } else if (kind === 'delete') {
                         const ok = await FGMModal.choose({
                             title: `Delete cue ${cueNo} "${cue.name}"?`,
@@ -668,6 +706,7 @@ class FGMSequences {
                         if (ok) { await Sequences.removeCue(slot, cueNo); break; }
                     }
                 }
+                if (!FGMModal.isOpen(window)) break;
                 refresh();
                 field.setLabel(`Cue ${cueNo} — Sequence ${slot}`);
                 FGMModal.showOnly(window);
@@ -675,7 +714,7 @@ class FGMSequences {
         } finally {
             offSeq();
             offPools();
-            HCWDB.removeWindowByWindowId(window.getId());
+            FGMModal.drop(window);
         }
     }
 }

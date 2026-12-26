@@ -28,7 +28,8 @@ class FGMStageTools {
         return this._put((s, i, n) => {
             const a = start + arc * (arc === 360 ? i / n : n > 1 ? i / (n - 1) : 0), turned = a * Math.PI / 180;
             const place = { x: middle[0] + Math.cos(turned) * radius, y: middle[1] + Math.sin(turned) * radius, z: middle[2] };
-            return face === 'keep' ? place : { ...place, rz: a + (face === 'in' ? -90 : 90) };
+            const inwards = (face === 'in') === (Math.abs(s.rx) <= 90);
+            return face === 'keep' ? place : { ...place, rz: a + (inwards ? -90 : 90) };
         });
     }
 
@@ -126,7 +127,7 @@ class FGMStageTools {
         try {
             while (true) {
                 const a = await FGMModal.nextSettingsAction();
-                if (a.type === 'close' || !first()) return;
+                if (a.type === 'close' || !FGMModal.isOpen(window) || !first()) return;
                 const known = a.type === 'press' && fields.find(([key]) => key === a.id);
                 if (known) {
                     const [key, label] = known, size = ['l', 'w', 'h'].includes(key);
@@ -138,7 +139,7 @@ class FGMStageTools {
                 FGMModal.showOnly(window);
             }
         } finally {
-            HCWDB.removeWindowByWindowId(window.getId());
+            FGMModal.drop(window);
             FGMShowHandler.setPageCursor();
         }
     }

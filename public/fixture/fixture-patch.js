@@ -11,8 +11,8 @@ class FixturePatch {
         this.mode = type.modes.find(m => m.name === modeName) || type.modes[0] || null;
         this.modeName = this.mode ? this.mode.name : 'Unknown';
 
-        this.universe = universe;
-        this.address = address;
+        this.universe = FixturePatch.isUniverse(universe) ? Number(universe) : 1;
+        this.address = FixturePatch.isAddress(address) ? Number(address) : 1;
 
         this.invertPan = !!invertPan;
         this.invertTilt = !!invertTilt;
@@ -23,11 +23,23 @@ class FixturePatch {
         this._buildIndex();
     }
 
+    static get MAX_UNIVERSE() { return 32768; }
+
+    static isUniverse(universe) {
+        const n = Number(universe);
+        return Number.isInteger(n) && n >= 1 && n <= FixturePatch.MAX_UNIVERSE;
+    }
+
+    static isAddress(address) {
+        const n = Number(address);
+        return Number.isInteger(n) && n >= 1 && n <= 512;
+    }
+
     static _cleanBreaks(starts, mode) {
         const out = {};
         Object.entries(starts || {}).forEach(([b, at]) => {
             const [universe, address] = [Number(at?.universe), Number(at?.address)];
-            if (Number(b) > 1 && mode?.breaks[b] && universe >= 1 && address >= 1 && address <= 512) out[b] = { universe, address };
+            if (Number(b) > 1 && mode?.breaks[b] && FixturePatch.isUniverse(universe) && FixturePatch.isAddress(address)) out[b] = { universe, address };
         });
         return out;
     }
@@ -58,10 +70,12 @@ class FixturePatch {
 
     static _indexAttributes(channels) {
         const out = {};
+        const place = (ch, attribute) => `${ch.geometry}\t${ch.instance}\t${attribute}`;
+        const own = new Set(channels.map(ch => place(ch, ch.attribute)));
         channels.forEach(ch => {
             const seen = new Set();
             ch.functions.forEach(fn => {
-                if (seen.has(fn.attribute)) return;
+                if (seen.has(fn.attribute) || (fn.attribute !== ch.attribute && own.has(place(ch, fn.attribute)))) return;
                 seen.add(fn.attribute);
                 (out[fn.attribute] = out[fn.attribute] || []).push(ch);
             });
@@ -88,10 +102,23 @@ class FixturePatch {
         return [...new Set((refs || []).map(FixturePatch.fidOf).filter(fid => fid !== null))];
     }
 
-    static renameRef(ref, oldFid, newFid) {
+    static renamed(ref, names) {
         const r = FixturePatch.parseRef(ref);
-        if (!r || r.fid !== oldFid) return ref;
-        return r.cell === null ? newFid : `${newFid}.${r.cell}`;
+        const next = r ? names.get(r.fid) : undefined;
+        if (next === undefined) return ref;
+        return next === null || r.cell === null ? next : `${next}.${r.cell}`;
+    }
+
+    static renamedRefs(refs, names) {
+        return refs.map(ref => FixturePatch.renamed(ref, names)).filter(ref => ref !== null);
+    }
+
+    static renamedValues(list, names) {
+        return list.filter(v => names.get(v.fid) !== null).map(v => (names.has(v.fid) ? { ...v, fid: names.get(v.fid) } : v));
+    }
+
+    static renamedKeys(entries, names) {
+        return Object.fromEntries(Object.entries(entries).map(([ref, v]) => [FixturePatch.renamed(ref, names), v]).filter(([ref]) => ref !== null));
     }
 
     get root() {
@@ -247,6 +274,28 @@ class FixturePatch {
 
     get footprint() {
         return this.mode ? this.mode.footprint : 0;
+    }
+
+    static sizeOf(mode) {
+        return Math.max(1, Object.values(mode?.breaks || {}).reduce((sum, size) => sum + size, 0));
+    }
+
+    get size() {
+        return FixturePatch.sizeOf(this.mode);
+    }
+
+    get outside() {
+        return this.getOccupiedAddresses().filter(a => a.address > 512).length;
+    }
+
+    get outsideText() {
+        const n = this.outside;
+        return n ? `FID ${this.fid} @ ${this.addressString}: ${n} channel${n === 1 ? ' is' : 's are'} above 512 and do${n === 1 ? 'es' : ''} nothing` : null;
+    }
+
+    get end() {
+        return this.getOccupiedAddresses().reduce((last, a) => (a.universe > last.universe || (a.universe === last.universe && a.address >= last.address)
+            ? { universe: a.universe, address: a.address + 1 } : last), { universe: this.universe, address: this.address });
     }
 
     get typeName() {

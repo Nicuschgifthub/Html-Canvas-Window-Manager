@@ -132,43 +132,51 @@ class FGMPanels {
     static async _openSettings(name, nested) {
         if (this.PANELS[name].prepare) await this.PANELS[name].prepare();
         const { window, field } = FGMModal.openSettings({ title: this.LABELS[name], schema: { items: [] } });
+        const A = GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATES;
         field.panel = name;
-        while (true) {
-            this._fillSettings(field);
-            FGMModal.showOnly(window);
-            this._open = { name, options: {}, field };
-            const action = await FGMModal.nextSettingsAction();
-            this._open = null;
-            if (action.type === 'close') {
-                if (nested) HCWDB.removeWindowByWindowId(window.getId()); else FGMModal.close(window);
-                return;
+        try {
+            while (FGMModal.isOpen(window)) {
+                this._fillSettings(field);
+                FGMModal.showOnly(window);
+                this._open = { name, options: {}, field };
+                const action = await FGMModal.nextSettingsAction();
+                if (this._open?.field === field) this._open = null;
+                if (action.type === 'close' || !FGMModal.isOpen(window)) return;
+                await this._set(name, action.type === 'change' ? A.CHANGE : A.PRESS, action);
             }
-            const A = GLOBAL_TYPES.ACTIONS.SETTINGS_UPDATES;
-            await this._set(name, action.type === 'change' ? A.CHANGE : A.PRESS, action);
+        } finally {
+            this._leave(window, field, nested);
         }
     }
 
+    static _leave(window, field, nested) {
+        if (field && this._open?.field === field) this._open = null;
+        if (!window || !FGMModal.isOpen(window)) return;
+        if (nested) FGMModal.drop(window); else FGMModal.close(window);
+    }
+
     static async open(name, options = {}, { nested = false } = {}) {
-        let scroll = 0, widths = null;
+        let scroll = 0, widths = null, window = null, field = null;
         if (this.PANELS[name].schema) return this._openSettings(name, nested);
-        while (true) {
-            if (this.PANELS[name].prepare) await this.PANELS[name].prepare();
-            const view = this._view(name, options);
-            const { window, field } = FGMModal.openTable(view);
-            field.rowKeys = view.keys;
-            field.scrollY = scroll;
-            field.columnWidths = widths;
-            HCWRender.updateFrame();
-            this._open = { name, options, field };
-            const action = await FGMModal.nextTableAction();
-            this._open = null;
-            scroll = field.scrollY;
-            widths = field.columnWidths;
-            if (action.type === 'close') {
-                if (nested) HCWDB.removeWindowByWindowId(window.getId()); else FGMModal.close(window);
-                return;
+        try {
+            while (true) {
+                if (this.PANELS[name].prepare) await this.PANELS[name].prepare();
+                const view = this._view(name, options);
+                ({ window, field } = FGMModal.openTable(view));
+                field.rowKeys = view.keys;
+                field.scrollY = scroll;
+                field.columnWidths = widths;
+                HCWRender.updateFrame();
+                this._open = { name, options, field };
+                const action = await FGMModal.nextTableAction();
+                if (this._open?.field === field) this._open = null;
+                scroll = field.scrollY;
+                widths = field.columnWidths;
+                if (action.type === 'close' || !FGMModal.isOpen(window)) return;
+                await this._act(name, { type: action.type, key: field.rowKeys[action.rowIndex], col: action.colIndex, options });
             }
-            await this._act(name, { type: action.type, key: field.rowKeys[action.rowIndex], col: action.colIndex, options });
+        } finally {
+            this._leave(window, field, nested);
         }
     }
 }

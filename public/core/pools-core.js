@@ -4,6 +4,7 @@ class PoolsCore {
         this.lastRecalled = {};
         this.message = null;
         this.uiRequest = null;
+        this.askedBy = null;
         this.storeOptions = PoolsCore.STORE_OPTIONS;
         this._listeners = [];
     }
@@ -38,9 +39,7 @@ class PoolsCore {
 
     init() {
         PatchManager.on((event, data) => {
-            if (event === 'patchChanged' && data.previousFid !== undefined && data.updated !== undefined && data.previousFid !== data.updated) {
-                this.renameFid(data.previousFid, data.updated);
-            }
+            if (event === 'patchChanged' && data.names) this.rename(data.names);
         });
         Programmer.on((event, data) => {
             if (event === 'values' && data.cleared) { this.lastRecalled = {}; this._changed(); }
@@ -79,27 +78,30 @@ class PoolsCore {
         return this.getPool(poolType)[String(slot)] || null;
     }
 
-    highestSlot(poolType) {
-        if (this.isEffectPool(poolType)) return Effects.highestPreset();
-        if (this.isSequencePool(poolType)) return Sequences.highestSlot();
-        return Object.keys(this.getPool(poolType)).reduce((n, k) => Math.max(n, Number(k) || 0), 0);
+    usedSlots(poolType) {
+        if (this.isEffectPool(poolType)) return [...new Set(Effects.list().map(e => e.preset))].filter(Boolean);
+        return Object.keys(this.isSequencePool(poolType) ? Sequences.all() : this.getPool(poolType)).map(Number).filter(Boolean);
     }
 
-    renameFid(oldFid, newFid) {
+    rename(names) {
+        FixtureGrid.rename(names);
         Object.values(this._pools()).forEach(pool => {
             Object.values(pool).forEach(item => {
-                if (item.fids) item.fids = item.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid));
-                if (item.values) item.values.forEach(v => { if (v.fid === oldFid) v.fid = newFid; });
-                if (item.types) Object.keys(item.types).forEach(k => { if (item.types[k] === oldFid) item.types[k] = newFid; });
+                if (item.fids) item.fids = FixturePatch.renamedRefs(item.fids, names);
+                if (item.values) item.values = FixturePatch.renamedValues(item.values, names);
+                if (item.types) item.types = Object.fromEntries(Object.entries(item.types).map(([k, fid]) => [k, FixturePatch.renamed(fid, names)]).filter(([, fid]) => fid !== null));
             });
         });
-        Effects.renameFid(oldFid, newFid);
-        Sequences.renameFid(oldFid, newFid);
+        EffectsStore.renameSteps(names);
+        Sequences.rename(names);
+        Mapping.rename(names);
+        if (typeof Playback !== 'undefined') Playback.rename(names);
+        Effects.rename(names);
     }
 
     arm(action) {
         if (this.armed && this.armed.action === action) { this.disarm(); return; }
-        this.armed = { action };
+        this.armed = { action, screen: this.askedBy?.() ?? null };
         this.message = null;
         this._changed();
     }
@@ -110,6 +112,12 @@ class PoolsCore {
         this._changed();
     }
 
+    screenGone(screen) {
+        if (this.armed?.screen !== screen) return;
+        this.armed.screen = null;
+        this._changed();
+    }
+
     slotPressed(poolType, slot) {
         slot = Number(slot);
         const armed = this.armed;
@@ -117,7 +125,7 @@ class PoolsCore {
             const { action } = armed;
             if (!armed.from) {
                 if (!this.getSlot(poolType, slot)) return this._fail(`${action === 'move' ? 'Move' : 'Copy'}: slot is empty — tap a used slot first`);
-                this.armed = { action, from: { pool: poolType, slot } };
+                this.armed = { ...armed, from: { pool: poolType, slot } };
                 this._changed();
                 return;
             }
@@ -231,11 +239,11 @@ class PoolsCore {
 
         if (def.isGroup) {
             if (!Programmer.selection.length) return this._fail('Store group: nothing selected');
-            if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing);
+            if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing, options);
             const fids = merge
                 ? PatchManager.combineRefs(existing.fids, Programmer.selection, 'add')
                 : [...Programmer.selection];
-            pool[String(slot)] = { ...PoolsCore._look(existing), name: existing?.name || this._groupName(fids), fids };
+            pool[String(slot)] = { ...PoolsCore._look(existing), name: PoolsCore._cleanName(options.name) || existing?.name || this._groupName(fids), fids };
             this.lastRecalled[poolType] = slot;
             return true;
         }
@@ -245,7 +253,7 @@ class PoolsCore {
             const limited = Programmer.hasValues() && (options.selectedOnly || options.groups);
             return this._fail(`Store ${def.label}: no ${def.label.toLowerCase()} values in the programmer${limited ? ' that the store options allow' : ''}`);
         }
-        if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing);
+        if (existing && mode === 'ask') return this._askStoreMode(def, poolType, slot, existing, options);
 
         const fresh = values.map(v => ({ fid: v.fid, channelKey: v.channelKey, attribute: v.attribute, fnIndex: v.fnIndex, raw: v.raw }));
         const types = merge ? { ...(existing.types || {}) } : {};
@@ -257,12 +265,13 @@ class PoolsCore {
 
         let stored = fresh;
         if (merge) {
+            [...new Set(fresh.map(v => v.fid))].forEach(fid => this._takeBorrowed(existing, fid));
             const map = new Map((existing.values || []).map(v => [`${v.fid}\t${v.channelKey}`, v]));
             fresh.forEach(v => map.set(`${v.fid}\t${v.channelKey}`, v));
             stored = [...map.values()];
         }
 
-        const item = { ...PoolsCore._look(existing), name: existing?.name || this._autoName(def, values, slot), values: stored, types };
+        const item = { ...PoolsCore._look(existing), name: PoolsCore._cleanName(options.name) || existing?.name || this._autoName(def, values, slot), values: stored, types };
         if (merge && existing.global) item.global = existing.global;
         if (options.universal || (existing && existing.universal)) item.universal = true;
         pool[String(slot)] = item;
@@ -275,9 +284,14 @@ class PoolsCore {
         return existing && existing.color ? { color: existing.color } : {};
     }
 
-    _askStoreMode(def, poolType, slot, existing) {
-        this._ask({ action: 'storePreset', pool: poolType, slot, name: existing.name, short: def.short, isGroup: !!def.isGroup });
-        return 'ask';
+    static _cleanName(name) {
+        return typeof name === 'string' ? name.trim() : '';
+    }
+
+    _askStoreMode(def, poolType, slot, existing, options) {
+        const asked = this._ask({ action: 'storePreset', pool: poolType, slot, name: existing.name, short: def.short, isGroup: !!def.isGroup, options },
+            `${def.short} ${slot} is already used: type Store ${def.short} ${slot} Merge or Overwrite`);
+        return asked && 'ask';
     }
 
     inside(poolType, slot) {
@@ -329,20 +343,25 @@ class PoolsCore {
 
     setPresetValue(poolType, slot, target, channelKey, raw) {
         const item = this._editable(poolType, slot);
+        const keys = [].concat(channelKey);
         if (target && target.type) {
             const fixture = this.fixtureOfType(target.type);
-            const entry = this._entryFor(fixture, channelKey, raw);
+            const entries = keys.map(key => this._entryFor(fixture, key, raw));
             item.global = item.global || {};
-            const list = item.global[target.type] = (item.global[target.type] || []).filter(v => v.channelKey !== channelKey);
-            list.push(entry);
+            item.global[target.type] = [...(item.global[target.type] || []).filter(v => !keys.includes(v.channelKey)), ...entries];
         } else {
             const fid = Number(target && target.fid);
-            const entry = { fid, ...this._entryFor(PatchManager.getFixture(fid), channelKey, raw) };
-            item.values = item.values.filter(v => !(v.fid === fid && v.channelKey === channelKey));
-            item.values.push(entry);
+            const entries = keys.map(key => ({ fid, ...this._entryFor(PatchManager.getFixture(fid), key, raw) }));
+            this._takeBorrowed(item, fid);
+            item.values = [...item.values.filter(v => !(v.fid === fid && keys.includes(v.channelKey))), ...entries];
         }
         this._presetEdited(poolType, slot);
         return true;
+    }
+
+    _takeBorrowed(item, fid) {
+        if (item.global?.[PoolsCore.typeId(PatchManager.getFixture(fid))] || item.values.some(v => v.fid === fid)) return;
+        item.values.push(...this.resolveValues(item, [fid]).map(({ channelKey, attribute, fnIndex, raw }) => ({ fid, channelKey, attribute, fnIndex, raw })));
     }
 
     updateValues(poolType, slot, entries) {
@@ -359,10 +378,8 @@ class PoolsCore {
         });
         shared.forEach((list, v) => { if (list.every(e => same(e, list[0]))) Object.assign(v, plain(list[0])); });
         rest.forEach(e => {
-            const now = this.resolveValues(item, [e.fid]);
-            if (same(now.find(v => v.channelKey === e.channelKey), e)) return;
-            const borrowed = !item.global?.[PoolsCore.typeId(PatchManager.getFixture(e.fid))] && !item.values.some(v => v.fid === e.fid);
-            if (borrowed) now.forEach(v => item.values.push({ fid: e.fid, ...plain(v) }));
+            if (same(this.resolveValues(item, [e.fid]).find(v => v.channelKey === e.channelKey), e)) return;
+            this._takeBorrowed(item, e.fid);
             const v = own(e);
             if (v) Object.assign(v, plain(e)); else item.values.push({ fid: e.fid, ...plain(e) });
         });
@@ -372,7 +389,8 @@ class PoolsCore {
 
     removePresetValue(poolType, slot, target, channelKey = null) {
         const item = this._editable(poolType, slot);
-        const hit = (v) => channelKey === null || v.channelKey === channelKey;
+        const keys = channelKey === null ? null : [].concat(channelKey);
+        const hit = (v) => !keys || keys.includes(v.channelKey);
         if (target && target.type) {
             if (!item.global || !item.global[target.type]) return false;
             item.global[target.type] = item.global[target.type].filter(v => !hit(v));
@@ -457,8 +475,15 @@ class PoolsCore {
             Sequences.remove(slot);
             return;
         }
+        const item = this.getSlot(poolType, slot);
+        if (item?.values) {
+            Sequences.freezePreset(poolType, slot);
+            EffectsStore.freezeSteps(poolType, slot);
+            Programmer.relinkPreset(poolType, s => (s === Number(slot) ? null : s));
+        }
         delete this._pools()[poolType][String(slot)];
         if (this.lastRecalled[poolType] === slot) delete this.lastRecalled[poolType];
+        if (item?.values) this._presetEdited(poolType, slot);
     }
 
     move(poolType, from, toPool, to) {
@@ -490,8 +515,10 @@ class PoolsCore {
         if (this.lastRecalled[poolType] === from || this.lastRecalled[poolType] === to) {
             this.lastRecalled[poolType] = swap(this.lastRecalled[poolType]);
         }
-        if (typeof Sequences !== 'undefined' && Sequences.relinkPreset) Sequences.relinkPreset(poolType, swap);
-        if (typeof Programmer !== 'undefined' && Programmer.relinkPreset) Programmer.relinkPreset(poolType, swap);
+        Sequences.relinkPreset(poolType, swap);
+        Programmer.relinkPreset(poolType, swap);
+        EffectsStore.relinkSteps(poolType, swap);
+        this._presetEdited(poolType, to);
         return true;
     }
 
@@ -587,14 +614,17 @@ class PoolsCore {
         return true;
     }
 
-    resolveValues(item, fids) {
-        if (!fids) return item.values.map(v => ({ ...v }));
-
+    static valuesByFid(item) {
         const byFid = new Map();
         item.values.forEach(v => {
             if (!byFid.has(v.fid)) byFid.set(v.fid, []);
             byFid.get(v.fid).push(v);
         });
+        return byFid;
+    }
+
+    resolveValues(item, fids, byFid = PoolsCore.valuesByFid(item)) {
+        if (!fids) return item.values.map(v => ({ ...v }));
 
         const out = [];
         fids.forEach(ref => {
@@ -646,7 +676,7 @@ class PoolsCore {
             }
             values.forEach((v, key) => {
                 const ch = fixture.getChannel(key);
-                const fn = ch.functions[v.fnIndex];
+                const fn = ch && ch.functions[v.fnIndex];
                 if (!fn || done.has(v.attribute) || /^Color(Add|RGB|Sub)?_|^Color\d$/.test(v.attribute) || !target.hasAttribute(v.attribute)) return;
                 done.add(v.attribute);
                 if (fn.wheel) {
@@ -714,7 +744,7 @@ class PoolsCore {
     }
 
     _fail(message) {
-        this.message = { text: message, until: Date.now() + 4000 };
+        this.message = { text: message, ok: false, until: Date.now() + 4000 };
         console.warn(`Pools: ${message}`);
         this._changed();
         return false;
@@ -725,7 +755,7 @@ class PoolsCore {
     }
 
     info(message) {
-        this.message = { text: message, until: Date.now() + 4000 };
+        this.message = { text: message, ok: true, until: Date.now() + 4000 };
         this._changed();
     }
 
@@ -737,8 +767,9 @@ class PoolsCore {
         return this.message && Date.now() < this.message.until ? this.message.text : null;
     }
 
-    _ask(request) {
-        if (typeof this.uiRequest === 'function') this.uiRequest(request);
+    _ask(request, otherwise = 'This needs a screen: do it in the browser') {
+        if (typeof this.uiRequest !== 'function' || this.uiRequest(request) !== false) return true;
+        return this._fail(otherwise);
     }
 
     runtimeJSON() {
@@ -747,7 +778,7 @@ class PoolsCore {
             armed: this.armed,
             lastRecalled: this.lastRecalled,
             storeOptions: this.storeOptions,
-            message: left > 0 ? { text: this.message.text, ms: left } : null
+            message: left > 0 ? { text: this.message.text, ok: this.message.ok, ms: left } : null
         };
     }
 
@@ -755,7 +786,7 @@ class PoolsCore {
         this.armed = rt.armed || null;
         this.lastRecalled = rt.lastRecalled || {};
         this.storeOptions = rt.storeOptions || PoolsCore.STORE_OPTIONS;
-        this.message = rt.message ? { text: rt.message.text, until: Date.now() + rt.message.ms } : null;
+        this.message = rt.message ? { text: rt.message.text, ok: rt.message.ok, until: Date.now() + rt.message.ms } : null;
         this._emit('runtime', {});
     }
 

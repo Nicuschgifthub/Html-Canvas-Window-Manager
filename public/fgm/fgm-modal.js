@@ -3,9 +3,10 @@ class FGMModal {
     static get MENU() { return { ID: 1011, LOCATION_ID: '0.011' }; }
     static get SETTINGS() { return { ID: 1012, LOCATION_ID: '0.012' }; }
     static get SETTINGS_WIDTH() { return 1000; }
+    static get REPLACED() { return 'ACTION_MENU_REPLACED'; }
 
     static _focusRect() {
-        return HCWPositions.getMiddleUserFocusPosition(1) || { x: 100, y: 100, sx: 600, sy: 400 };
+        return HCWPositions.getMiddleUserFocusPosition();
     }
 
     static showOnly(win) {
@@ -15,9 +16,17 @@ class FGMModal {
     }
 
     static close(win) {
-        if (win) HCWDB.removeWindowByWindowId(win.getId());
+        this.drop(win);
         FGMShowHandler.setPageCursor();
         HCWRender.updateFrame();
+    }
+
+    static isOpen(win) {
+        return HCWDB.getWindowById(win.getId()) === win;
+    }
+
+    static drop(win) {
+        if (win && this.isOpen(win)) HCWDB.removeWindowByWindowId(win.getId());
     }
 
     static openTable({ title, headers, rows, addLabel = null, addColor = null, removable = false, slot = FGMModal.TABLE }) {
@@ -127,6 +136,7 @@ class FGMModal {
     }
 
     static async choose({ title, options, multi = false, ordered = false, selected = [], doneLabel = 'Done' }) {
+        await GlobalInterrupter.replaceWaiting(this.REPLACED);
         const { x, y, sx, sy } = this._focusRect();
         const field = new HCWPresetField(title).setLocationId(FGMModal.MENU.LOCATION_ID);
         const chosen = new Set(selected);
@@ -165,6 +175,7 @@ class FGMModal {
         while (true) {
             const { GlobalActionType, resolvedAction } = await GlobalInterrupter.waitForSome(
                 GLOBAL_TYPES.ACTIONS.PRESET_PRESS,
+                this.REPLACED,
                 GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED,
                 GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG,
                 GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED

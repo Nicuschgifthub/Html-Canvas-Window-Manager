@@ -174,6 +174,18 @@ class MappingCore {
         if (changed) this._emit('mapping', {});
     }
 
+    rename(names) {
+        const { controls } = this._memory().mapping || {};
+        let changed = false;
+        [...Object.values(controls || {}), ...Object.values(this._memory().inputs || {})].forEach(a => {
+            const fids = Array.isArray(a?.fids) ? FixturePatch.renamedRefs(a.fids, names) : [];
+            if (!fids.length) return;
+            a.fids = fids;
+            changed = true;
+        });
+        if (changed) this._emit('mapping', {});
+    }
+
     applyControl(keyword, locationId, values) {
         if (!locationId) return false;
         const before = this.controlValues()[String(locationId)];
@@ -267,27 +279,47 @@ class MappingCore {
         const mode = MappingCore.modeOf(assignment).key;
         if (mode === 'absolute') return Programmer.setAttribute(attribute, value, fids);
 
-        const id = `${locationId}|${attribute}`;
+        const gesture = this._gestureFor(`${locationId}|${attribute}`, attribute, mode, fids, MappingCore.GESTURE_PAUSE_MS);
+        if (!gesture) return 0;
+        const { line } = gesture;
+        const wanted = new Map(gesture.points.map(p => [p.key, mode === 'relative'
+            ? p.norm + (value - line.base)
+            : line.base + p.weight * (value - 0.5)]));
+        return this._write(gesture, attribute, fids, wanted);
+    }
+
+    turnAttribute(controlId, assignment, attribute, by, fids = null) {
+        const mode = MappingCore.modeOf(assignment).key, fans = mode.startsWith('fan');
+        const gesture = this._gestureFor(`${controlId}|${attribute}|turn`, attribute, mode, fids);
+        if (!gesture) return 0;
+        const last = gesture.wanted;
+        gesture.wanted = new Map(gesture.points.map(p => {
+            const to = (last ? last.get(p.key) : p.norm) + by * (fans ? p.weight : 1);
+            return [p.key, Math.max(0, Math.min(1, to))];
+        }));
+        return this._write(gesture, attribute, fids, gesture.wanted);
+    }
+
+    _gestureFor(id, attribute, mode, fids, pause = Infinity) {
         const now = Date.now();
-        const read = Programmer.stageReader();
-        const points = MappingCore._points(attribute, fids, mode, read);
-        if (!points.length) return 0;
+        const points = MappingCore._points(attribute, fids, mode, Programmer.stageReader());
+        if (!points.length) return null;
         const old = this._gestures.get(id);
-        const goesOn = !!old && old.mode === mode && now - old.at < MappingCore.GESTURE_PAUSE_MS
+        const goesOn = !!old && old.mode === mode && now - old.at < pause
             && old.points.length === points.length
             && points.every((p, i) => p.key === old.points[i].key && Math.abs(p.norm - old.written.get(p.key)) < 0.005);
         const gesture = goesOn ? old : { mode, points, line: MappingCore._line(points), written: new Map() };
         gesture.at = now;
         this._gestures.set(id, gesture);
+        return gesture;
+    }
 
-        const { line } = gesture;
-        const wanted = new Map(gesture.points.map(p => [p.key, mode === 'relative'
-            ? p.norm + (value - line.base)
-            : line.base + p.weight * (value - 0.5)]));
+    _write(gesture, attribute, fids, wanted) {
         return Programmer.setComputed(attribute, fids, (fixture, ch, fn) => {
-            const norm = Math.max(0, Math.min(1, wanted.get(`${fixture.fid}\t${ch.key}`) ?? 0));
-            gesture.written.set(`${fixture.fid}\t${ch.key}`, norm);
-            return FixturePatch.normToRaw(fn, norm);
+            const key = `${fixture.fid}\t${ch.key}`;
+            const raw = FixturePatch.normToRaw(fn, Math.max(0, Math.min(1, wanted.get(key) ?? 0)));
+            gesture.written.set(key, FixtureProgrammer.normIn(fn, raw));
+            return raw;
         });
     }
 

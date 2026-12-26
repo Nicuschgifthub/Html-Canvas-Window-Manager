@@ -99,10 +99,10 @@ test('a circle and a part of it', () => {
     assert.equal([...E.drag.to][0][1].rx, 180);
     T.circle({ ...c, arc: 180, face: 'out' });
     near(now(), [[-1, 0, 5], [0, -1.732, 5], [2, -1.732, 5], [3, 0, 5]]);
-    const front = (rz) => [Math.sin(rz * Math.PI / 180), -Math.cos(rz * Math.PI / 180)];
-    [...E.drag.to].forEach(([, s]) => near(front(s.rz), [(s.x - 1) / 2, s.y / 2]));
+    const front = (s) => FGMStageView.turn(FGMStageView._stagePlace(s).r, [0, -1, 0]).slice(0, 2);
+    [...E.drag.to].forEach(([, s]) => near(front(s), [(s.x - 1) / 2, s.y / 2]));
     T.circle({ ...c, face: 'in' });
-    [...E.drag.to].forEach(([, s]) => near(front(s.rz), [(1 - s.x) / 2, -s.y / 2]));
+    [...E.drag.to].forEach(([, s]) => near(front(s), [(1 - s.x) / 2, -s.y / 2]));
     E.cancel();
 });
 

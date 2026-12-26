@@ -14,6 +14,7 @@ class HCWSequenceEditorField extends HCWBaseField {
         this.rowHeight = 28;
 
         this._drag = null;
+        this._shown = null;
         this.renderProps = { buttons: [], rows: [], list: null };
     }
 
@@ -24,12 +25,13 @@ class HCWSequenceEditorField extends HCWBaseField {
     get holdTitleHeight() { return this.titleHeight; }
 
     getExcludedJSONKeys() {
-        return [...super.getExcludedJSONKeys(), 'modal', '_drag', 'renderProps', 'scrollY'];
+        return [...super.getExcludedJSONKeys(), 'modal', '_drag', '_shown', 'renderProps', 'scrollY'];
     }
 
     setSequenceSlot(slot) {
         this.sequenceSlot = slot === null || slot === undefined ? null : Number(slot);
         this.scrollY = 0;
+        this._shown = null;
         this.updateFrame();
         return this;
     }
@@ -93,6 +95,16 @@ class HCWSequenceEditorField extends HCWBaseField {
         const seq = this.sequenceSlot ? Sequences.get(this.sequenceSlot) : null;
         const content = (seq ? seq.cues.length : 0) * this.rowHeight;
         return Math.min(0, Math.max(Math.min(0, l.h - content), v));
+    }
+
+    _follow(run) {
+        const on = run && !run.releasing ? run.cueNo : null;
+        if (on === this._shown || this._drag) return;
+        this._shown = on;
+        if (on === null) return;
+        const before = Math.max(0, run.index - 1) * this.rowHeight;
+        const after = (run.index + 2) * this.rowHeight;
+        if (before < -this.scrollY || after > this.renderProps.list.h - this.scrollY) this.scrollY = -before;
     }
 
     _button(ctx, b) {
@@ -183,6 +195,7 @@ class HCWSequenceEditorField extends HCWBaseField {
         const ly = hy + this.headerHeight;
         const lh = y + sy - ly;
         this.renderProps.list = { x, y: ly, w: sx, h: lh };
+        this._follow(run);
         this.scrollY = this._clampScroll(this.scrollY);
         ctx.beginPath();
         ctx.rect(x, ly, sx, lh);

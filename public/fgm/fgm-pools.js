@@ -23,6 +23,11 @@ class FGMPools {
         return Pools.armed;
     }
 
+    static get cancelsHere() {
+        const { armed } = Pools;
+        return !!armed && (armed.screen === null || armed.screen === ConsoleLink.clientId);
+    }
+
     static _onRuntime() {
         if (Pools.armed && !this._flashTimer) {
             this._flashTimer = setInterval(() => { if (typeof HCWRender !== 'undefined') HCWRender.updateFrame(); }, 150);
@@ -32,6 +37,7 @@ class FGMPools {
         }
         clearTimeout(this._messageTimer);
         if (Pools.message) {
+            FGMMessages.say(Pools.message.text, Pools.message);
             this._messageTimer = setTimeout(() => FGMMapping.refreshAll(false), Math.max(0, Pools.message.until - Date.now()) + 50);
         }
     }
@@ -49,7 +55,7 @@ class FGMPools {
     }
 
     static _fail(message) {
-        Pools.message = { text: message, until: Date.now() + 4000 };
+        Pools.message = { text: message, ok: false, until: Date.now() + 4000 };
         console.warn(`Pools: ${message}`);
         FGMMapping.refreshAll(false);
         this._onRuntime();
@@ -69,11 +75,11 @@ class FGMPools {
             else if (request.action === 'inside') await FGMPresetEditor.open(request);
             else if (request.action === 'openSequence') await FGMSequences.openModal({ slot: request.slot });
         } catch (e) {
-            console.error('Pool dialog:', e);
+            FGMMessages.failed(e);
         }
     }
 
-    static async _askStoreMode({ pool, slot, name, short, isGroup }) {
+    static async _askStoreMode({ pool, slot, name, short, isGroup, options }) {
         const mode = await FGMModal.choose({
             title: `${short || 'Slot'} ${slot} "${name}" is already used`,
             options: [
@@ -83,7 +89,7 @@ class FGMPools {
             ]
         });
         FGMShowHandler.setPageCursor();
-        if (mode) await Pools.store(pool, slot, mode);
+        if (mode) await Pools.store(pool, slot, mode, options);
     }
 
     static async _label({ pool, slot, name, short }) {
@@ -179,7 +185,14 @@ class FGMPools {
     static getPool(poolType) { return Pools.getPool(poolType); }
     static isEffectPool(poolType) { return Pools.isEffectPool(poolType); }
     static getSlot(poolType, slot) { return Pools.getSlot(poolType, slot); }
-    static highestSlot(poolType) { return Pools.highestSlot(poolType); }
+    static get EVERY_SLOT_UP_TO() { return 1000; }
+
+    static shownSlots(poolType) {
+        const used = Pools.usedSlots(poolType);
+        const near = used.filter(slot => slot < this.EVERY_SLOT_UP_TO);
+        const count = Math.max(30, Math.ceil((Math.max(0, ...near) + 10) / 10) * 10);
+        return [...Array.from({ length: count }, (_, i) => i + 1), ...used.filter(slot => slot > count).sort((a, b) => a - b)];
+    }
     static isActive(poolType, slot) { return Pools.isActive(poolType, slot); }
     static currentMessage() { return Pools.currentMessage(); }
 
@@ -236,27 +249,23 @@ class FGMPools {
     }
 
     static _presetColor(item) {
-        const v = (attr) => item.values.find(e => e.attribute === attr);
-        const r = v('ColorAdd_R'), g = v('ColorAdd_G'), b = v('ColorAdd_B');
-        if (r || g || b) {
-            const norm = (e) => {
-                if (!e) return 0;
-                const f = PatchManager.getFixture(e.fid);
-                const ch = f?.getChannel(e.channelKey);
-                return ch ? e.raw / GDTFParser.maxValue(ch.bytes) : 0;
-            };
-            const max = Math.max(norm(r), norm(g), norm(b)) || 1;
-            return '#' + [r, g, b].map(e => Math.round(norm(e) / max * 255).toString(16).padStart(2, '0')).join('');
+        const lights = [
+            ...item.values.map(v => ({ fixture: PatchManager.getFixture(v.fid), v })),
+            ...Object.entries(item.global || {}).flatMap(([type, list]) => list.map(v => ({ fixture: Pools.fixtureOfType(type), v })))
+        ].filter(({ fixture, v }) => fixture && fixture.getChannel(v.channelKey) && /^Color/.test(v.attribute));
+        const stored = new Map();
+        lights.forEach(({ fixture, v }) => stored.set(fixture, (stored.get(fixture) || new Map()).set(v.channelKey, v.raw)));
+        for (const [fixture, values] of stored) {
+            const read = (ch) => values.get(ch.key) ?? ch.default;
+            const target = fixture.cells.find(cell => cell.channels.some(ch => values.has(ch.key))) || fixture;
+            const rgb = FGMFixtureViewer._rgbOf(target, read);
+            const top = Math.max(...rgb);
+            if (top > 0.01) return ColorMix.toHex({ r: rgb[0] / top, g: rgb[1] / top, b: rgb[2] / top });
         }
-        for (const e of item.values) {
-            const f = PatchManager.getFixture(e.fid);
-            const ch = f?.getChannel(e.channelKey);
-            if (!ch) continue;
-            const { fn, set } = f.decodeValue(ch, e.raw);
-            if (fn && fn.wheel && set && set.wheelSlotIndex) {
-                const slot = f.type.wheels[fn.wheel]?.slots[set.wheelSlotIndex - 1];
-                if (slot && slot.hex) return slot.hex;
-            }
+        for (const { fixture, v } of lights) {
+            const { fn, set } = fixture.decodeValue(fixture.getChannel(v.channelKey), v.raw);
+            const slot = fn && fn.wheel && set && set.wheelSlotIndex ? fixture.type.wheels[fn.wheel]?.slots[set.wheelSlotIndex - 1] : null;
+            if (slot && slot.hex) return slot.hex;
         }
         return null;
     }
@@ -268,17 +277,18 @@ class FGMPools {
 
     static armedText() {
         if (!Pools.armed) return null;
-        if (Pools.armed.action === 'make') return 'MAKE → tap an Effects or Sequences slot (background = cancel)';
+        const cancel = this.cancelsHere ? ' (background = cancel)' : '';
+        if (Pools.armed.action === 'make') return `MAKE → tap an Effects or Sequences slot${cancel}`;
         if (Pools.armed.action === 'move' || Pools.armed.action === 'copy') {
             const { action, from } = Pools.armed;
             return from
-                ? `${action.toUpperCase()} ${this.getType(from.pool)?.short || ''} ${from.slot} → tap the ${action === 'copy' ? 'empty ' : ''}target slot (background = cancel)`
-                : `${action.toUpperCase()} → tap the slot to ${action} (background = cancel)`;
+                ? `${action.toUpperCase()} ${this.getType(from.pool)?.short || ''} ${from.slot} → tap the ${action === 'copy' ? 'empty ' : ''}target slot${cancel}`
+                : `${action.toUpperCase()} → tap the slot to ${action}${cancel}`;
         }
-        if (Pools.armed.action === 'store' && Pools.hasStoreOptions()) return `STORE (${this.storeOptionsText()}) → tap a pool slot (background = cancel)`;
-        if (Pools.armed.action === 'label') return 'LABEL → tap a pool slot or a page (background = cancel)';
-        if (Pools.armed.action === 'inside') return 'INSIDE → tap a preset to see and edit what it holds (background = cancel)';
-        return `${Pools.armed.action.toUpperCase()} → tap a pool slot (background = cancel)`;
+        if (Pools.armed.action === 'store' && Pools.hasStoreOptions()) return `STORE (${this.storeOptionsText()}) → tap a pool slot${cancel}`;
+        if (Pools.armed.action === 'label') return `LABEL → tap a pool slot or a page${cancel}`;
+        if (Pools.armed.action === 'inside') return `INSIDE → tap a preset to see and edit what it holds${cancel}`;
+        return `${Pools.armed.action.toUpperCase()} → tap a pool slot${cancel}`;
     }
 }
 

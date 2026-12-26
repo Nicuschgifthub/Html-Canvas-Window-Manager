@@ -73,7 +73,7 @@ class PatchTools {
             const global = item.global && item.global[oldType];
             if (global && newType !== oldType && !item.global[newType]) item.global[newType] = convert(global);
             if (item.types && item.types[oldType] === fid) {
-                delete item.types[oldType];
+                PatchTools._passOn(item, oldType, from, mine);
                 if (item.types[newType] === undefined && mine.length) item.types[newType] = fid;
             }
         });
@@ -88,6 +88,17 @@ class PatchTools {
         Effects.list().forEach(e => Object.assign(e, PatchTools._withRefs(e, PatchTools._refs(e.fids, from, to))));
     }
 
+    static _leaving = new Set();
+
+    static _passOn(item, typeId, from, values) {
+        delete item.types[typeId];
+        const next = values.length && PatchManager.getAllFixtures().find(f => f.fid !== from.fid && !PatchTools._leaving.has(f.fid)
+            && PoolsCore.typeId(f) === typeId && !item.values.some(v => v.fid === f.fid));
+        if (!next) return;
+        item.types[typeId] = next.fid;
+        item.values.push(...values.map(v => ({ ...v, fid: next.fid })));
+    }
+
     static _withRefs(effect, refs) {
         return refs.length === effect.fids.length && refs.every((r, i) => r === effect.fids[i]) ? effect : SequencesCore._withFixtures(effect, refs);
     }
@@ -99,25 +110,38 @@ class PatchTools {
         if (typeof Playback !== 'undefined') Playback.refresh();
     }
 
+    static get CHANGES() { return ['invertPan', 'invertTilt', 'stage']; }
+
+    change(fids, changes) {
+        const list = FixturePatch.fidsOf([].concat(fids)).filter(fid => PatchManager.getFixture(fid));
+        const wanted = Object.fromEntries(Object.entries(changes || {}).filter(([key]) => PatchTools.CHANGES.includes(key)));
+        if (list.length) PatchManager.place(list.map(fid => ({ fid, ...wanted })));
+        return list.length;
+    }
+
     swapType(fids, typeKey, modeName = null) {
         const list = FixturePatch.fidsOf([].concat(fids)).filter(fid => PatchManager.getFixture(fid));
         if (!PatchManager.getType(typeKey)) throw new Error(`Unknown fixture type "${typeKey}"`);
         const moved = [];
+        PatchTools._leaving = new Set(list);
         list.forEach(fid => {
             const f = PatchManager.updateFixture(fid, { typeKey, modeName });
-            if (!PatchManager.findCollisions(f).length) return;
-            PatchManager.updateFixture(fid, PatchManager.nextFreeAddress(f.footprint));
+            if (!f.outside && !PatchManager.findCollisions(f).length) return;
+            PatchManager.updateFixture(fid, PatchManager.nextFreeAddress(f.size));
             moved.push(fid);
         });
+        PatchTools._leaving.clear();
         return { count: list.length, moved };
     }
 
     copyData(from, to) {
+        if (Array.isArray(to)) return to.filter(fid => this.copyData(from, fid)).length;
         const [a, b] = [PatchManager.getFixture(from), PatchManager.getFixture(to)];
         if (!a || !b || a === b) return false;
         const convert = (values) => PatchTools.convertValues(a, b, values);
+        const names = new Map([[a.fid, b.fid]]);
         const place = (list) => {
-            const mine = list.filter(ref => FixturePatch.fidOf(ref) === a.fid).map(ref => FixturePatch.renameRef(ref, a.fid, b.fid)).filter(ref => PatchManager.getTarget(ref));
+            const mine = list.filter(ref => FixturePatch.fidOf(ref) === a.fid).map(ref => FixturePatch.renamed(ref, names)).filter(ref => PatchManager.getTarget(ref));
             return mine.length ? PatchManager.combineRefs(list, mine, 'add') : list;
         };
 
@@ -137,6 +161,7 @@ class PatchTools {
             if (cue.spread?.refs) cue.spread.refs = place(cue.spread.refs);
         });
         Effects.list().forEach(e => Object.assign(e, PatchTools._withRefs(e, place(e.fids))));
+        EffectsStore.copySteps(a.fid, b.fid);
         PatchTools._changed();
         return true;
     }
@@ -160,7 +185,7 @@ class PatchTools {
             made.push([original.fid, copy.fid]);
             if (original.invertPan || original.invertTilt) PatchManager.updateFixture(copy.fid, { invertPan: original.invertPan, invertTilt: original.invertTilt });
             next = copy.fid + 1;
-            at = { universe: copy.universe, address: copy.address + Math.max(1, copy.footprint) };
+            at = copy.end;
         });
         if (data) made.forEach(([a, b]) => this.copyData(a, b));
         return { fids: made.map(([, b]) => b), errors };
@@ -175,17 +200,14 @@ class PatchTools {
         const taken = wanted.map(([, to]) => to).filter(to => PatchManager.getFixture(to) && !list.includes(to));
         if (taken.length) throw new Error(`Renumber: FID ${taken.slice(0, 5).join(', ')}${taken.length > 5 ? ' …' : ''} already used by another light`);
         const moves = wanted.filter(([from, to]) => from !== to);
-        const free = Math.max(100000, PatchManager.nextFreeFid());
-        const overlap = moves.some(([, to]) => PatchManager.getFixture(to));
-        if (overlap) moves.forEach(([from], i) => PatchManager.updateFixture(from, { fid: free + i }));
-        moves.forEach(([from, to], i) => PatchManager.updateFixture(overlap ? free + i : from, { fid: to }));
+        if (moves.length) PatchManager.renumber(moves);
         return moves.length;
     }
 
     importRig(lights, { mode = 'merge' } = {}) {
         const list = (Array.isArray(lights) ? lights : []).slice(0, 10000);
         const before = new Map(PatchManager.getAllFixtures().map(f => [f.fid, JSON.stringify(f.toJSON())]));
-        const none = { added: 0, updated: 0, removed: 0, renumbered: [], unpatched: [], overlaps: [] };
+        const none = { added: 0, updated: 0, removed: 0, renumbered: [], unpatched: [], overlaps: [], outside: [] };
         const changed = (fids) => fids.filter(fid => before.has(fid) && before.get(fid) !== JSON.stringify(PatchManager.getFixture(fid).toJSON())).length;
         if (mode === 'places') {
             this.setPlaces(list);
@@ -208,7 +230,7 @@ class PatchTools {
                 renumbered.push(fid);
             }
             used.add(fid);
-            const own = Number(l.universe) >= 1 && Number(l.address) >= 1 && Number(l.address) <= 512 ? { universe: Number(l.universe), address: Number(l.address) } : {};
+            const own = FixturePatch.isUniverse(l.universe) && FixturePatch.isAddress(l.address) ? { universe: Number(l.universe), address: Number(l.address) } : {};
             const type = PatchManager.getType(l.typeKey);
             return {
                 fid, name: String(l.name || '').trim().slice(0, 80) || `${type.shortName || type.name} ${fid}`, typeKey: l.typeKey, modeName: l.modeName, ...own, breakStarts: l.breakStarts || null,
@@ -220,7 +242,8 @@ class PatchTools {
         const overlaps = PatchManager.overlappingFids();
         return {
             added: fids.filter(fid => !before.has(fid)).length, updated: changed(fids), removed: removed.length,
-            renumbered, unpatched, overlaps: fids.filter(fid => overlaps.has(fid)).sort((a, b) => a - b)
+            renumbered, unpatched, overlaps: fids.filter(fid => overlaps.has(fid)).sort((a, b) => a - b),
+            outside: fids.filter(fid => PatchManager.getFixture(fid).outside).sort((a, b) => a - b)
         };
     }
 

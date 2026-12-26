@@ -56,7 +56,7 @@ class HCWRender {
             this._gridPicture = document.createElement('canvas');
             this._gridPicture.addEventListener('contextrestored', () => {
                 this._gridKey = null;
-                this.queueFrame();
+                this.updateFrame();
             });
         }
         const { pointDistanceX, pointDistanceY, crossLineLength, lineColor } = HCW.grid;
@@ -65,7 +65,6 @@ class HCWRender {
         const ctx = this._gridPicture.getContext('2d');
         ctx.fillStyle = lineColor;
 
-        HCW.grid.snappoints = [];
         for (let x = 0; x < width; x += pointDistanceX) {
             for (let y = 0; y < height; y += pointDistanceY) {
                 ctx.fillRect(x, y, pointDistanceY * crossLineLength, 1);
@@ -73,8 +72,6 @@ class HCWRender {
 
                 ctx.fillRect(x, y, 1, pointDistanceX * crossLineLength);
                 ctx.fillRect(x, y, 1, -(pointDistanceX * crossLineLength));
-
-                HCW.grid.snappoints.push([x, y]);
             }
         }
     }
@@ -153,28 +150,24 @@ class HCWRender {
         HCWCanvasDraw.drawHollowRect(x, y, sx, sy);
     }
 
-    static queueFrame() {
-        if (this._queued) return;
-        this._queued = true;
-        requestAnimationFrame(() => { if (this._queued) this.updateFrame(); });
-    }
-
-    static together(change) {
-        this._holding = (this._holding || 0) + 1;
-        try { change(); } finally { this._holding--; }
-        this.queueFrame();
-    }
+    static _waiting = false;
 
     static updateFrame() {
+        if (this._waiting) return;
+        this._waiting = true;
+        requestAnimationFrame(() => this.finishFrame());
+    }
+
+    static finishFrame() {
+        if (this._waiting) this.drawNow();
+    }
+
+    static drawNow() {
+        this._waiting = false;
         if (!HCW.ctx || !HCW.canvas) return;
-        if (this._holding) return;
-        this._queued = false;
         HCWCanvasDraw.drawBackground(HCW.background.color);
 
-        if (HCW.grid.pointDistanceX !== null) {
-            this.drawGrid();
-            HCWGridSnap.updateWindows();
-        }
+        if (HCW.grid.pointDistanceX !== null) this.drawGrid();
 
         if (HCW.pointer.backgroundDragDraw) {
             this.drawBackgroundBoxDrag();

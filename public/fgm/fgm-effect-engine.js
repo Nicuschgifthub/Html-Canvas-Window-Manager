@@ -26,7 +26,7 @@ class FGMEffectEngine {
     }
 
     static queueRedraw() {
-        if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.queueFrame();
+        if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.updateFrame();
     }
 
     static fields() {
@@ -152,7 +152,10 @@ class FGMEffectEngine {
         const pts = editor._points();
         const sel = pts && editor.selected !== null ? pts[editor.selected] : null;
         const transition = sel ? sel.curve : (pts && pts.every(p => p.curve === pts[0].curve) ? pts[0].curve : 'mixed');
-        const tabs = group.length > 1 ? group.map((g, i) => ({ key: `tab:${g.id}`, label: this.prettyAttribute(g.attribute), active: g.id === selected.id, color: this.CURVE_COLORS[i % 4] })) : [];
+        const room = editor.renderProps.graph ? Math.floor(editor.renderProps.graph.w / this.TAB_WIDTH) : 12;
+        const tabs = group.length < 2 ? [] : group.length + 6 > Math.max(8, room)
+            ? [{ key: 'tabs', label: `${active + 1}/${group.length} ${this.prettyAttribute(selected.attribute)} ▾`, active: true, color: this.CURVE_COLORS[active % 4] }]
+            : group.map((g, i) => ({ key: `tab:${g.id}`, label: this.prettyAttribute(g.attribute), active: g.id === selected.id, color: this.CURVE_COLORS[i % 4] }));
         if (selected.wave === 'steps') {
             editor.selected = null;
             editor.hint = 'The curve comes from the steps: tap Steps, or change the presets';
@@ -190,12 +193,7 @@ class FGMEffectEngine {
                 case 'select-toggle': Programmer.toggle(data.fid); return;
                 case 'select-box': Programmer.select(data.fids, 'add'); return;
                 case 'grid-move': return this._gridMove(field, data);
-                case 'effect-select':
-                    field.selectedEffectId = data.id;
-                    field.curveEditor.selected = null;
-                    field._curveSig = null;
-                    field.updateFrame();
-                    return;
+                case 'effect-select': this._select(field, data.id); return;
                 case 'effect-toggle': Effects.toggle(data.id); return;
                 case 'button': return await this._button(field, data.key);
                 case 'curve': return await this._curve(field, data);
@@ -214,6 +212,20 @@ class FGMEffectEngine {
         } else if (cx >= 0 && cy >= 0) {
             FixtureGrid.move(fid, cx, cy);
         }
+    }
+
+    static get TAB_WIDTH() { return 60; }
+
+    static _select(field, id) {
+        field.selectedEffectId = id;
+        field.curveEditor.selected = null;
+        field._curveSig = null;
+        field.updateFrame();
+    }
+
+    static titleOf(field) {
+        const e = field.modal && Effects.get(field.selectedEffectId);
+        return e ? `Effect Engine — Effect ${e.preset}: ${e.name}` : field.getLabel();
     }
 
     static _selected(field) {
@@ -327,7 +339,10 @@ class FGMEffectEngine {
                     title: 'Phase order — from the grid (same column / row / ring = same phase)',
                     options: FixtureGridStore.DIRECTIONS.map(d => ({ label: d.label, value: d.key, selected: d.key === (e.direction || 'selection') }))
                 }));
-                if (dir) Effects.setFixtures(e.id, e.fids, dir);
+                if (!dir) return;
+                const picked = dir === 'selection' ? Programmer.selection.filter(ref => e.fids.includes(ref)) : [];
+                await Effects.setFixtures(e.id, [...picked, ...e.fids.filter(ref => !picked.includes(ref))], dir);
+                if (dir === 'selection' && !picked.length) field.flash('Order kept — select the lights in the order you want, then choose Selection order again', 6000);
                 return;
             }
             case 'use-selection': {
@@ -361,8 +376,8 @@ class FGMEffectEngine {
         field.selectedEffectId = created.id;
         field._curveSig = null;
         field.flash(fids.length
-            ? `✓ Effect ${slot} "${created.name}" running on ${this.countLabel(fids)}`
-            : `✓ Effect ${slot} "${created.name}" made — select fixtures and tap it in the Effects pool`);
+            ? `✓ Effect ${created.preset} "${created.name}" running on ${this.countLabel(fids)}`
+            : `✓ Effect ${created.preset} "${created.name}" made — select fixtures and tap it in the Effects pool`);
     }
 
     static async makePreset(slot, fids = []) {
@@ -380,7 +395,7 @@ class FGMEffectEngine {
         if (key === 'phaser') {
             const steps = await this.chooseSteps();
             if (!steps) return null;
-            const made = await Effects.createPhaser(steps, fids, { name: `Phaser ${slot}`, preset: slot });
+            const made = await Effects.createPhaser(steps, fids, { preset: slot });
             return made && made[0] ? Effects.get(made[0].id) || made[0] : null;
         }
 
@@ -477,13 +492,18 @@ class FGMEffectEngine {
         const key = data.key;
         const pts = editor._points();
         if (key.startsWith('tab:')) {
-            field.selectedEffectId = key.slice(4);
-            editor.selected = null;
-            field._curveSig = null;
-            field.updateFrame();
+            this._select(field, key.slice(4));
             return;
         }
         switch (key) {
+            case 'tabs': {
+                const id = await this._sub(field, () => FGMModal.choose({
+                    title: `Attribute of ${e.name}`,
+                    options: Effects.groupOf(e).map(g => ({ label: this.prettyAttribute(g.attribute), value: g.id, selected: g.id === e.id }))
+                }));
+                if (id) this._select(field, id);
+                return;
+            }
             case 'steps': {
                 const steps = await this._sub(field, () => this.chooseSteps(e.steps || []));
                 if (steps) field.selectedEffectId = await Effects.setSteps(e.id, steps) || field.selectedEffectId;
@@ -509,7 +529,7 @@ class FGMEffectEngine {
                 return;
             }
             case 'template': {
-                const n = EffectCurve.slotCount(e);
+                const n = EffectCurve.stepCount(e);
                 const choice = await this._sub(field, () => FGMModal.choose({
                     title: `Curve template for ${e.name}`,
                     options: [
@@ -580,10 +600,6 @@ class FGMEffectEngine {
         field.modal = true;
         const last = this.fields()[0]?.f;
         field.selectedEffectId = effectId || (last ? last.selectedEffectId : null);
-        if (effectId) {
-            const e = Effects.get(effectId);
-            if (e) field.setLabel(`Effect Engine — Effect ${e.preset}: ${e.name}`);
-        }
 
         const { x, y, sx, sy } = FGMModal._focusRect();
         const win = new HCWWindow()

@@ -14,7 +14,7 @@ class FGMFixtureViewer {
     }
 
     static queueRedraw() {
-        if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.queueFrame();
+        if (typeof HCWRender !== 'undefined' && this.visibleFields().length) HCWRender.updateFrame();
     }
 
     static fields() {
@@ -40,7 +40,7 @@ class FGMFixtureViewer {
         let img = this._images.get(url);
         if (!img) {
             img = new Image();
-            img.onload = () => HCWRender.queueFrame();
+            img.onload = () => HCWRender.updateFrame();
             img.src = url;
             this._images.set(url, img);
         }
@@ -62,7 +62,8 @@ class FGMFixtureViewer {
     }
 
     static blindLabel() {
-        const cue = Programmer.blindCue;
+        const cue = Programmer.blindCue, lost = Programmer.blind?.lost;
+        if (lost) return `BLIND · seq ${lost.slot} cue ${lost.no} was deleted`;
         return !Programmer.blind ? '' : cue ? `BLIND · seq ${cue.slot} cue ${cue.no}` : 'BLIND';
     }
 
@@ -113,15 +114,7 @@ class FGMFixtureViewer {
         const has = (attr) => fixture.hasAttribute(attr);
         const A = (attr) => this._attr(fixture, read, attr);
 
-        let rgb = [1, 1, 1];
-        if (has('ColorAdd_R') || has('ColorAdd_G') || has('ColorAdd_B')) {
-            const n = (attr) => (A(attr)?.norm ?? 0);
-            const w = n('ColorAdd_W');
-            const amber = n('ColorAdd_A');
-            rgb = [n('ColorAdd_R') + w + amber, n('ColorAdd_G') + w + amber * 0.6, n('ColorAdd_B') + w];
-            const max = Math.max(...rgb);
-            rgb = max > 0 ? rgb.map(v => v / Math.max(1, max)) : [0, 0, 0];
-        }
+        let rgb = ColorMix.shine(fixture, (attr) => A(attr)?.norm ?? 0) || [1, 1, 1];
         if (has('ColorSub_C') || has('ColorSub_M') || has('ColorSub_Y')) {
             const n = (attr) => (A(attr)?.norm ?? 0);
             rgb = [rgb[0] * (1 - n('ColorSub_C')), rgb[1] * (1 - n('ColorSub_M')), rgb[2] * (1 - n('ColorSub_Y'))];
@@ -153,6 +146,19 @@ class FGMFixtureViewer {
         });
     }
 
+    static wideness({ fn, norm }) {
+        return fn.physicalFrom > fn.physicalTo ? 1 - norm : norm;
+    }
+
+    static _isShut(name) {
+        return /\bclosed?\b|black ?out/i.test(name) && !/open|strobe|pulse|random|slow|fast/i.test(name);
+    }
+
+    static _spinOf({ fn, set, norm, phys }, widest) {
+        if (set && /\b(no|without)\b.*rot|\bstop/i.test(set.name)) return 0;
+        return fn.physicalFrom !== fn.physicalTo ? phys : (norm - 0.5) * widest;
+    }
+
     static lightOf(fixture, read) {
         const dimmer = this._level(fixture, read, fixture.getChannelsForAttribute('Dimmer'));
         const rgb = this._rgbOf(fixture, read);
@@ -161,7 +167,7 @@ class FGMFixtureViewer {
         let strobeHz = 0;
         const sh = this._channelOf(fixture, read, 'Shutter1');
         if (sh) {
-            if (sh.set && /closed|blackout/i.test(sh.set.name)) shutter = 'closed';
+            if (this._isShut(sh.set?.name || sh.fn.name)) shutter = 'closed';
             else if (sh.set && /open/i.test(sh.set.name)) shutter = 'open';
             else if (/Strobe|Pulse|Random/i.test(sh.fn.attribute)) {
                 shutter = 'strobe';
@@ -178,7 +184,7 @@ class FGMFixtureViewer {
         ['Gobo1', 'Gobo2', 'Gobo3'].forEach(attr => {
             const g = this._channelOf(fixture, read, attr);
             if (!g) return;
-            const spin = /Spin|Shake/i.test(g.fn.attribute) ? (g.phys || (g.norm - 0.5) * 120) : 0;
+            const spin = /Spin|Shake/i.test(g.fn.attribute) ? this._spinOf(g, 120) : 0;
             const slot = spin ? null : this._wheelSlot(fixture, A(attr));
             const rotate = A(`${attr}PosRotate`);
             const pos = A(`${attr}Pos`);
@@ -188,7 +194,7 @@ class FGMFixtureViewer {
             gobos.push({
                 name: spin ? `${g.fn.name}` : (slot ? slot.name : g.set?.name || ''),
                 image,
-                spin: rotate ? (rotate.phys || (rotate.norm - 0.5) * 360) : spin,
+                spin: rotate ? this._spinOf(rotate, 360) : spin,
                 angle: pos ? pos.phys : 0
             });
         });
@@ -200,7 +206,7 @@ class FGMFixtureViewer {
             const facets = /(\d+)\W*(?:facet|fold|way|fach)/i.exec(name) || /(\d+)/.exec(name.replace(/prisma?\s*\d+/i, ''));
             prism = {
                 name, facets: Math.max(2, Math.min(8, Number(facets?.[1]) || 3)), linear: /linear/i.test(name),
-                spin: turn ? turn.phys || (turn.norm - 0.5) * 360 : 0, angle: pos ? pos.phys : 0
+                spin: turn ? this._spinOf(turn, 360) : 0, angle: pos ? pos.phys : 0
             };
         }
 
@@ -217,7 +223,7 @@ class FGMFixtureViewer {
         const A = (attr) => this._attr(fixture, read, attr);
         const { gobos, prism, soft } = this.opticsOf(fixture, read);
         const zoomA = A('Zoom');
-        const zoom = zoomA ? zoomA.norm : 0.5;
+        const zoom = zoomA ? this.wideness(zoomA) : 0.5;
 
         const pan = A('Pan');
         const tilt = A('Tilt');

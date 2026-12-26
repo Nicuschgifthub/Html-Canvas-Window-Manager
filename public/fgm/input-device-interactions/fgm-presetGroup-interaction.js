@@ -3,7 +3,7 @@ class FGMPresetGroupInteraction {
     static window = null;
 
     static async openPersistentMenu(menuData, targetObj) {
-        const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition(1);
+        const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition();
 
         this.field = new HCWPresetField(menuData.label || "Settings");
         this.window = new HCWWindow()

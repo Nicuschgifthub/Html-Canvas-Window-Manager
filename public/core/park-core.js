@@ -121,12 +121,13 @@ class ParkCore {
         all[fid] = Object.fromEntries(values.map(v => [v.channelKey, { attribute: v.attribute, fnIndex: v.fnIndex, raw: v.raw }]));
     }
 
-    _patchChanged({ previousFid, updated } = {}) {
+    _patchChanged({ names } = {}) {
         const all = this._all();
         let changed = false;
-        if (previousFid !== undefined && previousFid !== updated && all[previousFid]) {
-            all[updated] = all[previousFid];
-            delete all[previousFid];
+        if (names && Object.keys(all).some(fid => names.has(Number(fid)))) {
+            const moved = FixturePatch.renamedKeys(all, names);
+            Object.keys(all).forEach(fid => delete all[fid]);
+            Object.assign(all, moved);
             changed = true;
         }
         Object.keys(all).forEach(fid => {

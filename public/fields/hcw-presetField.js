@@ -222,7 +222,8 @@ class HCWPresetField extends HCWBaseField {
         } else if (interaction.type === 'mousemove') {
             const { mouseX, mouseY } = interaction;
 
-            if (this._potentialClick && Math.abs(mouseY - this._clickStartY) > 5) {
+            if (this._potentialClick) {
+                if (Math.abs(mouseY - this._clickStartY) <= HCWPresetField.TAP_SLOP) return;
                 this._potentialClick = false;
                 this._pressedIndex = -1;
             }
@@ -253,6 +254,8 @@ class HCWPresetField extends HCWBaseField {
             if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
         }
     }
+
+    static get TAP_SLOP() { return 12; }
 
     get holdTitleHeight() { return this.headerHeight; }
 

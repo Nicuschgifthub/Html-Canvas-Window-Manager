@@ -60,6 +60,66 @@ test('renumber and delete cues of a running sequence', () => {
     assert.equal(P.players.size, 0);
 });
 
+test('copy, move and delete cues of a running sequence', () => {
+    for (let i = 1; i <= 6; i++) store(1, i, `1 At ${i * 10}`);
+    const now = () => [dim(), player().cueNo, player().held, P.runtimeJSON()[1].nextNo];
+    P.goto(1, 4);
+    bench.run('Move Cue 3 Thru 6 At 4');
+    assert.deepEqual([now(), Sequences.get(1).cues.map(c => c.no)], [[40, 5, false, 6], [1, 2, 4, 5, 6, 7]], 'the running cue keeps running');
+    bench.run('Move Cue 5 At 1.5');
+    assert.deepEqual(now(), [40, 1.5, false, 2]);
+    bench.run('Copy Cue 1.5 At 1.7');
+    assert.deepEqual(now(), [40, 1.5, false, 1.7]);
+    bench.run('Move Cue 1.5 At 3 Seq 2');
+    assert.deepEqual([now(), Sequences.get(2).cues[0].no], [[40, 1.5, true, 1.7], 3], 'in another sequence: the look is held');
+    bench.run('Copy Cue 2 At 1.5');
+    assert.deepEqual(now().slice(0, 3), [40, 1.5, true], 'a copy in its place does not change the stage');
+    P.go(1);
+    assert.deepEqual(now(), [20, 1.5, false, 1.7]);
+    bench.run('Delete Cue 1 Thru 6');
+    assert.deepEqual(now(), [20, 1.5, true, 7]);
+    P.go(1);
+    assert.deepEqual(now(), [60, 7, false, null]);
+});
+
+test('editing the list starts nothing', () => {
+    const cues = () => { ['Full', 'At 50', 'At 20', 'At 80'].forEach((level, i) => store(1, i + 1, `1 ${level}`, i === 2 ? { trig: 'follow' } : null)); };
+    const running = (ms = 1000) => { bench.wait(ms); return [dim(), player().cueNo]; };
+    cues();
+    bench.run('Seq 1 Go'); bench.wait(5000);
+    Sequences.updateCue(1, 2, { trig: 'follow' });
+    assert.deepEqual(running(), [100, 1], 'the next cue is on Follow now');
+    Sequences.updateCue(1, 2, { trig: 'go' });
+    bench.run('Delete Cue 2');
+    assert.deepEqual(running(), [100, 1], 'the Go cue in between is gone');
+    bench.run('Move Cue 3 At 9'); bench.run('Copy Cue 9 At 2');
+    assert.deepEqual(running(), [100, 1], 'a Follow cue comes in');
+    P.pause(1); bench.wait(3000);
+    Sequences.updateCue(1, 2, { delay: 1 });
+    P.pause(1);
+    assert.deepEqual(running(), [100, 1]);
+    bench.run('Seq 1 Goto 1');
+    assert.deepEqual(running(), [20, 2], 'the next time it follows');
+
+    cues();
+    Sequences.updateCue(1, 2, { trig: 'follow' }); Sequences.updateCue(1, 1, { delay: 5 });
+    bench.run('Seq 1 Goto 1'); bench.wait(2000);
+    bench.run('Copy Cue 4 At 7');
+    assert.deepEqual(running(), [100, 1]);
+    bench.run('Delete Cue 2');
+    assert.deepEqual(running(), [100, 1]);
+    assert.deepEqual(running(1100), [20, 3], 'what is waiting goes on waiting');
+});
+
+test('everything off at once', () => {
+    store(1, 1, '1 Full'); store(2, 1, '2 Full'); store(3, 1, '3 Full');
+    ['Seq 1 Go', 'Seq 2 Go'].forEach(line => bench.run(line));
+    assert.equal(bench.run('Off All'), '2 sequences off');
+    bench.wait(3000);
+    assert.deepEqual([dim(1), dim(2), P.players.size], [0, 0, 0]);
+    assert.equal(bench.error('Off All'), 'No sequence is on');
+});
+
 test('new timing counts from the next Go', () => {
     store(1, 1, '1 Full'); store(1, 2, '1 At 0');
     P.goto(1, 1);

@@ -323,8 +323,7 @@ class FGMMapping {
                 break;
 
             case this.TYPES.POOL: {
-                const count = Math.max(30, Math.ceil((FGMPools.highestSlot(a.pool) + 10) / 10) * 10);
-                for (let slot = 1; slot <= count; slot++) {
+                for (const slot of FGMPools.shownSlots(a.pool)) {
                     const item = FGMPools.getSlot(a.pool, slot);
                     const preset = new HCWPreset(FGMPools.slotLabel(a.pool, item, slot));
                     if (Pools.isSequencePool(a.pool)) preset.setProgress(FGMSequences.tileProgress(slot));
@@ -567,7 +566,19 @@ class FGMMapping {
         };
     }
 
+    static _flashing = new WeakMap();
+
+    static _flash(field, slot) {
+        const held = this._flashing.get(field);
+        if (held !== undefined) ConsoleLink.command(`Seq ${held} Flash off`);
+        this._flashing.delete(field);
+        if (slot === null) return;
+        this._flashing.set(field, slot);
+        ConsoleLink.command(`Seq ${slot} Flash on`);
+    }
+
     static faderButton(field, key, down) {
+        if (key === 'flash' && !down) { this._flash(field, null); return; }
         const a = this.get(field.getLocationId());
         if (!a) return;
         if (a.type === this.TYPES.GRAND_MASTER) {
@@ -583,7 +594,7 @@ class FGMMapping {
             return;
         }
         if (a.type !== this.TYPES.EXECUTOR) return;
-        if (key === 'flash') ConsoleLink.command(`Seq ${a.slot} Flash ${down ? 'on' : 'off'}`);
+        if (key === 'flash') this._flash(field, a.slot);
         else if (key === 'title') { if (!down) FGMSequences.openModal({ slot: a.slot }); }
         else if (down) ConsoleLink.command(`Seq ${a.slot} ${key[0].toUpperCase()}${key.slice(1)}`);
     }
@@ -609,7 +620,7 @@ class FGMMapping {
 
     static refreshAll(rebuildPresets = true) {
         if (typeof HCWDB === 'undefined') return;
-        HCWRender.together(() => HCWDB.getWindows().forEach(win => {
+        HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
             if (!field || !this.isAssignable(field)) return;
             try {
@@ -617,16 +628,18 @@ class FGMMapping {
             } catch (e) {
                 console.error(`Mapping feedback for ${field.getLocationId()} failed:`, e);
             }
-        }));
+        });
+        HCWRender.updateFrame();
     }
 
     static _refreshPools(which) {
-        HCWRender.together(() => HCWDB.getWindows().forEach(win => {
+        HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
             if (!field || !this.isAssignable(field)) return;
             const a = this.get(field.getLocationId());
             if (a && a.type === this.TYPES.POOL && which(a.pool)) this.refreshField(field, true);
-        }));
+        });
+        HCWRender.updateFrame();
     }
 
     static refreshEffectPools() {
@@ -635,6 +648,28 @@ class FGMMapping {
 
     static refreshSequencePools() {
         this._refreshPools(pool => Pools.isSequencePool(pool));
+    }
+
+    static _colorOnStage(field) {
+        const light = Programmer.getSelectedFixtures().find(f => ColorMix.systemOf(f) === 'add');
+        if (!light) return null;
+        const byte = (norm) => Math.round(Math.max(0, Math.min(1, norm)) * 255);
+        const level = (...attributes) => {
+            const attribute = attributes.find(a => light.hasAttribute(a));
+            return attribute ? Programmer.getAttributeState(attribute, [light.ref], this._outputRaw)?.norm || 0 : 0;
+        };
+        const extra = { white: byte(level('ColorAdd_W')), amber: byte(level('ColorAdd_A', 'ColorAdd_RY')), uv: byte(level('ColorAdd_UV')) };
+
+        const mode = EffectsStore.colorMode();
+        const { r, g, b } = field.getColors();
+        const shown = ColorMix.levels(light, { r: r / 255, g: g / 255, b: b / 255 }, mode);
+        if (Object.entries(shown).every(([attribute, norm]) => Math.abs(level(attribute) - norm) < 0.006)) return extra;
+
+        const { ADDITIVE } = ColorMix;
+        const color = mode === 'direct'
+            ? { r: level(...ADDITIVE.r), g: level(...ADDITIVE.g), b: level(...ADDITIVE.b) }
+            : ColorMix.colorOf(light, (ch) => this._outputRaw(light, ch));
+        return { r: byte(color.r), g: byte(color.g), b: byte(color.b), ...extra };
     }
 
     static refreshField(field, rebuildPresets = false) {
@@ -670,21 +705,8 @@ class FGMMapping {
             }
             case this.TYPES.COLOR: {
                 if (dragging) break;
-                const r = Programmer.getAttributeState('ColorAdd_R', null, this._outputRaw);
-                const g = Programmer.getAttributeState('ColorAdd_G', null, this._outputRaw);
-                const b = Programmer.getAttributeState('ColorAdd_B', null, this._outputRaw);
-                const extra = (attribute) => {
-                    const state = Programmer.getAttributeState(attribute, null, this._outputRaw);
-                    return state ? Math.round(state.norm * 255) : 0;
-                };
-                if (r && g && b && typeof field.setColor === 'function') {
-                    field.setColor({
-                        r: Math.round(r.norm * 255), g: Math.round(g.norm * 255), b: Math.round(b.norm * 255),
-                        white: extra('ColorAdd_W'), amber: extra('ColorAdd_A'), uv: extra('ColorAdd_UV')
-                    });
-                } else if (!r && !g && !b) {
-                    this._showControlValue(field);
-                }
+                const color = typeof field.setColor === 'function' ? this._colorOnStage(field) : null;
+                if (color) field.setColor(color); else this._showControlValue(field);
                 break;
             }
             case this.TYPES.WHEEL: {

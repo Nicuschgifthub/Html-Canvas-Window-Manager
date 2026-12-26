@@ -50,6 +50,8 @@ class HCWColorMapField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.COLOR_MAP_INPUT;
     }
 
+    get holdTitleHeight() { return 26; }
+
     getH_DMX() { return Math.round(this.h * 255); }
     getS_DMX() { return Math.round(this.s * 255); }
     getV_DMX() { return Math.round(this.v * 255); }
@@ -78,7 +80,7 @@ class HCWColorMapField extends HCWBaseField {
         const g = colorDmx.g !== undefined ? colorDmx.g : current.g;
         const b = colorDmx.b !== undefined ? colorDmx.b : current.b;
 
-        this._rgbToHsv(r, g, b);
+        if (r !== current.r || g !== current.g || b !== current.b) this._rgbToHsv(r, g, b);
 
         if (colorDmx.white !== undefined) this.extra.white = Math.max(0, Math.min(255, colorDmx.white));
         if (colorDmx.amber !== undefined) this.extra.amber = Math.max(0, Math.min(255, colorDmx.amber));

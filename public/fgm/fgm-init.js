@@ -15,6 +15,7 @@ class FGMLoadFiles {
             '/fgm/fgm-window-settings.js',
             '/fgm/fgm-modal.js',
             '/fgm/fgm-mapping.js',
+            '/fgm/fgm-messages.js',
             '/fgm/fgm-pools.js',
             '/fgm/fgm-audio-sync.js',
             '/fgm/fgm-fixture-sheet.js',

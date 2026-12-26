@@ -30,16 +30,27 @@ class EffectCurve {
         return (x >>> 0) / 4294967295;
     }
 
-    static order(index, count, wings = 1, blocks = 1, groups = 0) {
+    static place(index, count, wings = 1, blocks = 1, groups = 0) {
         if (groups > 0 && groups < count) { index %= groups; count = groups; }
         if (blocks > 1) { index = Math.floor(index / blocks); count = Math.ceil(count / blocks); }
-        if (count <= 1) return 0;
-        if (wings <= 1) return index / count;
-        const size = Math.ceil(count / wings);
-        const wing = Math.floor(index / size);
-        let pos = index % size;
-        if (wing % 2 === 1) pos = size - 1 - pos;
-        return size <= 1 ? 0 : pos / size;
+        if (count <= 1) return { step: 0, steps: 1 };
+        if (wings <= 1) return { step: index, steps: count };
+        const startOf = (wing) => Math.ceil(wing * count / wings);
+        const wing = Math.floor(index * wings / count);
+        return { step: wing % 2 === 1 ? startOf(wing + 1) - 1 - index : index - startOf(wing), steps: Math.ceil(count / wings) };
+    }
+
+    static order(...where) {
+        const { step, steps } = EffectCurve.place(...where);
+        return step / steps;
+    }
+
+    static placeOf(effect, index) {
+        return EffectCurve.place(EffectCurve.slotOf(effect, index), EffectCurve.slotCount(effect), effect.wings || 1, effect.blocks || 1, effect.groups || 0);
+    }
+
+    static stepCount(effect) {
+        return EffectCurve.placeOf(effect, 0).steps;
     }
 
     static slotOf(effect, index) {
@@ -62,7 +73,8 @@ class EffectCurve {
     }
 
     static phaseOf(effect, index, cycles) {
-        const offset = EffectCurve.order(EffectCurve.slotOf(effect, index), EffectCurve.slotCount(effect), effect.wings || 1, effect.blocks || 1, effect.groups || 0) * (effect.spread ?? 1);
+        const { step, steps } = EffectCurve.placeOf(effect, index);
+        const offset = step / steps * (effect.spread ?? 1);
         return cycles + (effect.phase || 0) - offset;
     }
 
@@ -121,8 +133,8 @@ class EffectCurve {
             const points = effect.lightPoints && effect.lightPoints[index];
             return points && points.length ? EffectCurve.evalPoints(points, p) : null;
         }
-        const seed = Math.floor(p) * 7919 + EffectCurve.slotOf(effect, index) * 104729 + String(effect.id || '').length;
-        return EffectCurve.value(effect, p, EffectCurve.slotCount(effect), seed);
+        const seed = Math.floor(p) * 7919 + EffectCurve.placeOf(effect, index).step * 104729 + String(effect.id || '').length;
+        return EffectCurve.value(effect, p, EffectCurve.stepCount(effect), seed);
     }
 
     static get TEMPLATES() {

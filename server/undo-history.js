@@ -37,10 +37,10 @@ class UndoHistory {
         if (msg.type !== 'call') return null;
         const labels = {
             'PatchManager.patch': 'Patch', 'PatchManager.updateFixture': 'Change fixture', 'PatchManager.removeFixture': 'Unpatch', 'PatchManager.clearPatch': 'Clear patch',
-            'PatchTools.swapType': 'Swap fixture type', 'PatchTools.clone': 'Clone lights', 'PatchTools.renumber': 'Renumber', 'PatchTools.copyData': 'Copy light data', 'PatchTools.setStage': 'Stage position', 'PatchTools.setPlaces': 'Move lights', 'PatchTools.lineUp': 'Stage position', 'PatchTools.importRig': 'Import stage plan',
+            'PatchTools.change': 'Change fixture', 'PatchTools.swapType': 'Swap fixture type', 'PatchTools.clone': 'Clone lights', 'PatchTools.renumber': 'Renumber', 'PatchTools.copyData': 'Copy light data', 'PatchTools.setStage': 'Stage position', 'PatchTools.setPlaces': 'Move lights', 'PatchTools.lineUp': 'Stage position', 'PatchTools.importRig': 'Import stage plan',
             'Effects.create': 'New effect', 'Effects.remove': 'Delete effect',
             'Sequences.create': 'New sequence', 'Sequences.remove': 'Delete sequence', 'Sequences.update': 'Change sequence',
-            'Sequences.storeCue': 'Store cue', 'Sequences.removeCue': 'Delete cue', 'Sequences.updateCue': 'Change cue',
+            'Sequences.storeCue': 'Store cue', 'Sequences.removeCue': 'Delete cue', 'Sequences.updateCue': 'Change cue', 'Sequences.copyCues': 'Copy cue', 'Sequences.moveCues': 'Move cue',
             'Pools.store': 'Store preset', 'Pools.setLabel': 'Label',
             'Scenery.add': 'New stage object', 'Scenery.copy': 'Copy stage object', 'Scenery.remove': 'Delete stage object',
             'Park.hold': 'Park', 'Park.release': 'Unpark'
@@ -54,17 +54,21 @@ class UndoHistory {
         return { key: moving ? [name, ...(msg.target === 'Programmer' ? about.slice(0, 1) : about), ...fields].join(' ') : `${name}#${msg.id}`, label: labels[name] || byTarget[msg.target] || name, moving };
     }
 
-    record(before, after, values, action) {
+    record(before, after, values, action, moves = []) {
         const step = { key: action ? action.key : null, label: action ? action.label : 'Change', moving: !!(action && action.moving), at: Date.now(), memory: {}, patch: null, cues: CueTexts.pairs(before.cues, after.cues) };
         UndoHistory.MEMORY_KEYS.forEach(k => {
             if (before.memory[k] !== after.memory[k]) step.memory[k] = [before.memory[k], after.memory[k]];
         });
-        if (before.patch !== after.patch) step.patch = [before.patch, after.patch];
+        if (before.patch !== after.patch) {
+            step.patch = [before.patch, after.patch];
+            step.types = UndoHistory._typesOf(step.patch, before.typeList, after.typeList);
+        }
         if (!values.length && !step.patch && !step.cues && !Object.keys(step.memory).length) return;
         step.values = new Map(values.map(([key, a, b]) => [key, [a, b]]));
+        step.moves = moves;
         step.selection = [before.selection, after.selection];
 
-        step.beside = step.cues ? UndoHistory._beside(before.memory, after.memory) : [];
+        step.beside = step.cues || step.patch ? UndoHistory._beside(before.memory, after.memory) : [];
 
         const last = this.done[this.done.length - 1];
         if (last && last.moving && step.moving && last.key === step.key && step.at - last.at < UndoHistory.PAUSE_MS) {
@@ -73,6 +77,11 @@ class UndoHistory {
             return;
         }
         this._add(step);
+    }
+
+    static _typesOf(patches, ...lists) {
+        const keys = new Set(patches.flatMap(text => JSON.parse(text).map(entry => entry.typeKey)));
+        return Object.fromEntries([...keys].map(key => [key, lists.map(list => list?.[key]).find(Boolean)]).filter(([, type]) => type));
     }
 
     _add(step) {
@@ -123,7 +132,11 @@ class UndoHistory {
             last.cues = last.cues || {};
             Object.entries(step.cues).forEach(([slot, [a, b]]) => { last.cues[slot] = [slot in last.cues ? last.cues[slot][0] : a, b]; });
         }
-        if (step.patch) last.patch = [last.patch ? last.patch[0] : step.patch[0], step.patch[1]];
+        last.moves = [...last.moves, ...step.moves];
+        if (step.patch) {
+            last.patch = [last.patch ? last.patch[0] : step.patch[0], step.patch[1]];
+            last.types = { ...step.types, ...last.types };
+        }
         last.selection[1] = step.selection[1];
         last.at = step.at;
     }

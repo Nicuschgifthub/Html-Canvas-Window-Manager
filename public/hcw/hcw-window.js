@@ -180,13 +180,10 @@ class HCWWindow {
     static resolveCollisions(activeWindow) {
         if (!activeWindow || activeWindow.hidden) return true;
 
-        if (typeof HCWGridSnap !== 'undefined' && typeof HCWGridSnap.updateWindows === 'function') {
-            HCWGridSnap.updateWindows();
-        }
-
         const area = HCWWindow._area();
         const start = activeWindow._dragStart || null;
         activeWindow._dragStart = null;
+        if (start) HCWGridSnap.snapWindow(activeWindow, start.kind);
 
         HCWWindow._keepOnScreen(activeWindow, area, start && start.kind === 'resize' ? start : null);
 
@@ -230,10 +227,10 @@ class HCWWindow {
             if (w.x + w.sx > area.w) w.sx = Math.max(minSx, gx, Math.floor((area.w - w.x) / gx) * gx);
             if (w.y + w.sy > area.h) w.sy = Math.max(minSy, gy, Math.floor((area.h - w.y) / gy) * gy);
         }
-        const maxX = Math.max(0, Math.floor((area.w - w.sx) / gx) * gx);
-        const maxY = Math.max(0, Math.floor((area.h - w.sy) / gy) * gy);
-        w.x = Math.min(Math.max(0, w.x), maxX);
-        w.y = Math.min(Math.max(0, w.y), maxY);
+        if (w.x + w.sx > area.w) w.x = Math.floor((area.w - w.sx) / gx) * gx;
+        if (w.y + w.sy > area.h) w.y = Math.floor((area.h - w.sy) / gy) * gy;
+        w.x = Math.max(0, w.x);
+        w.y = Math.max(0, w.y);
         HCWWindow._recalc(w);
     }
 

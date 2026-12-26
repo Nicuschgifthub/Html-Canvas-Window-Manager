@@ -2,7 +2,7 @@ class FGMEvents {
     static backgroundClicked(data) {
         console.log("BG click");
 
-        if (typeof FGMPools !== 'undefined' && FGMPools.armed) FGMPools.disarm();
+        if (typeof FGMPools !== 'undefined' && FGMPools.cancelsHere) FGMPools.disarm();
 
         if (GlobalInterrupter.hasEventWaiting(GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED)) {
             GlobalInterrupter.resolveEvent(GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED, data);
@@ -20,10 +20,12 @@ class FGMEvents {
             return;
         }
 
-        FGMWindowManager.createNewWindowByUserInput(data);
+        if (FGMShowHandler.isModalOpen()) this.backgroundClicked(data);
+        else FGMWindowManager.createNewWindowByUserInput(data);
     }
 
     static onRenderUpdate() {
+        FGMMessages.update();
     }
 
     static onWindowChange(type, data = {}) {

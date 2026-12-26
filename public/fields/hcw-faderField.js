@@ -42,6 +42,8 @@ class HCWFaderField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.FADER;
     }
 
+    get holdTitleHeight() { return 26; }
+
     getDMX() {
         return Math.round(this.value * 255);
     }
@@ -119,9 +121,7 @@ class HCWFaderField extends HCWBaseField {
             }
         }
         else if (interaction.type === 'scroll') {
-            const step = 0.04;
-            const direction = interaction.deltaY > 0 ? -1 : 1;
-            this.setFloat(this.value + (step * direction));
+            if (interaction.notches) this.setFloat(this.value - 0.04 * interaction.notches);
         }
     }
 

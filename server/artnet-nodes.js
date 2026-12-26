@@ -190,8 +190,9 @@ class ArtNetNodes {
         } else if (op === OP.POLL_REPLY && m.length >= 207) {
             const reply = ArtNetNodes.parsePollReply(m);
             reply.from = rinfo.address;
+            if (reply.ip === '0.0.0.0') reply.ip = rinfo.address;
             reply.seenAt = Date.now();
-            const key = `${reply.ip}|${reply.bindIndex}`;
+            const key = [reply.ip, reply.mac, reply.bindIndex, ...(reply.bindIndex ? [] : [reply.net, reply.sub])].join('|');
             const before = this.binds.get(key);
             this.binds.set(key, reply);
             if (!before || JSON.stringify({ ...before, seenAt: 0 }) !== JSON.stringify({ ...reply, seenAt: 0 })) this._changed();
@@ -212,7 +213,11 @@ class ArtNetNodes {
     list() {
         const now = Date.now();
         const nodes = new Map();
-        [...this.binds.values()].sort((a, b) => a.bindIndex - b.bindIndex).forEach(b => {
+        const binds = [...this.binds.values()];
+        const newest = new Map();
+        binds.forEach(b => { const key = `${b.ip}|${b.mac}`; newest.set(key, Math.max(b.seenAt, newest.get(key) || 0)); });
+        const current = (b) => b.bindIndex || newest.get(`${b.ip}|${b.mac}`) - b.seenAt < OFFLINE_MS;
+        binds.filter(current).sort((a, b) => a.bindIndex - b.bindIndex || a.net - b.net || a.sub - b.sub).forEach(b => {
             const key = `${b.ip}|${b.mac}`;
             if (!nodes.has(key)) {
                 nodes.set(key, {

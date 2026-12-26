@@ -104,6 +104,60 @@ test('Clear, stored cues and deleted presets', async () => {
     a.type('Clear'); a.type('Clear');
 });
 
+test('a preset that moves or goes away', async () => {
+    const red = () => { server.engine._render(Date.now()); const { universe, address } = PatchManager.getFixture(201); return Math.round((server.engine.universes.get(universe)?.[address] ?? 0) / 2.55); };
+    const clear = () => { a.type('Clear'); a.type('Clear'); };
+    const phaser = () => Effects.list()[0].steps;
+    const linked = () => Programmer._values.get(201).values().next().value.src?.slot;
+    a.type('201 Red At 90'); a.type('Store Color 21 "Hot"'); clear();
+    a.type('201 Red At 10'); a.type('Store Color 22 "Cold"'); clear();
+    a.type('201 Color 21'); a.type('Store Seq 21 Cue 1'); clear();
+    a.call('Effects', 'createPhaser', [{ pool: T.COLOR, slot: 21 }, { pool: T.COLOR, slot: 22 }], [201], { bpm: 1 });
+    a.type('Store Seq 22 Cue 1'); a.type('201 Color 21');
+    await nap();
+
+    a.type('Move Color 21 At 30');
+    assert.deepEqual([linked(), phaser()[0].slot, Sequences.getCue(22, 1).effects[0].def.steps[0].slot], [30, 30, 30]);
+    a.type('Undo');
+    assert.deepEqual([linked(), phaser()[0].slot, Sequences.getCue(22, 1).effects[0].def.steps[0].slot], [21, 21, 21]);
+    a.call('Effects', 'releaseAll'); clear();
+
+    a.type('Seq 21 Go'); a.type('201 Red At 40'); a.type('Store Color 21 Overwrite'); clear();
+    assert.equal(red(), 40);
+    a.type('Delete Color 21');
+    a.type('Seq 21 Cue 1');
+    assert.equal(red(), 40, 'the last look, not the one of the day it was stored');
+    assert.equal(EffectsStore.stepLabel(phaser()[0]), 'Hot, 1 light');
+    a.type('201 Red At 60');
+    assert.equal(a.type('Update'), 'Updated Seq 21 cue 1');
+    clear();
+    assert.equal(red(), 60);
+    a.type('Undo'); a.type('Undo'); a.type('Undo'); a.type('Undo');
+    a.type('Undo'); a.type('Undo');
+    assert.equal(Pools.getSlot(T.COLOR, 21)?.name, 'Hot');
+    assert.equal(phaser()[0].slot, 21);
+    a.type('Seq 21 Release'); a.call('Effects', 'remove', Effects.list()[0].id);
+    clear();
+});
+
+test('a moved sequence takes its windows along', async () => {
+    const field = (sequenceSlot) => ({ className: 'HCWSequenceEditorField', sequenceSlot, address: { locationId: null } });
+    const slots = () => Object.values(server.store.getShowFile().pages.content).flat().filter(w => w.id >= 5001 && w.id <= 5003).map(w => w.contextfield.sequenceSlot);
+    a.call('Show', 'changeWindows', { windows: [31, 32, 33].map((slot, i) => ({ id: 5001 + i, pageId: 3, x: 0, y: 0, sx: 300, sy: 300, contextfield: field(slot) })), added: [5001, 5002, 5003], removed: [] });
+    a.type('103 At 30'); a.type('Store Seq 31 Cue 1'); a.type('103 At 50'); a.type('Store Seq 32 Cue 1'); a.type('Clear'); a.type('Clear');
+    a.type('Seq 31 Go'); a.type('Seq 31 Off'); server.engine.playback.players.delete(31);
+    await nap();
+    a.type('Move Seq 31 At 32');
+    await nap();
+    assert.deepEqual([slots(), server.engine.playback.current()], [[32, 31, 33], 32]);
+    assert.deepEqual(Object.values(b.last('pages')).flat().filter(w => w.id === 5001).map(w => w.contextfield.sequenceSlot), [32]);
+    a.type('Undo');
+    assert.deepEqual([slots(), server.engine.playback.current()], [[31, 32, 33], 31]);
+    a.type('Redo');
+    assert.deepEqual(slots(), [32, 31, 33]);
+    a.type('Undo');
+});
+
 test('the last cue of a running sequence', () => {
     const player = () => server.engine.playback.players.get(3);
     const { goAt } = player();
@@ -115,6 +169,41 @@ test('the last cue of a running sequence', () => {
     assert.deepEqual([player(), stage(101)], [undefined, 0]);
     a.type('Undo');
     assert.equal(stage(101), 70);
+});
+
+test('moved cues of a running sequence', () => {
+    const player = (slot = 7) => { const p = server.engine.playback.players.get(slot); return p && [p.cueNo, p.held, stage(103)]; };
+    a.type('Clear'); a.type('Clear');
+    for (let i = 1; i <= 4; i++) { a.type(`103 At ${i * 20}`); a.type(`Store Seq 7 Cue ${i}`); }
+    a.type('Clear'); a.type('Clear');
+    a.type('Seq 7 Cue 3');
+    assert.deepEqual(player(), [3, false, 60]);
+    a.type('Move Cue 2 Thru 4 At 3 Seq 7');
+    assert.deepEqual(player(), [4, false, 60]);
+    a.type('Undo');
+    assert.deepEqual([player(), Sequences.get(7).cues.map(c => c.name)], [[3, false, 60], ['Cue 1', 'Cue 2', 'Cue 3', 'Cue 4']], 'it is still the same cue');
+    a.type('Redo');
+    assert.deepEqual(player(), [4, false, 60]);
+    a.type('Undo');
+    a.call('Sequences', 'updateCue', 7, 3, { no: 9 });
+    a.type('Undo');
+    assert.deepEqual(player(), [3, false, 60]);
+
+    a.call('Sequences', 'moveCues', 7, 3, 3, 1, 8);
+    assert.deepEqual([player(), steps().at(-1)], [[3, true, 60], 'Move cue']);
+    a.type('Undo');
+    assert.deepEqual([player(), Sequences.get(8)], [[3, false, 60], null]);
+    a.type('Blind Seq 7 Cue 2');
+    a.type('Move Cue 2 Thru 4 At 3 Seq 7');
+    assert.equal(Programmer.blindCue.no, 3);
+    a.type('Undo');
+    assert.equal(Programmer.blindCue.no, 2);
+    a.type('Blind Off');
+    a.type('Delete Cue 2 Thru 4 Seq 7');
+    assert.deepEqual([player(), Sequences.get(7).cues.length], [[3, true, 60], 1]);
+    a.type('Undo');
+    assert.deepEqual([player(), Sequences.get(7).cues.length], [[3, false, 60], 4]);
+    a.type('Seq 7 Release'); a.type('Delete Seq 7');
 });
 
 test('a running sequence comes back with its fader', () => {
@@ -256,4 +345,41 @@ test('a screen that goes away', async () => {
     a.emit('close');
     assert.equal(server.engine.playback.runtimeJSON()[5].flash, false);
     assert.equal(b.call('Console', 'nope').ok, false, 'a wrong call is refused');
+});
+
+test('many lights are one step, and Unpatch comes back without its type', () => {
+    server.history.clear();
+    const type = GenericTypes.create('Strobe'), typeKey = PatchManager.addType(type);
+    PatchManager.patch({ typeKey, fid: 501, count: 20, universe: null });
+    server._flush();
+    server.history.clear();
+    const fids = Array.from({ length: 20 }, (_, i) => 501 + i);
+    b.call('PatchTools', 'change', fids, { invertPan: true, invertTilt: false, fid: 1 });
+    assert.deepEqual(steps(), ['Change fixture']);
+    const inverted = () => fids.filter(fid => PatchManager.getFixture(fid)?.invertPan).length;
+    assert.equal(inverted(), 20);
+    b.type('Undo');
+    assert.equal(inverted(), 0);
+
+    b.call('PatchManager', 'removeFixture', 501);
+    PatchTools.change(fids, {});
+    fids.slice(1).forEach(fid => b.call('PatchManager', 'removeFixture', fid));
+    assert.equal(b.call('PatchManager', 'removeType', typeKey).result, true);
+    assert.equal(PatchManager.getType(typeKey), null);
+    b.type('Undo');
+    assert.ok(PatchManager.getFixture(520));
+    assert.equal(PatchManager.getType(typeKey).name, type.name);
+    fids.slice(1).forEach(() => b.type('Undo'));
+    assert.equal(PatchManager.getAllFixtures().filter(f => f.typeKey === typeKey).length, 20);
+
+    b.call('PatchManager', 'clearPatch');
+    b.call('PatchManager', 'removeType', typeKey);
+    const other = GenericTypes.create('Strobe');
+    other.modes.pop();
+    assert.equal(PatchManager.addType(other), typeKey);
+    PatchManager.patch({ typeKey, fid: 900, count: 1, universe: null });
+    server._flush();
+    server.history.done.pop();
+    b.type('Undo');
+    assert.equal(PatchManager.getFixture(501).type.modes.length, type.modes.length, 'its own type, not the new one with the same name');
 });

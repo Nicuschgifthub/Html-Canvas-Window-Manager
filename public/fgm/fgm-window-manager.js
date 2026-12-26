@@ -154,62 +154,55 @@ class FGMWindowManager {
             .setContextField(newContext);
     }
 
-    static async createNewWindowByUserInput(data) {
+    static async _askWindowType(data) {
         const { x, y, sx, sy } = HCWGridSnap.snapBox(data);
-        const currentPageCursor = FGMShowHandler.getPageCursor();
+        const menuWindow = this.buildWindowAddMenu().setPosition(x, y).setSize(sx, sy);
 
         FGMShowHandler.setPageEmpty();
-
-        const menuWindow = this.buildWindowAddMenu();
-        menuWindow.setPosition(x, y);
-        menuWindow.setSize(sx, sy);
-
         HCWDB.addWindowAndResolveCollisions(menuWindow);
-
-        const { GlobalActionType, resolvedAction } = await GlobalInterrupter.waitForSome(
-            GLOBAL_TYPES.ACTIONS.PRESET_PRESS,
-            GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED,
-            GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG,
-            GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED
-        );
-
-        HCWDB.removeWindowByWindowId(menuWindow.getId());
-
-        if (GlobalActionType == GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG) {
-            this.createNewWindowByUserInput(resolvedAction);
-            return;
+        try {
+            while (true) {
+                const { GlobalActionType, resolvedAction } = await GlobalInterrupter.waitForSome(
+                    GLOBAL_TYPES.ACTIONS.PRESET_PRESS,
+                    GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED,
+                    GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG,
+                    GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED
+                );
+                if (GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG) return { again: resolvedAction };
+                if (GlobalActionType !== GLOBAL_TYPES.ACTIONS.PRESET_PRESS) return {};
+                const type = resolvedAction.presetData?._contextAdd;
+                if (type) return { type, box: { x, y, sx, sy } };
+                FGMEvents.onAction(GlobalActionType, resolvedAction);
+            }
+        } finally {
+            HCWDB.removeWindowByWindowId(menuWindow.getId());
         }
+    }
 
-        if (GlobalActionType !== GLOBAL_TYPES.ACTIONS.PRESET_PRESS) {
+    static async createNewWindowByUserInput(data) {
+        try {
+            let answer = { again: data };
+            while (answer.again) answer = await this._askWindowType(answer.again);
+            if (answer.type) this._addWindow(answer.type, answer.box);
+        } finally {
             FGMShowHandler.setPageCursor();
-            return;
+        }
+    }
+
+    static _addWindow(type, { x, y, sx, sy }) {
+        const page = FGMShowHandler.getPageCursor();
+        const newWindow = this.getNewContext(type, HCWDB.generateNextWindowId(), HCWDB.generateNextLocationId());
+
+        const old = HCWDB.getWindowById(newWindow.getId());
+        if (old) {
+            if (old.getPageId() !== newWindow.getPageId() || old.getPageId() !== page) FGMMessages.say(`${old.getContextField().getLabel()} moved here from ${FGMShowHandler.pageName(old.getPageId())}`);
+            HCWDB.removeWindowByWindowId(old.getId());
         }
 
-        const locationId = HCWDB.generateNextLocationId();
-        const windowId = HCWDB.generateNextWindowId();
-
-        const newWindow = this.getNewContext(resolvedAction.presetData._contextAdd, windowId, locationId);
-
-        const existWindow = HCWDB.getWindowById(newWindow.getId());
-
-        if (existWindow) {
-            console.log("Window removed as new same window created");
-            HCWDB.removeWindowByWindowId(existWindow.getId());
-        }
-
-        const existContext = HCWDB.getContextFieldByLocationId(newWindow.getContextField().getLocationId());
-
-        if (existContext) {
-            console.log("Context removed as new same context created");
-            HCWDB.removeWindowByLocationId(existContext.getLocationId());
-        }
-
-        if (newWindow.getPageId() == null) newWindow.setPageId(currentPageCursor);
-        newWindow.setPosition(x, y);
-        newWindow.setSize(sx, sy);
-
-        HCWDB.addWindowAndResolveCollisions(newWindow);
-
+        if (newWindow.getPageId() !== GLOBAL_CORE.DEFS.PAGES.SHOW_ALWAYS) newWindow.setPageId(page);
+        newWindow.setPosition(x, y).setSize(sx, sy);
+        HCWGridSnap.snapWindow(newWindow);
+        HCWDB.addWindows([newWindow]);
         FGMShowHandler.setPageCursor();
         HCWWindow.resolveCollisions(newWindow);
     }

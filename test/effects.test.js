@@ -83,6 +83,24 @@ test('blocks and groups', () => {
     bench.clear();
 });
 
+test('a chase with Groups, Blocks or Wings always has a light on', () => {
+    const chase = EffectsStore.TEMPLATES.find(t => t.key === 'dimmer-chase').build()[0];
+    const refs = bench.generic('Dimmer', '16 bit', 901, 7).map(f => f.fid);
+    const looks = (extra) => {
+        bench.clear();
+        Effects.create([{ ...chase, ...extra }], refs, {});
+        const seen = [];
+        for (let i = 0; i < 100; i++) { bench.wait(25); seen.push(bench.outs(refs, 'Dimmer').map(v => (v > 0 ? 1 : 0)).join('')); }
+        return seen;
+    };
+    for (const extra of [{}, { groups: 4 }, { groups: 2 }, { blocks: 2 }, { wings: 2 }, { wings: 3 }]) {
+        const dark = looks(extra).filter(look => !look.includes('1')).length;
+        assert.ok(dark <= 2, `${JSON.stringify(extra)}: dark in ${dark} of 100 pictures`);
+    }
+    looks({ wings: 2 }).forEach(look => assert.equal(look, [...look].reverse().join(''), 'mirrored'));
+    bench.clear();
+});
+
 test('rainbow in the programmer and in a cue', () => {
     bench.run('11 At Full');
     effect({ attribute: 'Rainbow', bpm: 60 }, [11]);
@@ -227,4 +245,14 @@ test('programmer time', () => {
     bench.run('1 At 100');
     bench.near(bench.out(1, 'Dimmer'), [100]);
     bench.clear();
+});
+
+test('two screens that make an effect at the same time get two slots', () => {
+    bench.clear();
+    [...Effects.list()].forEach(e => Effects.remove(e.id));
+    const make = () => Effects.create([{ name: 'A', attribute: 'Dimmer' }, { name: 'A', attribute: 'Pan' }], [31], { preset: 4, running: false });
+    assert.deepEqual([make(), make()].map(list => list.map(e => e.preset)), [[4, 4], [1, 1]]);
+    const steps = [{ pool: T.POSITION, slot: 1 }, { pool: T.POSITION, slot: 2 }];
+    assert.deepEqual([4, 9].map(preset => Effects.createPhaser(steps, [], { preset })[0]).map(e => [e.preset, e.name]), [[2, 'Phaser 2'], [9, 'Phaser 9']]);
+    [...Effects.list()].forEach(e => Effects.remove(e.id));
 });

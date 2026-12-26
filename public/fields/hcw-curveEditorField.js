@@ -83,7 +83,7 @@ class HCWCurveEditorField extends HCWBaseField {
     _points() {
         const c = this._curve();
         if (!c || c.effect.wave === 'random') return null;
-        if (!c._points) c._points = EffectCurve.pointsForWave(c.effect, EffectCurve.slotCount(c.effect));
+        if (!c._points) c._points = EffectCurve.pointsForWave(c.effect, EffectCurve.stepCount(c.effect));
         return c._points;
     }
 
@@ -347,7 +347,7 @@ class HCWCurveEditorField extends HCWBaseField {
         const pts = c === this._curve() ? this._points() : null;
         if (pts) return EffectCurve.evalPoints(pts, p);
         const e = c.effect;
-        return EffectCurve.value(e, p, EffectCurve.slotCount(e));
+        return EffectCurve.value(e, p, EffectCurve.stepCount(e));
     }
 
     _renderCurve(ctx, g, c, dim) {

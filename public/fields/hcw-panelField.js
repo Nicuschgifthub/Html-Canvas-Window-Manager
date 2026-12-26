@@ -109,7 +109,6 @@ class HCWPanelField extends HCWBaseField {
             if (this._dialog) zone = 'dialog';
             const target = zone ? this._targetAt(i.mouseX, i.mouseY, zone) : null;
             this._drag = { y0: i.mouseY, zone, scroll0: this.scroll[zone] || 0, target, moved: false };
-            this._lastZone = zone === 'nav' ? 'nav' : 'content';
             this.updateFrame();
         } else if (i.type === 'mousemove') {
             const d = this._drag;
@@ -126,7 +125,7 @@ class HCWPanelField extends HCWBaseField {
             if (d && !d.moved && d.target) this._activate(d.target);
             this.updateFrame();
         } else if (i.type === 'scroll') {
-            const zone = this._lastZone || 'content';
+            const zone = this._zoneAt(i.mouseX, i.mouseY) === 'nav' ? 'nav' : 'content';
             this.scroll[zone] = Math.max(0, Math.min(this._maxScroll[zone], this.scroll[zone] + i.deltaY * 0.5));
             this.updateFrame();
         }

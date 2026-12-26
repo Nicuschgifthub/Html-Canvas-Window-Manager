@@ -144,7 +144,8 @@ class HCWFixtureViewerField extends HCWBaseField {
             if (cy + this.cardHeight < top || cy > y + sy) return;
             const state = ctl.stateOf(fixture);
             this._drawCard(ctx, state, cx, cy, cardW, this.cardHeight, now);
-            this.renderProps.cards.push({ x: cx, y: Math.max(cy, top), w: cardW, h: this.cardHeight, fid: fixture.fid });
+            const from = Math.max(cy, top);
+            this.renderProps.cards.push({ x: cx, y: from, w: cardW, h: cy + this.cardHeight - from, fid: fixture.fid });
         });
 
         ctx.restore();

@@ -36,6 +36,7 @@ class GDTFXml {
             }
             if (text[lt + 1] === '/') {
                 const end = text.indexOf('>', lt + 2);
+                if (end === -1) throw GDTFXml._cutOff();
                 const tag = text.slice(lt + 2, end).trim();
                 for (let s = stack.length - 1; s > 0; s--) {
                     if (stack[s].tag === tag) { stack.length = s; break; }
@@ -53,6 +54,7 @@ class GDTFXml {
                 else if (c === '>') break;
                 j++;
             }
+            if (j >= len) throw GDTFXml._cutOff();
             let inner = text.slice(lt + 1, j);
             const selfClosing = inner.endsWith('/');
             if (selfClosing) inner = inner.slice(0, -1);
@@ -66,8 +68,11 @@ class GDTFXml {
             i = j + 1;
         }
 
+        if (stack.length > 1) throw GDTFXml._cutOff();
         return root;
     }
+
+    static _cutOff() { return new Error('the file is not complete, its end is missing'); }
 
     static _addText(node, text) {
         if (text.trim()) node.text = (node.text || '') + text;

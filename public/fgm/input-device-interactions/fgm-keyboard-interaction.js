@@ -66,9 +66,10 @@ class FGMKeyboardInteractionSettings {
 class FGMKeyboardInteraction {
     static keyboardField = null;
     static keyboardWindow = null;
+    static get REPLACED() { return 'ACTION_KEYBOARD_REPLACED'; }
 
     static createKeyboard(settings) {
-        const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition(1);
+        const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition();
 
         const width = settings.sizeX || (settings.numpad ? Math.min(sx, 420) : sx);
         const height = settings.sizeY || sy;
@@ -96,6 +97,7 @@ class FGMKeyboardInteraction {
     static async openKeyboard(settingsInstance) {
         const settings = settingsInstance.getConfig();
 
+        await GlobalInterrupter.replaceWaiting(this.REPLACED);
         this.createKeyboard(settings);
 
         while (true) {
@@ -107,6 +109,7 @@ class FGMKeyboardInteraction {
                 GLOBAL_TYPES.ACTIONS.KEYBOARD_UPDATES.ARROW_LEFT_PRESSED,
                 GLOBAL_TYPES.ACTIONS.KEYBOARD_UPDATES.ARROW_RIGHT_PRESSED,
                 GLOBAL_TYPES.ACTIONS.KEYBOARD_UPDATES.SPACE_PRESSED,
+                this.REPLACED,
                 GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED,
                 GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG,
                 GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED
@@ -150,7 +153,8 @@ class FGMKeyboardInteraction {
                 continue;
             }
 
-            if (GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED ||
+            if (GlobalActionType === this.REPLACED ||
+                GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_CLICKED ||
                 GlobalActionType === GLOBAL_TYPES.ACTIONS.BACKGROUND_DRAG) {
                 settings.onCancel();
                 this.closeKeyboard();

@@ -1,3 +1,5 @@
+const Clock = require('./clock.js');
+
 class MacroRunner {
     constructor() {
         this._runs = new Map();
@@ -11,7 +13,7 @@ class MacroRunner {
         this._runs.clear();
     }
 
-    start(fids, name, now = Date.now()) {
+    start(fids, name, now = Clock.now()) {
         const wanted = String(name).trim().toLowerCase();
         let count = 0;
         FixturePatch.fidsOf(fids).forEach(fid => {
@@ -28,6 +30,10 @@ class MacroRunner {
             count++;
         });
         return count;
+    }
+
+    clean() {
+        this._runs.forEach((run, fid) => { if (!PatchManager.getFixture(fid)) this._runs.delete(fid); });
     }
 
     stop(fids) {

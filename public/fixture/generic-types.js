@@ -74,6 +74,7 @@ class GenericTypes {
 
     static _channels(def, letters) {
         let offset = 1;
+        const onlyWhite = !/\bR\b/.test(letters);
         return letters.split(' ').map(token => {
             const wide = token.endsWith('2');
             const attribute = GenericTypes.LETTERS[wide ? token.slice(0, -1) : token];
@@ -82,7 +83,7 @@ class GenericTypes {
             const moves = attribute === 'Pan' || attribute === 'Tilt';
             const geometry = attribute === 'Pan' ? 'Yoke' : attribute === 'Tilt' ? 'Head' : 'Beam';
             const [from, to] = attribute === 'Pan' ? [-270, 270] : attribute === 'Tilt' ? [-135, 135] : attribute === 'Zoom' ? [6, 50] : [0, 1];
-            const start = moves ? '128/1' : attribute === 'Zoom' ? '128/1' : /^ColorAdd_[RGB]$/.test(attribute) ? '255/1' : '0/1';
+            const start = moves ? '128/1' : attribute === 'Zoom' ? '128/1' : /^ColorAdd_[RGB]$/.test(attribute) || (onlyWhite && attribute.startsWith('ColorAdd_')) ? '255/1' : '0/1';
             const functions = attribute === 'Shutter1'
                 ? '<ChannelFunction Name="Open" Attribute="Shutter1" DMXFrom="0/1" Default="0/1"><ChannelSet Name="Open" DMXFrom="0/1"/></ChannelFunction>'
                     + '<ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="8/1" Default="8/1" PhysicalFrom="1" PhysicalTo="20"/>'

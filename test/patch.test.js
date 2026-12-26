@@ -96,6 +96,52 @@ test('renumber', () => {
     bench.clear();
 });
 
+test('everything follows the new numbers', () => {
+    const typeKey = PatchManager.addType(GenericTypes.create('LED'));
+    PatchManager.patch({ typeKey, modeName: 'Dim RGB', fid: 401, count: 5, universe: 30, address: 1 });
+    FixtureGrid.positions();
+    [401, 402, 403].forEach((fid, i) => FixtureGrid.move(fid, 60 - i, 9));
+    bench.run('401 At 30'); bench.run('402 At 60'); bench.run('405 At 100'); bench.run('Store Cue 1 Seq 41');
+    bench.run('401 + 405'); bench.run('Store Group 41'); bench.clear();
+    Sequences.updateCue(41, 1, { fade: 2 });
+
+    const step = (red, dark) => {
+        bench.run(`${red} Red At 100`); bench.run(`${dark} Red At 0`);
+        const made = EffectsStore.programmerStep();
+        bench.clear();
+        return made;
+    };
+    Effects.createPhaser([step(401, 402), step(402, 401)], [401, 402], { bpm: 60, curve: 'step' });
+    bench.run('Store Cue 1 Seq 42'); bench.clear();
+    Mapping.set('9.001', { type: 'attribute', attribute: 'Dimmer', fids: [401, 402] });
+    bench.show.memory.inputs = { 'midi/a/ch1/cc1': { type: 'attribute', attribute: 'Dimmer', fids: [401] } };
+    const wave = (fid) => {
+        const seen = new Set();
+        for (let i = 0; i < 24; i++) { bench.wait(50); seen.add(bench.out(fid, 'ColorAdd_R')[0]); }
+        return [...seen].sort((a, b) => a - b);
+    };
+
+    bench.run('Seq 42 Go');
+    PatchTools.clone([401], { fid: 410, data: true });
+    assert.deepEqual([401, 402, 410].map(wave), [[0, 100], [0, 100], [0, 100]]);
+
+    PatchManager.removeFixture(405);
+    bench.run('Seq 41 Go'); bench.wait(1000);
+    bench.near(bench.outs([401, 402], 'Dimmer'), [15, 30]);
+    bench.run('Renumber 401 Thru 404 At 402');
+    bench.near(bench.outs([402, 403, 405], 'Dimmer'), [15, 30, 0]);
+    bench.wait(1500);
+    bench.near(bench.outs([402, 403, 405], 'Dimmer'), [30, 60, 0]);
+    assert.deepEqual([402, 403].map(wave), [[0, 100], [0, 100]]);
+    assert.deepEqual([402, 403, 404].map(fid => FixtureGrid.get(fid)), [{ x: 60, y: 9 }, { x: 59, y: 9 }, { x: 58, y: 9 }]);
+    assert.deepEqual(Pools.getSlot(T.GROUP, 41).fids, [402, 410]);
+    assert.deepEqual(Mapping.get('9.001').fids, [402, 403]);
+    assert.deepEqual(bench.show.memory.inputs['midi/a/ch1/cc1'].fids, [402]);
+    PatchManager.updateFixture(402, { fid: 450 });
+    bench.near(bench.outs([450, 403], 'Dimmer'), [30, 60]);
+    bench.run('Seq 41 Off'); bench.run('Seq 42 Off'); bench.wait(3000);
+});
+
 test('own address for the second DMX input', () => {
     const xml = Bench.pixels('Two', [[0, 0], [0.1, 0]]).replace('<Break DMXBreak="1" DMXOffset="5"/>', '<Break DMXBreak="2" DMXOffset="1"/>');
     const key = PatchManager.addType(GDTFParser.parseDescription(xml));
@@ -123,6 +169,34 @@ test('stage positions', () => {
     assert.equal(PatchManager.getFixture(4).toJSON().stage, undefined);
 });
 
+test('only universes that exist', () => {
+    const { universe } = PatchManager.getFixture(1);
+    [{ universe: 70000 }, { universe: 'abc' }, { universe: -3 }, { address: 513 }, { fid: null }, { fid: 0 }].forEach(change => assert.throws(() => PatchManager.updateFixture(1, change), /has to be/));
+    assert.equal(PatchManager.getFixture(1).universe, universe);
+    assert.equal(PatchManager.patch({ typeKey: led, count: 1, universe: 40000, address: 1 }).fixtures.length, 0);
+    const result = PatchTools.importRig([{ fid: 901, name: 'Far', typeKey: led, modeName: 'RGB', universe: 70000, address: 1 }], { mode: 'merge' });
+    assert.deepEqual(result.unpatched, [901]);
+    assert.ok(PatchManager.getFixture(901).universe < 100);
+    PatchManager.removeFixture(901);
+});
+
+test('a new light type with a used name does not replace the old one', () => {
+    const type = (name, ...cells) => GDTFParser.parseDescription(Bench.pixels(name, cells, 'RGBW'));
+    const first = PatchManager.addType(type('Mac 250', [0, 0]));
+    PatchManager.patch({ typeKey: first, fid: 700, count: 1, universe: 30, address: 1 });
+    const before = JSON.stringify(PatchManager.getFixture(700).toJSON());
+    assert.equal(PatchManager.addType(type('Mac 250', [0, 0])), first, 'the same file again');
+    const second = PatchManager.addType(type('Mac 250', [0, 0], [1, 0]));
+    assert.notEqual(second, first);
+    assert.equal(PatchManager.getType(second).name, 'Mac 250 (2)');
+    assert.equal(PatchManager.addType(type('Mac 250', [0, 0], [1, 0])), second);
+    assert.equal(JSON.stringify(PatchManager.getFixture(700).toJSON()), before);
+    assert.notEqual(PatchManager.addType(type('Mac 250+', [0, 0])), first);
+    assert.equal(new Set(['灯光', 'свет', '***'].map(name => FixturePatchManager.typeKeyFor({ manufacturer: '', name }))).size, 3);
+    PatchManager.removeFixture(700);
+    assert.equal(PatchManager.addType(type('Mac 250', [0, 0], [1, 0], [2, 0])), first, 'an unused type may be replaced');
+});
+
 test('500 lights stay fast', () => {
     PatchManager.patch({ typeKey: led, modeName: 'RGB', count: 500, fid: 1001, universe: 40, address: 1 });
     const t = performance.now();
@@ -130,4 +204,34 @@ test('500 lights stay fast', () => {
     const ms = performance.now() - t;
     assert.ok(ms < 5000, `${Math.round(ms)} ms`);
     if (process.env.LOUD) console.log(`renumber 500: ${Math.round(ms)} ms`);
+});
+
+test('lights that reach over address 512', () => {
+    PatchManager.clearPatch();
+    const head = PatchManager.addType(GenericTypes.create('Moving Head')), dimmer = PatchManager.addType(GenericTypes.create('Dimmer'));
+    PatchManager.patch({ typeKey: dimmer, fid: 1, universe: 1, address: 510 });
+    assert.deepEqual(PatchTools.swapType([1], head).moved, [1]);
+    assert.deepEqual([PatchManager.getFixture(1).outside, PatchManager.getFixture(1).addressString], [0, '2.001']);
+    const f = PatchManager.updateFixture(1, { universe: 1, address: 511 });
+    assert.equal(f.outside, 9);
+    assert.match(f.outsideText, /9 channels are above 512/);
+    const report = PatchTools.importRig([{ fid: 5, typeKey: head, universe: 3, address: 509 }, { fid: 6, typeKey: head, universe: 4, address: 1 }]);
+    assert.deepEqual(report.outside, [5]);
+});
+
+test('lights with two DMX inputs do not overlap', () => {
+    PatchManager.clearPatch();
+    const channel = (a, dmxBreak, offset) => `<DMXChannel DMXBreak="${dmxBreak}" Offset="${offset}" Geometry="Base"><LogicalChannel Attribute="${a}"><ChannelFunction Name="${a}" Attribute="${a}" DMXFrom="0/1" Default="0/1"/></LogicalChannel></DMXChannel>`;
+    const typeKey = PatchManager.addType(GDTFParser.parseDescription('<GDTF DataVersion="1.2"><FixtureType Name="Two Plugs" ShortName="Two" Manufacturer="Test"><AttributeDefinitions><Attributes><Attribute Name="Dimmer" Feature="Dimmer.Dimmer"/><Attribute Name="ColorAdd_R" Feature="Color.RGB"/><Attribute Name="ColorAdd_G" Feature="Color.RGB"/></Attributes></AttributeDefinitions><Geometries><Geometry Name="Base"/></Geometries>'
+        + `<DMXModes><DMXMode Name="Std" Geometry="Base"><DMXChannels>${channel('Dimmer', 1, 1)}${channel('ColorAdd_R', 2, 1)}${channel('ColorAdd_G', 2, 2)}</DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>`));
+    const places = () => PatchManager.getAllFixtures().map(f => f.dmxInputs.map(i => `${i.universe}.${i.address}`).join(' '));
+    PatchManager.patch({ typeKey, count: 2, fid: 1, universe: 1, address: 1 });
+    PatchTools.clone([1], { count: 1 });
+    assert.deepEqual(places(), ['1.1 1.2', '1.4 1.5', '1.7 1.8']);
+    PatchManager.clearPatch();
+    PatchTools.importRig([1, 2].map(fid => ({ fid, typeKey })));
+    assert.deepEqual(places(), ['1.1 1.2', '1.4 1.5']);
+    PatchManager.clearPatch();
+    PatchManager.patch({ typeKey, count: 2, fid: 1, universe: 1, address: 509 });
+    assert.deepEqual(places(), ['1.509 1.510', '2.1 2.2']);
 });

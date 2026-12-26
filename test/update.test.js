@@ -261,3 +261,45 @@ test('update, blind and move in black survive an undo and a new show', () => {
     Programmer.loadJSON(saved);
     assert.deepEqual(Programmer.blind, { slot: null, no: null }, 'a show saved in blind opens in blind, nothing jumps on stage');
 });
+
+test('merge into a preset that a light only borrows keeps the rest of the colour', () => {
+    store('1 Red At 80 Green At 40 Blue At 0', 'Color 1');
+    bench.run('1 Thru 4 At 100');
+    bench.run('3 Blue At 30');
+    bench.run('Store Color 1 Merge');
+    bench.clear();
+    bench.run('1 Thru 4 At 100');
+    bench.run('1 Thru 4 Color 1');
+    bench.near([rgb(2), rgb(3)].flat(), [80, 40, 0, 80, 40, 30]);
+    bench.clear();
+});
+
+test('a light that lends its preset values gets another type', () => {
+    bench.generic('LED', 'Dim RGB', 61, 3);
+    store('61 Red At 80 Green At 40 Blue At 0', 'Color 2');
+    PatchTools.swapType([61], PatchManager.addType(GenericTypes.create('Moving Head')));
+    bench.run('62 Thru 63 At 100');
+    bench.run('62 Thru 63 Color 2');
+    bench.near([rgb(62), rgb(63)].flat(), [80, 40, 0, 80, 40, 0]);
+    bench.clear();
+});
+
+test('update after the cue that is changed in Blind was deleted', () => {
+    cue(1, 1, '1 Thru 2 At 60'); cue(1, 2, '1 Thru 2 At 20');
+    bench.run('Seq 1 Go');
+    bench.run('Blind Seq 1 Cue 2');
+    bench.run('1 At 77');
+    Sequences.removeCue(1, 2);
+    P.refresh();
+    assert.match(bench.error('Update'), /cue 2 of sequence 1.*was deleted/);
+    bench.run('Blind Off');
+    bench.clear();
+    bench.wait(100);
+    assert.equal(dim(1), 60);
+});
+
+test('an attribute that is switched off leaves no empty light', () => {
+    bench.run('11 Pan At 30');
+    bench.run('Pan Off');
+    assert.equal(Programmer.hasValues(), false);
+});

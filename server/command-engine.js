@@ -76,6 +76,7 @@ class CommandEngine {
                 return { ok: true };
             case 'seq':
             case 'sequence':
+                if (/^cue/i.test(rest[1] || '')) return CommandEngine._typed(line, history);
                 return CommandEngine._sequence(rest, client);
             case 'highlight': {
                 const mode = (rest[0] || 'toggle').toLowerCase();
@@ -99,7 +100,7 @@ class CommandEngine {
     static _sequence(rest, client) {
         const slot = Number(rest[0]);
         const action = (rest[1] || 'go').toLowerCase();
-        if (!Number.isInteger(slot) || slot < 1) return { ok: false, error: 'Seq <slot> Go | Back | Pause | Off | Release | Goto <cue> | At <0-100> | Flash on | off' };
+        if (!Number.isInteger(slot) || slot < 1) return { ok: false, error: 'Seq <slot> Go | Back | Pause | Off | Release | Goto <cue> | Cue <cue> | At <0-100> | Flash on | off' };
         switch (action) {
             case 'go': Playback.go(slot); return { ok: true };
             case 'back': Playback.back(slot); return { ok: true };
@@ -147,7 +148,8 @@ class CommandEngine {
                 return { ok: true };
             default: {
                 const direct = CommandEngine._refs(rest);
-                if (direct.length) { Programmer.select(direct, 'replace'); return { ok: true }; }
+                if (direct.length && direct.length === rest.length) { Programmer.select(direct, 'replace'); return { ok: true }; }
+                if (/^(\d|[+-]|(fixture|fix|group|thru|through)$)/i.test(rest[0] || '')) return CommandEngine._typed(rest.join(' '), null);
                 return { ok: false, error: 'Select toggle|add|remove|replace <fid …> | all | none | next | prev' };
             }
         }

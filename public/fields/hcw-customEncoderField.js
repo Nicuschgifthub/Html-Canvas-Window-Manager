@@ -36,6 +36,8 @@ class HCWCustomEncoderField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.CUSTOM_WHEEL_ENCODER;
     }
 
+    get holdTitleHeight() { return HCWEncoderField.TITLE_HEIGHT; }
+
     getV1_DMX() {
         return Math.round(this.value * 255);
     }
@@ -89,14 +91,7 @@ class HCWCustomEncoderField extends HCWBaseField {
     }
 
     setFloats(val1, val2 = null) {
-        let v1 = val1;
-        let v2 = (val2 !== null) ? val2 : this.value2;
-
-        while (v2 >= 1.0) { v2 -= 1.0; v1 += (1 / 255); }
-        while (v2 < 0.0) { v2 += 1.0; v1 -= (1 / 255); }
-
-        this.value = Math.max(0, Math.min(1, v1));
-        this.value2 = Math.max(0, Math.min(1, v2));
+        [this.value, this.value2] = HCWEncoderField.carry(val1, val2 !== null ? val2 : this.value2);
 
         this._triggerCallback();
 
@@ -122,9 +117,7 @@ class HCWCustomEncoderField extends HCWBaseField {
             this.renderProps.activeRing = null;
             this._lastInteractionAngle = null;
         } else if (interaction.type === 'scroll') {
-            const step = 0.02;
-            const direction = interaction.deltaY > 0 ? -1 : 1;
-            this.setFloats(this.value + (step * direction));
+            if (interaction.notches) this.setFloats(this.value - 0.02 * interaction.notches);
         }
     }
 
@@ -188,14 +181,8 @@ class HCWCustomEncoderField extends HCWBaseField {
         if (!ctx) return;
 
         const { x, y, sx, sy } = contextwindow;
-        const showText = sy > 110;
-        const cx = x + (sx / 2);
-
-        let knobCy = showText ? y + (sy * 0.42) : y + (sy * 0.5);
-
-        const minDim = Math.min(sx, sy);
-        const outerRadius = Math.max(20, minDim * 0.32);
-        const innerRadius = Math.max(12, minDim * 0.19);
+        const { showText, showBadges, centerX: cx, centerY: knobCy, outerRadius } = HCWEncoderField.layout(contextwindow);
+        const innerRadius = Math.max(8, outerRadius * 0.6);
 
         this.renderProps.centerX = cx;
         this.renderProps.centerY = knobCy;
@@ -294,7 +281,7 @@ class HCWCustomEncoderField extends HCWBaseField {
                 ctx.moveTo(cx, knobCy);
                 ctx.arc(cx, knobCy, innerRadius, i * sliceAngle - Math.PI / 2, (i + 1) * sliceAngle - Math.PI / 2);
                 const img = iconCache[key];
-                if (img && img.complete) {
+                if (img && img.complete && img.naturalWidth) {
                     ctx.save(); ctx.clip();
                     ctx.drawImage(img, cx - innerRadius, knobCy - innerRadius, innerRadius * 2, innerRadius * 2);
                     ctx.restore();
@@ -303,7 +290,7 @@ class HCWCustomEncoderField extends HCWBaseField {
                     ctx.fill();
                 }
             });
-        } else if (this._loadedImage && this._loadedImage.complete) {
+        } else if (this._loadedImage && this._loadedImage.complete && this._loadedImage.naturalWidth) {
             ctx.drawImage(this._loadedImage, cx - innerRadius, knobCy - innerRadius, innerRadius * 2, innerRadius * 2);
         } else if (this.centerColor) {
             ctx.fillStyle = this.centerColor;
@@ -320,7 +307,7 @@ class HCWCustomEncoderField extends HCWBaseField {
         ctx.arc(cx, knobCy, innerRadius, 0, Math.PI * 2);
         ctx.stroke();
 
-        if (showText && sy >= 140) {
+        if (showBadges) {
             const v1Str = activeLabel || `DMX: ${dmx}`;
             const v2Str = activeLabel ? `${dmx} · ${Math.round(this.value2 * 255)}` : `Fine: ${Math.round(this.value2 * 255)}`;
 

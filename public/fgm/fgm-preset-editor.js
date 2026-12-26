@@ -106,6 +106,30 @@ class FGMPresetEditor {
         return set && set.name ? { text: set.name, sub: pct } : { text: pct, sub: `DMX ${raw}` };
     }
 
+    static _part(fixture, channelKey) {
+        const cell = fixture ? fixture.cells.findIndex(c => c.channels.some(ch => ch.key === channelKey)) : -1;
+        return cell > -1 ? `Pixel ${cell + 1}` : String(channelKey).split('|').slice(0, -1).join(' ') || String(channelKey);
+    }
+
+    static _several(fixture, channelKeys) {
+        const pixels = !!fixture && channelKeys.every(key => fixture.cells.some(c => c.channels.some(ch => ch.key === key)));
+        return `${channelKeys.length} ${pixels ? 'pixels' : 'channels'}`;
+    }
+
+    static _cellsOf(fixture, entries, look) {
+        const byAttribute = new Map();
+        entries.forEach(v => {
+            const attr = this._channelAttr(v.channelKey);
+            byAttribute.set(attr, [...(byAttribute.get(attr) || []), v]);
+        });
+        return Object.fromEntries([...byAttribute].map(([attr, list]) => {
+            const texts = list.map(v => this._cellText(fixture, v.channelKey, v.raw));
+            const same = texts.every(t => t.text === texts[0].text);
+            const text = list.length === 1 ? texts[0] : { text: same ? texts[0].text : 'mixed', sub: this._several(fixture, list.map(v => v.channelKey)) };
+            return [attr, { ...text, ...look(list) }];
+        }));
+    }
+
     static _pretty(fixture, attr) {
         const a = fixture && fixture.type.attributes[attr];
         return a ? (a.pretty || attr) : attr;
@@ -137,11 +161,8 @@ class FGMPresetEditor {
             const fixture = Pools.fixtureOfType(typeId);
             const { name, mode } = this._typeLabel(typeId);
             const patched = PatchManager.getAllFixtures().filter(f => PoolsCore.typeId(f) === typeId).length;
-            const cells = {};
-            global[typeId].forEach(v => {
-                addColumn(fixture, v.channelKey);
-                cells[this._channelAttr(v.channelKey)] = { ...this._cellText(fixture, v.channelKey, v.raw), color: S.CELL_GLOBAL };
-            });
+            global[typeId].forEach(v => addColumn(fixture, v.channelKey));
+            const cells = this._cellsOf(fixture, global[typeId], () => ({ color: S.CELL_GLOBAL }));
             const id = `type|${typeId}`;
             this._rows.set(id, { kind: 'type', typeId });
             return {
@@ -161,14 +182,10 @@ class FGMPresetEditor {
         const selectiveRows = [...byFid.keys()].sort((a, b) => a - b).map(fid => {
             const fixture = PatchManager.getFixture(fid);
             const typeId = PoolsCore.typeId(fixture);
-            const cells = {};
-            (global[typeId] || []).forEach(g => {
-                cells[this._channelAttr(g.channelKey)] = { ...this._cellText(fixture, g.channelKey, g.raw), sub: 'global', color: S.CELL_INHERITED };
-            });
-            byFid.get(fid).forEach(v => {
-                addColumn(fixture, v.channelKey);
-                cells[this._channelAttr(v.channelKey)] = { ...this._cellText(fixture, v.channelKey, v.raw), color: S.CELL_OWN };
-            });
+            const own = new Set(byFid.get(fid));
+            own.forEach(v => addColumn(fixture, v.channelKey));
+            const values = new Map([...(global[typeId] || []), ...own].map(v => [v.channelKey, v]));
+            const cells = this._cellsOf(fixture, [...values.values()], (list) => (list.some(v => own.has(v)) ? { color: S.CELL_OWN } : { sub: 'global', color: S.CELL_INHERITED }));
             const id = `fid|${fid}`;
             this._rows.set(id, { kind: 'fid', fid });
             return {
@@ -225,6 +242,11 @@ class FGMPresetEditor {
         return item.values.find(v => v.fid === row.fid && v.channelKey === channelKey) || null;
     }
 
+    static async _recall(field) {
+        const { error } = await ConsoleLink.Console.run(`${Pools.getType(field.pool).short} ${field.slot}`);
+        field.setStatus(error || 'Recalled into the programmer', !error);
+    }
+
     static async _button(field, key) {
         switch (key) {
             case 'close':
@@ -232,8 +254,7 @@ class FGMPresetEditor {
                 return;
             case 'recall':
                 if (!Programmer.selection.length) { field.setStatus('Select fixtures first, then Recall', false); return; }
-                ConsoleLink.command(`Pool ${field.pool} ${field.slot}`);
-                field.setStatus('Recalled into the programmer');
+                await this._recall(field);
                 return;
             case 'universal': {
                 const item = this._item(field);
@@ -268,10 +289,33 @@ class FGMPresetEditor {
         const channels = fixture.channels.filter(c => this._channelAttr(c.key) === attr);
         if (!channels.length) { field.setStatus(`${fixture.name} has no ${attr}`, false); return; }
 
-        const channel = channels[0];
-        const own = this._ownEntry(item, row, channel.key);
         const who = row.kind === 'type' ? `${this._typeLabel(row.typeId).name} (global)` : `${row.fid} ${fixture.name}`;
-        const current = own ? this._cellText(fixture, channel.key, own.raw).text : 'not set';
+        const valueOf = (ch) => { const own = this._ownEntry(item, row, ch.key); return own ? this._cellText(fixture, ch.key, own.raw).text : 'not set'; };
+        if (channels.length === 1) return this._sub(field, () => this._changeValue(field, row, fixture, channels, attr, who));
+
+        await this._sub(field, async () => {
+            const all = `All ${this._several(fixture, channels.map(ch => ch.key))}`;
+            const pick = await FGMModal.choose({
+                title: `${this._pretty(fixture, attr)} of ${who}: which one?`,
+                options: [
+                    { label: all, value: { channels, part: all }, color: GS.MENU_BUTTONS.CREATE },
+                    ...channels.map(ch => ({ label: `${this._part(fixture, ch.key)}: ${valueOf(ch)}`, value: { channels: [ch], part: this._part(fixture, ch.key) } })),
+                    { label: 'Cancel', value: null, color: GS.MENU_BUTTONS.NONE }
+                ]
+            });
+            if (pick) await this._changeValue(field, row, fixture, pick.channels, attr, `${who}, ${pick.part}`);
+        });
+    }
+
+    static async _changeValue(field, row, fixture, channels, attr, who) {
+        const item = this._item(field);
+        if (!item) return;
+        const [channel] = channels;
+        const keys = channels.map(ch => ch.key);
+        const owned = keys.map(key => this._ownEntry(item, row, key));
+        const alike = owned.every(v => v?.raw === owned[0]?.raw);
+        const own = alike ? owned[0] : null;
+        const current = !alike ? 'mixed' : own ? this._cellText(fixture, channel.key, own.raw).text : 'not set';
         const named = channel.functions.length > 1;
 
         const options = [];
@@ -285,33 +329,32 @@ class FGMPresetEditor {
         }));
         options.push({ label: '% …', value: { ask: 'pct' }, color: GS.MENU_BUTTONS.SUBMENU });
         options.push({ label: 'DMX …', value: { ask: 'dmx' }, color: GS.MENU_BUTTONS.SUBMENU });
-        if (own) options.push({ label: 'Remove', value: { remove: true }, color: GS.MENU_BUTTONS.DANGER });
+        const some = owned.some(Boolean);
+        if (some) options.push({ label: 'Remove', value: { remove: true }, color: GS.MENU_BUTTONS.DANGER });
         options.push({ label: 'Cancel', value: null, color: GS.MENU_BUTTONS.NONE });
 
-        await this._sub(field, async () => {
-            const pick = await FGMModal.choose({ title: `${this._pretty(fixture, attr)} of ${who} — now: ${current}${own && row.kind === 'fid' ? ' · Remove = use global' : ''}`, options });
-            if (!pick) return;
-            if (pick.remove) {
-                for (const ch of channels) await Pools.removePresetValue(field.pool, field.slot, this._target(row), ch.key);
-                return;
+        const pick = await FGMModal.choose({ title: `${this._pretty(fixture, attr)} of ${who} — now: ${current}${some && row.kind === 'fid' ? ' · Remove = use global' : ''}`, options });
+        if (!pick) return;
+        if (pick.remove) {
+            await Pools.removePresetValue(field.pool, field.slot, this._target(row), keys);
+            return;
+        }
+        let raw = pick.raw;
+        if (pick.ask) {
+            const fn = own ? fixture.decodeValue(channel, own.raw).fn : channel.functions[0];
+            const max = GDTFParser.maxValue(channel.bytes);
+            if (pick.ask === 'pct') {
+                const initial = own && fn ? String(Math.round(FixturePatch.rawToNorm(fn, own.raw) * 100)) : '';
+                const v = await FGMModal.input({ label: `${this._pretty(fixture, attr)} in % (0 – 100)`, initial, verify: FGMEffectEngine.verifyNumber(0, 100) });
+                if (v === null) return;
+                raw = FixturePatch.normToRaw(fn || channel.functions[0], FGMEffectEngine._parse(v) / 100);
+            } else {
+                const v = await FGMModal.input({ label: `${this._pretty(fixture, attr)} DMX value (0 – ${max})`, initial: own ? String(own.raw) : '', verify: FGMModal.verifyInt(0, max) });
+                if (v === null) return;
+                raw = Number(String(v).trim());
             }
-            let raw = pick.raw;
-            if (pick.ask) {
-                const fn = own ? fixture.decodeValue(channel, own.raw).fn : channel.functions[0];
-                const max = GDTFParser.maxValue(channel.bytes);
-                if (pick.ask === 'pct') {
-                    const initial = own && fn ? String(Math.round(FixturePatch.rawToNorm(fn, own.raw) * 100)) : '';
-                    const v = await FGMModal.input({ label: `${this._pretty(fixture, attr)} in % (0 – 100)`, initial, verify: FGMEffectEngine.verifyNumber(0, 100) });
-                    if (v === null) return;
-                    raw = FixturePatch.normToRaw(fn || channel.functions[0], FGMEffectEngine._parse(v) / 100);
-                } else {
-                    const v = await FGMModal.input({ label: `${this._pretty(fixture, attr)} DMX value (0 – ${max})`, initial: own ? String(own.raw) : '', verify: FGMModal.verifyInt(0, max) });
-                    if (v === null) return;
-                    raw = Number(String(v).trim());
-                }
-            }
-            for (const ch of channels) await Pools.setPresetValue(field.pool, field.slot, this._target(row), ch.key, raw);
-        });
+        }
+        await Pools.setPresetValue(field.pool, field.slot, this._target(row), keys, raw);
     }
 
     static async _row(field, rowId) {

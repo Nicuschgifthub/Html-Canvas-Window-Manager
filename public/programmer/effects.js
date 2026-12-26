@@ -104,7 +104,8 @@ class EffectsStore {
     }
 
     static stepLabel(step) {
-        if (step.values) return `${Object.keys(step.values).length} lights`;
+        const lights = Object.keys(step.values || {}).length;
+        if (step.values) return `${step.name ? `${step.name}, ` : ''}${lights} light${lights === 1 ? '' : 's'}`;
         return Pools.getSlot(step.pool, step.slot)?.name || `${Pools.getType(step.pool)?.short || 'Preset'} ${step.slot} (empty)`;
     }
 
@@ -123,7 +124,7 @@ class EffectsStore {
 
     static _cleanSteps(steps) {
         return (Array.isArray(steps) ? steps : []).filter(s => s && (s.values || (Pools.getType(s.pool)?.featureGroups !== undefined && Number(s.slot) > 0)))
-            .map(s => (s.values ? { values: JSON.parse(JSON.stringify(s.values)) } : { pool: s.pool, slot: Number(s.slot) }));
+            .map(s => (s.values ? { ...(s.name ? { name: String(s.name) } : {}), values: JSON.parse(JSON.stringify(s.values)) } : { pool: s.pool, slot: Number(s.slot) }));
     }
 
     static programmerStep() {
@@ -137,12 +138,13 @@ class EffectsStore {
         return Object.keys(values).length ? { values } : null;
     }
 
-    createPhaser(steps, fids, { name = 'Phaser', bpm = 30, curve = 'smooth', spread = 0, preset = null, direction = 'selection' } = {}) {
+    createPhaser(steps, fids, { name = null, bpm = 30, curve = 'smooth', spread = 0, preset = null, direction = 'selection' } = {}) {
         const clean = EffectsStore._cleanSteps(steps);
         const attributes = EffectsStore._stepAttributes(clean);
         if (clean.length < 2 || !attributes.length) throw new Error('A phaser needs two steps or more with values');
-        const drafts = attributes.map(attribute => ({ name, attribute, wave: 'steps', mode: 'absolute', low: 0, high: 1, bpm, spread, steps: clean, stepCurve: curve }));
-        return this.create(drafts, fids, { running: fids.length > 0, preset, direction });
+        const slot = this._openPreset(preset);
+        const drafts = attributes.map(attribute => ({ name: name || `Phaser ${slot}`, attribute, wave: 'steps', mode: 'absolute', low: 0, high: 1, bpm, spread, steps: clean, stepCurve: curve }));
+        return this.create(drafts, fids, { running: fids.length > 0, preset: slot, direction });
     }
 
     setSteps(id, steps) {
@@ -210,15 +212,15 @@ class EffectsStore {
         return this.presetEffects(slot)[0] || null;
     }
 
-    highestPreset() {
-        return this.list().reduce((n, e) => Math.max(n, e.preset || 0), 0);
-    }
-
     nextFreePreset() {
         const used = new Set(this.list().map(e => e.preset));
         let n = 1;
         while (used.has(n)) n++;
         return n;
+    }
+
+    _openPreset(wanted) {
+        return wanted && !this.preset(wanted) ? Number(wanted) : this.nextFreePreset();
     }
 
     applyToSelection(slot, selection) {
@@ -234,14 +236,56 @@ class EffectsStore {
         return inside ? 'removed' : 'added';
     }
 
-    renameFid(oldFid, newFid) {
-        let changed = false;
-        this.list().forEach(e => {
-            if (!e.fids.some(ref => FixturePatch.fidOf(ref) === oldFid)) return;
-            e.fids = e.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid));
-            changed = true;
+    rename(names) {
+        this.list().forEach(e => Object.assign(e, EffectsStore.withRefs(e, FixturePatch.renamedRefs(e.fids, names))));
+        this._changed();
+    }
+
+    static withRefs(effect, refs) {
+        if (refs.length === effect.fids.length) return { ...effect, fids: refs };
+        return { ...effect, ...FixtureGrid.order(refs, effect.direction || 'selection') };
+    }
+
+    static allSteps() {
+        const inCues = Object.values(Sequences.all()).flatMap(seq => seq.cues || []).flatMap(cue => (cue.effects || []).map(e => ({ ...e.def, fids: e.fids })));
+        const steps = new Map();
+        [...Effects.list(), ...inCues].forEach(({ fids, steps: list }) => (list || []).forEach(step => {
+            steps.set(step, [...new Set([...(steps.get(step) || []), ...fids])]);
+        }));
+        return steps;
+    }
+
+    static renameSteps(names) {
+        EffectsStore.allSteps().forEach((_, step) => { if (step.values) step.values = FixturePatch.renamedKeys(step.values, names); });
+    }
+
+    static copySteps(from, to) {
+        const names = new Map([[from, to]]);
+        EffectsStore.allSteps().forEach((_, step) => {
+            if (!step.values) return;
+            const mine = Object.entries(step.values).filter(([ref]) => FixturePatch.fidOf(ref) === from);
+            if (mine.length) step.values = { ...step.values, ...JSON.parse(JSON.stringify(FixturePatch.renamedKeys(Object.fromEntries(mine), names))) };
         });
-        if (changed) this._changed();
+    }
+
+    static stepsWith(pool, slot) {
+        return [...EffectsStore.allSteps()].filter(([step]) => !step.values && step.pool === pool && step.slot === Number(slot));
+    }
+
+    static relinkSteps(pool, swap) {
+        EffectsStore.allSteps().forEach((_, step) => { if (!step.values && step.pool === pool) step.slot = swap(step.slot); });
+    }
+
+    static freezeSteps(pool, slot) {
+        const item = Pools.getSlot(pool, slot);
+        EffectsStore.stepsWith(pool, slot).forEach(([step, fids]) => {
+            const lights = fids.length ? fids : PatchManager.getAllFixtures().map(f => f.fid);
+            const values = lights.map(ref => [ref, EffectsStore.stepValues(step, ref)]).filter(([, v]) => Object.keys(v).length);
+            delete step.pool;
+            delete step.slot;
+            step.name = item.name;
+            step.values = Object.fromEntries(values);
+        });
     }
 
     get(id) {
@@ -258,7 +302,7 @@ class EffectsStore {
 
     create(drafts, fids, { running = true, direction = 'selection', preset = null } = {}) {
         const group = drafts.length > 1 ? this._newId() : null;
-        const slot = preset || this.nextFreePreset();
+        const slot = this._openPreset(preset);
         const { fids: ordered, slots } = this._order(fids, direction);
         const created = drafts.map(draft => ({
             id: this._newId(),

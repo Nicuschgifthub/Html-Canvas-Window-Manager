@@ -1,4 +1,8 @@
 class ConsoleLinkClient {
+    static get WATCH_MS() { return 1000; }
+    static get SILENT_MS() { return 4500; }
+    static get TRY_MS() { return 8000; }
+
     constructor() {
         this.ws = null;
         this.connected = false;
@@ -15,12 +19,30 @@ class ConsoleLinkClient {
         this._types = new Map();
         this._waiting = null;
         this._viewRate = null;
+        this._heardAt = 0;
+        this._watchedAt = 0;
     }
 
     retryNow() {
-        if (this.connected || (this.ws && this.ws.readyState === WebSocket.CONNECTING)) return;
+        if (this.connected) return;
         this._retryMs = 1000;
+        this._drop();
         this.connect();
+    }
+
+    _drop() {
+        const { ws } = this;
+        if (!ws) return;
+        this._lost(ws);
+        ws.close();
+    }
+
+    _watch(now = performance.now()) {
+        const late = now - this._watchedAt > ConsoleLinkClient.WATCH_MS * 2.5;
+        this._watchedAt = now;
+        if (late) this._heardAt = now;
+        const silent = now - this._heardAt;
+        if (this.ws && silent > (this.connected ? ConsoleLinkClient.SILENT_MS : ConsoleLinkClient.TRY_MS)) this._drop();
     }
 
     get url() {
@@ -34,10 +56,12 @@ class ConsoleLinkClient {
         this.installRemoteMethods();
         if (typeof ConnectionOverlay !== 'undefined') ConnectionOverlay.start();
         this.connect();
+        setInterval(() => this._watch(), ConsoleLinkClient.WATCH_MS);
     }
 
     connect() {
         clearTimeout(this._retryTimer);
+        this._heardAt = performance.now();
         let ws;
         try {
             ws = new WebSocket(this.url);
@@ -49,29 +73,37 @@ class ConsoleLinkClient {
         this.ws = ws;
 
         ws.onopen = () => {
+            if (this.ws !== ws) return;
+            this._heardAt = performance.now();
             this.connected = true;
             this._viewRate = null;
             this._retryMs = 1000;
             console.log('%c Console server connected ', 'background:#00ff95;color:#000');
             this._emit('connection', { connected: true });
         };
-        ws.onclose = () => {
-            if (this.ws !== ws) return;
-            const was = this.connected;
-            this.connected = false;
-            this.ws = null;
-            this._waiting = null;
-            this._calls.forEach(({ reject }) => reject(new Error('Console server disconnected')));
-            this._calls.clear();
-            if (was) {
-                this.lostAt = Date.now();
-                console.warn('Console server disconnected — retrying');
-                this._emit('connection', { connected: false });
-            }
-            this._scheduleRetry();
-        };
+        ws.onclose = () => this._lost(ws);
         ws.onerror = () => {   };
-        ws.onmessage = (e) => this._receive(e.data);
+        ws.onmessage = (e) => {
+            if (this.ws !== ws) return;
+            this._heardAt = performance.now();
+            this._receive(e.data);
+        };
+    }
+
+    _lost(ws) {
+        if (this.ws !== ws) return;
+        const was = this.connected;
+        this.connected = false;
+        this.ws = null;
+        this._waiting = null;
+        this._calls.forEach(({ reject }) => reject(new Error('Console server disconnected')));
+        this._calls.clear();
+        if (was) {
+            this.lostAt = Date.now();
+            console.warn('Console server disconnected — retrying');
+            this._emit('connection', { connected: false });
+        }
+        this._scheduleRetry();
     }
 
     _scheduleRetry() {
@@ -184,7 +216,7 @@ class ConsoleLinkClient {
                 if (!pending) break;
                 this._calls.delete(msg.id);
                 if (msg.ok) pending.resolve(msg.result);
-                else pending.reject(new Error(msg.error || 'failed'));
+                else pending.reject(Object.assign(new Error(msg.error || 'failed'), { fromConsole: true }));
                 break;
             }
             case 'ui':

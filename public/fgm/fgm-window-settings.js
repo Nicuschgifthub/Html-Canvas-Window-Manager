@@ -1,6 +1,11 @@
 class FGMWindowSettings {
+    static _number(input) {
+        const m = /^\s*(-?\d+(?:[.,]\d+)?|-?[.,]\d+)\s*%?\s*$/.exec(String(input));
+        return m ? Number(m[1].replace(',', '.')) : NaN;
+    }
+
     static async openAndAwaitWindowSettings(targetWindow) {
-        const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition(1);
+        const { x, y, sx, sy } = HCWPositions.getMiddleUserFocusPosition();
         const targetContext = targetWindow.getContextField();
         const currentType = targetContext.getType();
 
@@ -32,8 +37,7 @@ class FGMWindowSettings {
             };
 
             def.setterFunction = (input) => {
-                let cleanInput = String(input).replace(/[^\d.-]/g, '');
-                let num = Number(cleanInput);
+                const num = this._number(input);
                 let dmxOut;
 
                 if (mode === GLOBAL_TYPES.DMX_VALUE_TYPE.DMX_BIT_8) {
@@ -48,8 +52,7 @@ class FGMWindowSettings {
             };
 
             def.setterValueVerify = (input) => {
-                let cleanInput = String(input).replace(/[^\d.-]/g, '');
-                let num = Number(cleanInput);
+                const num = this._number(input);
                 if (isNaN(num)) return { valid: false, infoText: "Must be a number" };
 
                 if (mode === GLOBAL_TYPES.DMX_VALUE_TYPE.DMX_BIT_8 && (num < 0 || num > 255))
@@ -93,8 +96,15 @@ class FGMWindowSettings {
     static async settingsLoop(data) {
         const { settingsWindow, rowDefinitions, targetWindow } = data;
         const targetContext = targetWindow.getContextField();
+        const isGone = () => !HCWDB.getWindows().includes(targetWindow);
 
         if (!HCWDB.getWindowById(settingsWindow.getId())) return;
+        if (isGone()) {
+            HCWDB.removeWindowByWindowId(settingsWindow.getId());
+            FGMShowHandler.setPageCursor();
+            FGMPools._fail('This window was loaded again: open its settings once more');
+            return;
+        }
 
         const { GlobalActionType, resolvedAction } = await GlobalInterrupter.waitForSome(
             GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED,
@@ -104,7 +114,7 @@ class FGMWindowSettings {
             GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_ADD
         );
 
-        if (GlobalActionType == GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED) return this.settingsLoop(data);
+        if (GlobalActionType == GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED || isGone()) return this.settingsLoop(data);
 
         if (GlobalActionType !== GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_PRESS) {
             if (GlobalActionType == GLOBAL_TYPES.ACTIONS.TABLE_UPDATES.CELL_ADD) FGMShowHandler.removeWindow(targetWindow);
@@ -144,7 +154,7 @@ class FGMWindowSettings {
                         .setInitialValue(definition.getKeyboardValue ? definition.getKeyboardValue() : definition.getValue())
                         .setVerify(definition.setterValueVerify)
                         .onEnter((newValue) => {
-                            if (definition.setterFunction) {
+                            if (definition.setterFunction && !isGone()) {
                                 definition.setterFunction(newValue);
                             }
                         })

@@ -78,10 +78,11 @@ class FGMFixtureSheet {
 
     static refreshAll() {
         if (typeof HCWDB === 'undefined') return;
-        HCWRender.together(() => HCWDB.getWindows().forEach(win => {
+        HCWDB.getWindows().forEach(win => {
             const field = win.getContextField && win.getContextField();
             if (field instanceof HCWFixtureSheetField) this.refreshField(field);
-        }));
+        });
+        HCWRender.updateFrame();
     }
 
     static collectColumns() {
@@ -237,7 +238,7 @@ class FGMFixtureSheet {
         const A = GLOBAL_TYPES.ACTIONS.FIXTURE_SHEET_UPDATES;
         if (type === A.FILTER_PRESS) this.nextFilter(field);
         else if (type === A.HEADER_PRESS) Programmer.chooseAttribute(Programmer.attribute === data.attribute ? null : data.attribute);
-        else if (type === A.CELL_PRESS) this.editCell(field, data.rowId, data.attribute).catch(e => console.error('Fixture sheet:', e));
+        else if (type === A.CELL_PRESS) this.editCell(field, data.rowId, data.attribute).catch(e => FGMMessages.failed(e));
     }
 
     static async editCell(field, ref, attribute) {

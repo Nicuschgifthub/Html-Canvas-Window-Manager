@@ -41,10 +41,16 @@ class Screen extends EventEmitter {
 
 const [a, b] = [new Screen(), new Screen()];
 const win = (id, location, label, x = 0) => ({ className: 'HCWWindow', id, x, y: 0, sx: 200, sy: 200, contextfield: { className: 'HCWFaderField', label, address: { locationId: location } } });
+const put = (screen, pages, layout = null, untouched = false) => {
+    const now = Object.values((layout === null ? show().pages.content : show().layouts[layout]) || {}).flat().map(w => w.id);
+    const windows = Object.entries(pages).flatMap(([page, list]) => list.map(w => ({ ...w, pageId: Number(page) })));
+    const ids = windows.map(w => w.id);
+    return screen.call('Show', 'changeWindows', { windows, added: ids.filter(id => !now.includes(id)), removed: now.filter(id => !ids.includes(id)) }, layout, untouched);
+};
 const menus = () => ({ '-1': [win(1001, '0.001', 'Page Menu')], 0: [win(1002, '0.002', 'Menu')] });
 const start = () => {
     server.store.newShow('Windows');
-    a.call('Show', 'setLayout', { ...menus(), 1: [win(2001, '1.001', 'Red'), win(2002, '1.002', 'Blue', 300)] });
+    put(a, { ...menus(), 1: [win(2001, '1.001', 'Red'), win(2002, '1.002', 'Blue', 300)] });
     a.call('Mapping', 'set', '1.001', { type: 'attribute', attribute: 'Dimmer' });
     a.call('Mapping', 'set', '1.002', { type: 'attribute', attribute: 'Pan' });
     [a, b].forEach(s => s.news());
@@ -75,7 +81,7 @@ test('a deleted window comes back on every screen, with its assignment', () => {
 test('a new window with the same numbers keeps them', () => {
     start();
     a.call('Show', 'removeWindow', 2001);
-    a.call('Show', 'setLayout', { ...menus(), 1: [win(2002, '1.002', 'Blue', 300), win(2001, '1.001', 'New')] });
+    put(a, { ...menus(), 1: [win(2002, '1.002', 'Blue', 300), win(2001, '1.001', 'New')] });
     a.call('Mapping', 'set', '1.001', { type: 'attribute', attribute: 'Tilt' });
     a.type('Undo');
     assert.deepEqual(page(), ['2002 1.002 Blue', '2001 1.001 New', '2003 1.003 Red']);
@@ -92,7 +98,7 @@ test('the page menu exists only once', () => {
     assert.deepEqual(page(-1), ['1001 0.001 Page Menu']);
 
     a.call('Show', 'removeWindow', 1001);
-    a.call('Show', 'setLayout', { ...show().pages.content, '-1': [win(1001, '0.001', 'Page Menu', 500)] });
+    put(a, { ...show().pages.content, '-1': [win(1001, '0.001', 'Page Menu', 500)] });
     a.type('Undo');
     assert.equal(show().pages.content[-1].length, 1);
     a.type('Redo');
@@ -126,9 +132,31 @@ test('saved is saved', async () => {
 
     a.call('Show', 'newShow', 'Empty');
     assert.equal(await dirty(), false);
-    a.call('Show', 'setLayout', menus(), null, true);
+    put(a, menus(), null, true);
     assert.equal(await dirty(), false, 'the menus a screen puts into an empty show');
     assert.equal(b.news().at(-1).pages[0].length, 1);
-    a.call('Show', 'setLayout', { ...menus(), 1: [win(2001, '1.001', 'Red')] });
+    put(a, { ...menus(), 1: [win(2001, '1.001', 'Red')] });
     assert.equal(await dirty(), true);
+});
+
+test('two screens change different windows at the same time', () => {
+    start();
+    const windows = (label, id, location, x = 0, page = 1) => [{ ...win(id, location, label, x), pageId: page }];
+    const change = (screen, windows, more = {}) => screen.call('Show', 'changeWindows', { windows, ...more });
+    assert.equal(change(a, windows('Red', 2001, '1.001', 600)), null);
+    assert.equal(change(b, windows('Blue moved', 2002, '1.002', 900)), null);
+    assert.deepEqual(page(), ['2001 1.001 Red', '2002 1.002 Blue moved']);
+
+    assert.equal(change(a, windows('A', 2003, '1.003'), { added: [2003] }), null);
+    const corrected = change(b, windows('B', 2003, '1.003'), { added: [2003] });
+    assert.deepEqual(page(), ['2001 1.001 Red', '2002 1.002 Blue moved', '2003 1.003 A', '2004 1.004 B']);
+    assert.deepEqual(page(1, corrected), page(), 'the second screen gets the new numbers');
+
+    change(a, [], { removed: [2002] });
+    assert.ok(change(b, windows('Blue again', 2002, '1.002')), 'a deleted window does not come back');
+    assert.deepEqual(page(), ['2001 1.001 Red', '2003 1.003 A', '2004 1.004 B']);
+
+    change(a, windows('Red', 2001, '1.001', 0, 4));
+    assert.deepEqual([page().length, page(4)], [2, ['2001 1.001 Red']]);
+    assert.throws(() => change(a, [{ id: 'x' }]), /not a window/);
 });

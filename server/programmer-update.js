@@ -3,6 +3,8 @@ class ProgrammerUpdate {
         const entries = Pools.entriesFor(null);
         if (!entries.length) return { error: Programmer.hasValues() ? 'Update: the store options leave nothing to update' : 'Update: the programmer is empty' };
 
+        const lost = Programmer.blind?.lost;
+        if (lost) return { error: `Update: cue ${lost.no} of sequence ${lost.slot}, which you changed in Blind, was deleted. Use Store or leave Blind` };
         const blind = Programmer.blindCue;
         const shown = Playback.snapshotValues();
         const presets = new Map(), cues = new Map(), done = [];

@@ -19,7 +19,7 @@ globalThis.requestAnimationFrame = () => { queued++; };
 globalThis.HCW = {
     canvas: { width: 1000, height: 500 },
     ctx: { drawImage: () => { copied++; } },
-    grid: { pointDistanceX: 100, pointDistanceY: 100, crossLineLength: 0.1, lineColor: '#00ff95', snappoints: null }
+    grid: { pointDistanceX: 100, pointDistanceY: 100, crossLineLength: 0.1, lineColor: '#00ff95' }
 };
 const file = path.join(__dirname, '../public/hcw/hcw-render.js');
 const HCWRender = vm.runInThisContext(`${fs.readFileSync(file, 'utf8')}\nHCWRender;`, { filename: file });
@@ -33,14 +33,13 @@ const frame = () => {
 test('the crosses are drawn once, a frame only copies them', () => {
     assert.deepEqual([frame(), frame(), frame()], [50, 0, 0]);
     assert.deepEqual([copied, pictures.length], [3, 1]);
-    assert.deepEqual([HCW.grid.snappoints.length, HCW.grid.snappoints[0], HCW.grid.snappoints.at(-1)], [50, [0, 0], [900, 400]], 'windows snap to them');
 });
 
 test('another size, grid or colour draws them again', () => {
     HCW.canvas.width = 2000;
-    assert.deepEqual([frame(), frame(), HCW.grid.snappoints.length], [100, 0, 100]);
+    assert.deepEqual([frame(), frame()], [100, 0]);
     HCW.grid.pointDistanceX = HCW.grid.pointDistanceY = 50;
-    assert.deepEqual([frame(), frame(), HCW.grid.snappoints.length], [400, 0, 400]);
+    assert.deepEqual([frame(), frame()], [400, 0]);
     HCW.grid.lineColor = '#ffffff';
     assert.deepEqual([frame(), frame()], [400, 0]);
 });
@@ -54,5 +53,5 @@ test('a picture the browser threw away is drawn again', () => {
 test('a window without a size', () => {
     HCW.canvas.height = 0;
     const before = copied;
-    assert.deepEqual([frame(), copied - before, HCW.grid.snappoints.length], [0, 0, 0]);
+    assert.deepEqual([frame(), copied - before], [0, 0]);
 });

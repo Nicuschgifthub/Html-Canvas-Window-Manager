@@ -61,10 +61,19 @@ class ShowStore {
     }
 
     newShow(name = 'New Show') {
+        return this._start(ShowDefaults.create(name), name);
+    }
+
+    _start(data, name) {
         const fileName = this._freeFileName(name);
-        this._apply(ShowDefaults.create(name), fileName);
-        this.save();
-        return this.info();
+        const tmp = `${this._path(fileName)}.tmp`;
+        try {
+            fs.writeFileSync(tmp, JSON.stringify(data));
+        } finally {
+            fs.rmSync(tmp, { force: true });
+        }
+        this._apply(data, fileName);
+        return this.save();
     }
 
     open(fileName) {
@@ -77,9 +86,7 @@ class ShowStore {
     upload(data) {
         if (!data || typeof data !== 'object' || !data.pages) throw new Error('Not a show file');
         const name = String(data.name || 'Imported Show');
-        this._apply(data, this._freeFileName(name));
-        this.save();
-        return this.info();
+        return this._start(data, name);
     }
 
     exportJSON(pretty = false, { forDisk = false } = {}) {
@@ -98,9 +105,14 @@ class ShowStore {
         fs.mkdirSync(this.dir, { recursive: true });
         const file = this._path(this.fileName);
         const tmp = `${file}.tmp`;
-        fs.writeFileSync(tmp, this.exportJSON(true, { forDisk: true }));
-        this._keepOldFormat(file);
-        fs.renameSync(tmp, file);
+        try {
+            fs.writeFileSync(tmp, this.exportJSON(true, { forDisk: true }));
+            this._keepOldFormat(file);
+            fs.renameSync(tmp, file);
+        } catch (e) {
+            fs.rmSync(tmp, { force: true });
+            throw e;
+        }
         this.savedAt = Date.now();
         this._writeLast();
         this._setDirty(false);
@@ -121,9 +133,16 @@ class ShowStore {
     saveAs(name) {
         const clean = String(name || '').trim();
         if (!clean) throw new Error('Name is empty');
+        const before = { name: this.show.name, fileName: this.fileName };
+        if (clean !== before.name || !before.fileName) this.fileName = this._freeFileName(clean);
         this.show.name = clean;
-        this.fileName = this._freeFileName(clean, true);
-        return this.save();
+        try {
+            return this.save();
+        } catch (e) {
+            this.show.name = before.name;
+            this.fileName = before.fileName;
+            throw e;
+        }
     }
 
     markDirty() {
@@ -178,16 +197,17 @@ class ShowStore {
     }
 
     static slug(name) {
-        return String(name || 'show').trim().toLowerCase()
-            .replace(/[^a-z0-9äöüß _-]+/g, '').replace(/\s+/g, '_').replace(/^_+|_+$/g, '') || 'show';
+        const plain = String(name || '').normalize('NFC').trim().toLowerCase()
+            .replace(/[^\p{L}\p{M}\p{N} _-]+/gu, '').replace(/\s+/g, '_');
+        return [...plain].slice(0, ShowStore.LONGEST_NAME).join('').replace(/^_+|_+$/g, '') || 'show';
     }
 
-    _freeFileName(name, keepCurrent = false) {
+    static LONGEST_NAME = 50;
+
+    _freeFileName(name) {
         const base = ShowStore.slug(name);
         let candidate = `${base}.json`;
-        for (let n = 2; fs.existsSync(path.join(this.dir, candidate)) && !(keepCurrent && candidate === this.fileName); n++) {
-            candidate = `${base}_${n}.json`;
-        }
+        for (let n = 2; fs.existsSync(path.join(this.dir, candidate)); n++) candidate = `${base}_${n}.json`;
         return candidate;
     }
 

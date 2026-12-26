@@ -17,7 +17,7 @@ class FGMStageView {
     }
 
     static _animate() {
-        if (this._scene && this._scene.moves && this.visible()) HCWRender.queueFrame();
+        if (this._scene && this._scene.moves && this.visible()) HCWRender.updateFrame();
         setTimeout(() => this._animate(), 1000 / Math.max(20, this.wantedRate()));
     }
 
@@ -52,7 +52,7 @@ class FGMStageView {
 
     static queueRedraw() {
         this._scene = null;
-        if (typeof HCWRender !== 'undefined' && this.visible()) HCWRender.queueFrame();
+        if (typeof HCWRender !== 'undefined' && this.visible()) HCWRender.updateFrame();
     }
 
     static scene() {
@@ -326,12 +326,12 @@ class FGMStageView {
             level: shutter === 'closed' ? 0 : Math.max(0, Math.min(1, dimmer)) * max,
             color: max > 0 ? FGMFixtureViewer._rgbToHex(rgb.map(v => v / max)) : '#000000',
             strobeHz: shutter === 'strobe' ? strobeHz : 0,
-            angle: !zoom ? null : real ? zoom.phys : 5 + zoom.norm * 45
+            angle: !zoom ? null : real ? zoom.phys : 5 + FGMFixtureViewer.wideness(zoom) * 45
         };
     }
 
     static handle(field, intent, data) {
-        const failed = (e) => { console.error('Stage view:', e); Pools.fail(e.message || String(e)); };
+        const failed = (e) => FGMMessages.failed(e);
         switch (intent) {
             case 'light': ConsoleLink.command(`Select toggle ${data.fid}`); break;
             case 'box': Programmer.select(data.fids, data.mode).catch(failed); break;

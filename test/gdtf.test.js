@@ -68,3 +68,9 @@ test('RDM names', () => {
     assert.deepEqual(light.type.rdm, { manufacturerId: '0x5253', deviceModelId: '0x79', personalities: [{ software: '0x1', value: 26, mode: 'Std' }] });
     assert.equal(light.macros.length, 1);
 });
+
+test('a light file that is cut off is refused', () => {
+    const xml = '<A x="1"><!-- note --><B>text</B><C/></A>';
+    assert.equal(GDTFXml.parse(xml).children[0].children.length, 2);
+    for (let n = 1; n < xml.length; n++) assert.throws(() => GDTFXml.parse(xml.slice(0, n)), /not complete/, xml.slice(0, n));
+});

@@ -187,3 +187,65 @@ test('colour with white and with LED data', () => {
     assert.equal(l.ColorAdd_R, 1); assert.ok(l.ColorAdd_G < 0.02);
     const white = ColorMix.levels(f, { r: 1, g: 1, b: 1 }, 'calibrated'); assert.ok(Math.max(...Object.values(white)) === 1 && Math.min(...Object.values(white)) > 0.8);
 });
+
+test('lights with only warm and cold white, and colours that start switched on', () => {
+    bench.generic('LED', 'Warm Cold', 701);
+    bench.generic('LED', 'Dim Warm Cold', 702);
+    bench.run('701 + 702 At Full');
+    const whites = (fid) => ['ColorAdd_WW', 'ColorAdd_CW'].map(a => bench.out(fid, a)[0]);
+    assert.deepEqual([whites(701), whites(702)], [[100, 100], [100, 100]]);
+    bench.run('701 + 702 At 50');
+    bench.near([...whites(701), bench.out(702, 'Dimmer')[0]], [50, 50, 50]);
+
+    const shine = (fid, levels) => ColorMix.toHex(Object.fromEntries(ColorMix.shine(PatchManager.getFixture(fid), a => levels[a.replace('ColorAdd_', '')] || 0).map((v, i) => ['rgb'[i], v])));
+    assert.equal(shine(701, { WW: 0.5, CW: 0.5 }), '#807162');
+    assert.equal(shine(701, {}), '#000000');
+    bench.generic('LED', 'RGBWA+UV', 703);
+    assert.deepEqual([shine(703, { RY: 1 }), shine(703, { UV: 1 }), shine(703, { R: 1, G: 1, B: 1, W: 1 })], ['#ff7300', '#4d00ff', '#ffffff']);
+
+    const [light] = bench.custom(Bench.pixels('White on', [[0, 0]], 'RGBW'), 704);
+    const white = light.type.modes[0].channels.find(ch => ch.attribute === 'ColorAdd_W');
+    white.default = 255;
+    bench.show.settings.colorMix = 'direct';
+    assert.equal(ColorMix.levels(light.cells[0] || light, { r: 1, g: 0, b: 0 }).ColorAdd_W, 0);
+    bench.clear();
+});
+
+test('a function on a foreign channel is left alone', () => {
+    const channel = (offset, a, functions) => `<DMXChannel DMXBreak="1" Offset="${offset}" Geometry="Base"><LogicalChannel Attribute="${a}">${functions}</LogicalChannel></DMXChannel>`;
+    const fn = (a, from) => `<ChannelFunction Name="${a}" Attribute="${a}" DMXFrom="${from}/1" Default="${from}/1"/>`;
+    bench.custom('<GDTF DataVersion="1.2"><FixtureType Name="Panel" ShortName="Panel" Manufacturer="Test"><AttributeDefinitions><Attributes><Attribute Name="Shutter1" Feature="Beam.Beam"/><Attribute Name="Color1" Feature="Color.Color"/></Attributes></AttributeDefinitions>'
+        + '<Geometries><Geometry Name="Base" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"/></Geometries><DMXModes><DMXMode Name="Std" Geometry="Base"><DMXChannels>'
+        + `${channel(1, 'Shutter1', fn('Shutter1', 0))}${channel(2, 'Color1', fn('Shutter1', 0) + fn('Color1', 20))}</DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>`, 711);
+    bench.run('711 Color1 At 50');
+    const before = bench.out(711, 'Color1');
+    bench.run('711 Shutter1 At 50');
+    assert.deepEqual([bench.out(711, 'Color1'), bench.out(711, 'Shutter1')], [before, [50]]);
+    bench.clear();
+});
+
+test('a channel set and Park also set the channel that the value needs', () => {
+    const at = '{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}';
+    const channel = (offset, attribute, functions) => `<DMXChannel DMXBreak="1" Offset="${offset}" Geometry="Beam"><LogicalChannel Attribute="${attribute}">${functions}</LogicalChannel></DMXChannel>`;
+    const fn = (name, attribute, from, extra = '', set = '') => `<ChannelFunction Name="${name}" Attribute="${attribute}" DMXFrom="${from}/1" Default="${from}/1" ${extra}>${set}</ChannelFunction>`;
+    const master = (from, to) => `ModeMaster="Beam_Gobo1" ModeFrom="${from}/1" ModeTo="${to}/1"`;
+    bench.custom(`<GDTF DataVersion="1.2"><FixtureType Name="Modes" ShortName="Modes" Manufacturer="Test"><AttributeDefinitions><Attributes>${['Dimmer', 'Gobo1', 'Gobo1Pos', 'Gobo1PosRotate'].map(a => `<Attribute Name="${a}" Feature="${a === 'Dimmer' ? 'Dimmer.Dimmer' : 'Gobo.Gobo'}"/>`).join('')}</Attributes></AttributeDefinitions>`
+        + `<Geometries><Geometry Name="Base" Position="${at}"><Beam Name="Beam" Position="${at}"/></Geometry></Geometries><DMXModes><DMXMode Name="Std" Geometry="Base"><DMXChannels>`
+        + channel(1, 'Dimmer', fn('Dimmer', 'Dimmer', 0))
+        + channel(2, 'Gobo1', fn('Index', 'Gobo1', 0) + fn('Rotate', 'Gobo1', 128))
+        + channel(3, 'Gobo1Pos', fn('Pos', 'Gobo1Pos', 0, master(0, 127)) + fn('Spin', 'Gobo1PosRotate', 0, master(128, 255), '<ChannelSet Name="Fast" DMXFrom="200/1" WheelSlotIndex="0"/>'))
+        + `</DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>`, 961);
+    const light = PatchManager.getFixture(961);
+    const { universe, address } = light.getChannelAddresses(light.channels[1])[0];
+    const sent = () => { bench.engine._render(bench.now); return [...bench.engine.universes.get(universe).slice(address - 1, address + 1)]; };
+    bench.clear();
+    Programmer.select([961], 'replace');
+    assert.equal(Programmer.setChannelSet('Gobo1PosRotate', 'Fast'), 1);
+    assert.deepEqual(sent(), [128, 200]);
+    bench.clear();
+    bench.run('Park 961 Gobo1PosRotate At 80');
+    assert.equal(Programmer.hasValues(), false, 'the programmer stays empty');
+    assert.deepEqual(sent(), [128, 204]);
+    bench.run('Unpark 961');
+    assert.deepEqual(sent(), [0, 0]);
+});

@@ -3,6 +3,7 @@ const start = async () => {
     FGMWindowManager.buildDefaultSetup();
     FGMShowHandler.setPageCursor();
 
+    FGMMessages.init();
     FGMMapping.init();
     FGMFixtureSheet.init();
     FGMPools.init();

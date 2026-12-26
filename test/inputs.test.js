@@ -241,6 +241,103 @@ test('motor faders and button lights follow the console', async () => {
     }
 });
 
+test('quick presses of a button with a light', () => {
+    bench.show.settings.input = Inputs.clean({ midi: true });
+    inputs.configure(bench.show.settings.input);
+    clearInterval(inputs.feedback._timer);
+    const ran = [];
+    const run = inputs._run;
+    inputs._run = (line) => ran.push(line);
+    try {
+        [['programmerKey', { key: 'clear' }], ['programmerKey', { key: 'undo' }], ['command', { line: '1 At 5' }], ['executorKey', { slot: 5, key: 'off' }]].forEach(([type, more], n) => {
+            const at = [0x90, 40 + n];
+            inputs.assign(`midi/Quick/ch1/note${40 + n}`, { type, ...more });
+            for (let i = 0; i < 20; i++) {
+                inputs.screenMidi(7, 'Quick', [...at, 127]);
+                bench.now += 40; inputs.feedback.tick(bench.now);
+                bench.now += 30; inputs.screenMidi(7, 'Quick', [...at, 0]);
+                bench.now += 80; inputs.feedback.tick(bench.now);
+            }
+        });
+        assert.deepEqual(ran, ['Key clear', 'Key undo', '1 At 5', 'Seq 5 off'].flatMap(line => Array(20).fill(line)));
+    } finally {
+        inputs._run = run;
+        toScreen.splice(0);
+        inputs.configure({});
+        bench.show.memory.inputs = {};
+        bench.show.settings.input = ShowDefaults.INPUT;
+    }
+});
+
+test('buttons that only ever send 1', () => {
+    const ran = [];
+    const run = inputs._run;
+    inputs._run = (line) => ran.push(line);
+    try {
+        inputs.assign('osc/one', { type: 'executorKey', slot: 5, key: 'go' });
+        inputs.assign('osc/flash', { type: 'executorKey', slot: 5, key: 'flash' });
+        for (let i = 0; i < 3; i++) { bench.now += 1000; inputs.receive('osc/one', 1); inputs.receive('osc/one', 1); }
+        for (let i = 0; i < 3; i++) { bench.now += 1000; inputs.receive('osc/flash', 1); }
+        [0.6, 0.7, 0.8, 0.9].forEach(v => { bench.now += 200; inputs.receive('osc/one', v); });
+        assert.deepEqual(ran, ['Seq 5 go', 'Seq 5 go', 'Seq 5 go', 'Seq 5 Flash on', 'Seq 5 Flash off', 'Seq 5 Flash on'], 'a fader that moves on is no new press');
+    } finally {
+        inputs._run = run;
+        inputs.recent.clear();
+        bench.show.memory.inputs = {};
+    }
+});
+
+test('a small desk only touches the channels it sends', () => {
+    const packet = (count, values) => {
+        const p = Buffer.alloc(18 + count);
+        p.write('Art-Net\0', 0, 'ascii'); p.writeUInt16LE(0x5000, 8); p.writeUInt16LE(4, 14); p.writeUInt16BE(count, 16);
+        values.forEach((v, i) => { p[18 + i] = v; });
+        return p;
+    };
+    const from = { address: '10.1.2.3', port: 6454 };
+    const u = PatchManager.getFixture(1).universe;
+    const at = () => { bench.engine._render(bench.now); return [...bench.engine.universes.get(u)].slice(0, 4); };
+    bench.run('1 At 100 Red At 100 Green At 100 Blue At 100'); bench.run('Store Cue 1 Seq 9 Overwrite'); bench.clear();
+    bench.playback.goto(9, 1); bench.wait(100);
+    inputs.configure({ artnet: { enabled: true, routes: [{ from: 4, to: u, count: 1, mode: 'replace', enabled: true }] } });
+    inputs.dmx.receive(packet(2, [10, 20]), from, 6454);
+    assert.deepEqual(at(), [10, 20, 255, 255]);
+
+    inputs.configure({ artnet: { enabled: true, routes: [{ from: 4, to: u, count: 1, mode: 'controls', enabled: true }] } });
+    inputs.assign('dmx/4/1', { type: 'executorKey', slot: 5, key: 'flash' });
+    inputs.assign('dmx/4/2', { type: 'grandMaster' });
+    inputs.dmx.receive(packet(2, [255, 128]), from, 6454);
+    assert.equal(bench.playback._flashes.has(5), true);
+    bench.now += 5000; inputs.dmx.tick(bench.now);
+    assert.equal(bench.playback._flashes.has(5), false, 'the desk is gone, the button is let go');
+    bench.near(Masters.grandMaster * 100, 50);
+    Masters.setGrandMaster(1);
+    inputs.configure({});
+    bench.show.memory.inputs = {};
+    bench.playback.releaseAll();
+});
+
+test('a controller that was only unplugged for a moment', { skip: process.platform !== 'linux' }, async () => {
+    const until = async (check) => { for (let n = 0; n < 200 && !check(); n++) await new Promise(r => setTimeout(r, 10)); assert.ok(check()); };
+    fs.mkdirSync(path.join(dir, 'card6')); fs.writeFileSync(path.join(dir, 'card6', 'id'), 'Short\n');
+    const file = path.join(dir, 'midiC6D0');
+    execFileSync('mkfifo', [file]);
+    inputs.midi.start();
+    const device = () => inputs.midi.devices.get('midiC6D0');
+    const old = device();
+    old.child.kill();
+    await until(() => old.child === null);
+    inputs.midi._scan();
+    assert.ok(device().child);
+    inputs.assign('midi/Short/ch1/cc7', { type: 'grandMaster' });
+    await fs.promises.writeFile(file, Buffer.from([0xb0, 7, 0]));
+    await until(() => Masters.grandMaster === 0);
+    Masters.setGrandMaster(1);
+    inputs.midi.stop();
+    fs.rmSync(file);
+    bench.show.memory.inputs = {};
+});
+
 test('a controller at the console gets its bytes', { skip: process.platform !== 'linux' }, () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'midi-out-'));
     fs.writeFileSync(path.join(out, 'midiC4D0'), '');
@@ -258,4 +355,99 @@ test('a controller at the console gets its bytes', { skip: process.platform !== 
         inputs.midi.stop();
         fs.rmSync(out, { recursive: true, force: true });
     }
+});
+
+test('endless encoders: fan, small functions, times and speeds', () => {
+    bench.clear();
+    bench.generic('Dimmer', '8 bit', 61, 5);
+    bench.generic('Strobe', 'Dim Strobe', 71, 1);
+    const refs = [61, 62, 63, 64, 65];
+    const turn = (assignment, clicks) => {
+        inputs.assign('midi/K/ch1/cc40', { relative: 'twos', ...assignment });
+        for (let i = 0; i < Math.abs(clicks); i++) cc(40, clicks > 0 ? 1 : 127);
+    };
+    bench.run('61 Thru 65 At 50');
+    turn(ATTRIBUTE('Dimmer', { mode: 'fan', step: 0.01 }), 20);
+    bench.near(bench.outs(refs, 'Dimmer'), [30, 40, 50, 60, 70], 1.1);
+    turn(ATTRIBUTE('Dimmer', { mode: 'relative', step: 0.0025 }), -40);
+    bench.near(bench.outs(refs, 'Dimmer'), [20, 30, 40, 50, 60], 1.1);
+
+    bench.clear();
+    bench.run('61 At 50');
+    turn(ATTRIBUTE('Dimmer', { step: 0.0025 }), 40);
+    assert.equal(Math.round(Programmer.getAttributeState('Dimmer', [61]).norm * 255), 153, '0.1 of 255 steps');
+
+    const time = { type: 'programmerTime', step: 0.0025 };
+    Masters.setProgrammerTime(3);
+    turn(time, 40);
+    assert.equal(Masters.programmerTime, 4);
+    turn(time, -80);
+    assert.equal(Masters.programmerTime, 2);
+    Masters.setProgrammerTime(0);
+
+    Speed.set('B', 300);
+    turn({ type: 'speed', group: 'B', step: 0.005 }, 10);
+    assert.equal(Speed.bpm('B'), 312);
+    Speed.set('B', 60);
+    inputs.assign('midi/K/ch1/cc40', null);
+    bench.clear();
+});
+
+test('pick up also waits when a fader works relative or as a fan', () => {
+    [['relative', 41], ['fan', 42]].forEach(([mode, n]) => {
+        bench.clear();
+        bench.run('61 At 20'); bench.run('62 At 40'); bench.run('61 Thru 62');
+        inputs.assign(`midi/K/ch1/cc${n}`, ATTRIBUTE('Dimmer', { mode, pickup: true }));
+        const waits = () => inputs.list().controls.find(c => c.control.endsWith(`cc${n}`)).waits;
+        cc(n, 114);
+        bench.near(bench.outs([61, 62], 'Dimmer'), [20, 40], 1);
+        assert.equal(waits(), true, mode);
+        for (let v = 110; v >= 30; v -= 4) cc(n, v);
+        assert.equal(waits(), false, mode);
+        const [a, b] = bench.outs([61, 62], 'Dimmer');
+        if (mode === 'relative') bench.near([a, b], [14, 34], 2); else bench.near([a, b], [56, 4], 3);
+        inputs.assign(`midi/K/ch1/cc${n}`, null);
+    });
+    bench.clear();
+});
+
+test('one controller seen by two tabs of one computer counts once', async () => {
+    const { settings } = FGMShowHandler.getShowFile(), before = settings.input;
+    settings.input = { ...before, midi: true };
+    inputs.assign('midi/Twin/ch1/cc1', ATTRIBUTE('Dimmer', { fids: [61], relative: 'twos', step: 0.02 }));
+    const level = () => bench.out(61, 'Dimmer')[0];
+    const click = (client, address) => inputs.screenMidi(client, 'Twin', [0xb0, 1, 1], address);
+    bench.run('61 At 20');
+    for (let i = 0; i < 5; i++) { click(91, 'pc'); click(92, 'pc'); }
+    bench.near(level(), 30, 1);
+    click(93, 'other pc');
+    bench.near(level(), 32, 1);
+    inputs.clientGone(93);
+    click(91, 'pc');
+    bench.near(level(), 34, 1);
+    click(92, 'pc');
+    await new Promise(done => setTimeout(done, 340));
+    click(92, 'pc');
+    bench.near(level(), 36, 1, 'the first tab sleeps, the second takes over');
+    inputs.clientGone(91);
+    inputs.clientGone(92);
+    inputs.assign('midi/Twin/ch1/cc1', null);
+    settings.input = before;
+    bench.clear();
+});
+
+test('OSC values nobody uses do not take the others with them', () => {
+    const pad = (s) => { const b = Buffer.from(`${s}\0`); return Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4)]); };
+    const f32 = (v) => { const b = Buffer.alloc(4); b.writeFloatBE(v); return b; };
+    const message = (address, types, ...data) => Buffer.concat([pad(address), pad(`,${types}`), ...data]);
+    const bundle = (...list) => Buffer.concat([pad('#bundle'), Buffer.alloc(8), ...list.flatMap(m => { const n = Buffer.alloc(4); n.writeUInt32BE(m.length); return [n, m]; })]);
+    const fader = message('/a', 'f', f32(0.5)), last = message('/z', 'i', Buffer.from([0, 0, 0, 1]));
+    const blob = Buffer.from([0, 0, 0, 5, 1, 2, 3, 4, 5, 0, 0, 0]);
+    const others = [['r', Buffer.alloc(4)], ['I'], ['N'], ['t', Buffer.alloc(8)], ['b', blob], ['?']];
+    others.forEach(([type, ...data]) => {
+        const got = OscIn.parse(bundle(fader, message('/x', type, ...data), last));
+        assert.deepEqual([got[0], got.at(-1)], [{ address: '/a', args: [0.5] }, { address: '/z', args: [1] }], type);
+    });
+    assert.deepEqual(OscIn.parse(message('/x', 'bf', blob, f32(0.25))), [{ address: '/x', args: [null, 0.25] }]);
+    assert.deepEqual(OscIn.parse(message('/go', 'I')), [{ address: '/go', args: [] }]);
 });

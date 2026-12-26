@@ -43,7 +43,7 @@ class OscIn {
                 const size = buf.readUInt32BE(at);
                 at += 4;
                 if (size < 4 || at + size > buf.length) break;
-                out.push(...OscIn.parse(buf.subarray(at, at + size)));
+                try { out.push(...OscIn.parse(buf.subarray(at, at + size))); } catch (e) { }
                 at += size;
             }
             return out;
@@ -69,6 +69,11 @@ class OscIn {
                 case 's': case 'S': args.push(text()); break;
                 case 'T': args.push(1); break;
                 case 'F': args.push(0); break;
+                case 'N': args.push(null); break;
+                case 'I': case '[': case ']': break;
+                case 'r': case 'c': case 'm': args.push(null); at += 4; break;
+                case 't': args.push(null); at += 8; break;
+                case 'b': args.push(null); at += 4 + ((buf.readUInt32BE(at) + 3) & ~3); break;
                 default: throw new Error(`type ${t}`);
             }
         }

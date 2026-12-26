@@ -1,3 +1,4 @@
+const Clock = require('./clock.js');
 const EffectCurve = require('../public/programmer/effect-curve.js');
 
 class EffectEngine {
@@ -10,7 +11,7 @@ class EffectEngine {
         this._startedAt = new Map();
     }
 
-    setEffects(list, now = Date.now()) {
+    setEffects(list, now = Clock.now()) {
         const effects = Array.isArray(list) ? list.map(EffectEngine.normalise) : [];
         const before = new Map(this.effects.map(e => [e.id, e]));
         const running = new Set();
@@ -85,7 +86,7 @@ class EffectEngine {
         return EffectCurve.order(index, count, wings);
     }
 
-    cyclesFor(effect, now = Date.now()) {
+    cyclesFor(effect, now = Clock.now()) {
         const started = this._startedAt.get(effect.id) ?? now;
         return EffectEngine.cyclesAt(effect, started, now);
     }
@@ -102,7 +103,7 @@ class EffectEngine {
         return FixturePatch.normToRaw(fn, globalThis.FixtureProgrammer.normIn(fn, base()) + (w - 0.5) * effect.size);
     }
 
-    apply(getTarget, readRaw, writeRaw, now = Date.now()) {
+    apply(getTarget, readRaw, writeRaw, now = Clock.now()) {
         this.effects.forEach(effect => {
             if (!effect.running) return;
             effect.fids.forEach((fid, index) => {

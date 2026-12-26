@@ -156,13 +156,13 @@ class FixtureProgrammer {
         return touched;
     }
 
-    _activateModeMaster(fixture, fn, read) {
+    _activateModeMaster(fixture, fn, read, store = (...args) => this._store(...args)) {
         if (!fn.modeMaster || fixture.isFunctionActive(fn, read)) return;
         const master = fixture.getChannelByName(fn.modeMaster.split('.')[0]);
         if (!master) return;
         const from = GDTFParser.parseDMXValue(fn.modeFrom, master.bytes);
         const { fn: masterFn } = fixture.decodeValue(master, from);
-        if (masterFn) this._store(fixture, master, masterFn, from);
+        if (masterFn) store(fixture, master, masterFn, from);
     }
 
     setAttribute(attribute, norm, fids = null, meta = {}) {
@@ -236,9 +236,12 @@ class FixtureProgrammer {
     setChannelSet(attribute, setName, fids = null, meta = {}) {
         let touched = 0;
         this._targets(fids).forEach(fixture => {
+            const read = this._reader(fixture);
             fixture.getChannelsForAttribute(attribute).forEach(channel => {
-                const fn = channel.functions.find(f => f.attribute === attribute && f.sets.some(s => s.name === setName));
+                const fitting = channel.functions.filter(f => f.attribute === attribute && f.sets.some(s => s.name === setName));
+                const fn = fitting.find(f => fixture.isFunctionActive(f, read)) || fitting[0];
                 if (!fn) return;
+                this._activateModeMaster(fixture, fn, read);
                 this._store(fixture, channel, fn, fn.sets.find(s => s.name === setName).dmxFrom);
                 touched++;
             });
@@ -253,6 +256,7 @@ class FixtureProgrammer {
             const map = this._values.get(f.fid);
             if (!map) return;
             f.getChannelsForAttribute(attribute).forEach(ch => { if (map.delete(ch.key)) removed++; });
+            if (!map.size) this._values.delete(f.fid);
         });
         if (removed) this._emit('values', { attribute, cleared: true });
         return removed;
@@ -339,7 +343,9 @@ class FixtureProgrammer {
         this._values.forEach(map => map.forEach(e => {
             if (!e.src || e.src.pool !== pool) return;
             const next = swap(e.src.slot);
-            if (next !== e.src.slot) { e.src = { pool, slot: next }; changed = true; }
+            if (next === e.src.slot) return;
+            if (next === null) delete e.src; else e.src = { pool, slot: next };
+            changed = true;
         }));
         if (changed) this._emit('values', { reason: 'relink' });
     }
@@ -446,9 +452,9 @@ class FixtureProgrammer {
         this._emit('values', { reason: 'highlight' });
     }
 
-    setBlind(on, slot = null, no = null) {
+    setBlind(on, slot = null, no = null, lost = null) {
         const cue = on && Number(slot) > 0 && Number(no) > 0;
-        const next = on ? { slot: cue ? Number(slot) : null, no: cue ? Number(no) : null } : null;
+        const next = on ? { slot: cue ? Number(slot) : null, no: cue ? Number(no) : null, ...(lost && !cue ? { lost } : {}) } : null;
         if (JSON.stringify(next) === JSON.stringify(this.blind)) return;
         this.blind = next;
         this._emit('highlight', { blind: next });
@@ -566,11 +572,15 @@ class FixtureProgrammer {
     }
 
     _dropMissingFixtures(data = {}) {
-        if (data.previousFid !== undefined && data.updated !== undefined && data.previousFid !== data.updated) {
-            const vals = this._values.get(data.previousFid);
-            this._values.delete(data.previousFid);
-            if (vals) this._values.set(data.updated, vals);
-            this.selection = this.selection.map(ref => FixturePatch.renameRef(ref, data.previousFid, data.updated));
+        if (data.names) {
+            const values = [...this._values];
+            this._values.clear();
+            values.forEach(([fid, map]) => {
+                const next = FixturePatch.renamed(fid, data.names);
+                if (next !== null) this._values.set(next, map);
+            });
+            this.selection = FixturePatch.renamedRefs(this.selection, data.names);
+            if (this._stepFrom) this._stepFrom = { refs: FixturePatch.renamedRefs(this._stepFrom.refs, data.names), at: FixturePatch.renamed(this._stepFrom.at, data.names) };
         }
 
         let changed = false;

@@ -168,6 +168,17 @@ class GLOBAL_STYLES {
         };
     }
 
+    static get MESSAGE() {
+        const S = this.STATUS;
+        return {
+            BACKGROUND: '#141414',
+            BORDER: '#3a3a3a',
+            GOOD: S.GOOD,
+            ERROR: S.ERROR,
+            HINT: S.WARN
+        };
+    }
+
     static get CANVAS() {
         const P = this.PALETTE;
         return {

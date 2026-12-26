@@ -78,3 +78,12 @@ test('prism and frost, as the light names them', () => {
     bench.run('901 Frost1 At 100');
     assert.equal(look().soft, 1);
 });
+
+test('shutters that are shut, wheels that stand still, zoom from wide to narrow', () => {
+    const shut = ['Closed', 'Shutter Close', 'Blackout'], other = ['Open', 'Open/Closed', 'Close to open slow', 'StrobePulseClose', 'Shutter1 1', 'Pulse close fast'];
+    assert.deepEqual([...shut, ...other].map(name => FGMFixtureViewer._isShut(name)), [...shut.map(() => true), ...other.map(() => false)]);
+    const spin = (name, from, to, phys) => FGMFixtureViewer._spinOf({ fn: { physicalFrom: from, physicalTo: to }, set: name && { name }, norm: 0, phys }, 360);
+    assert.deepEqual([spin('No rotation', 0, 0, 0), spin('Stop', -90, 90, 0.4), spin('', -90, 90, 0), spin('Fast', -90, 90, 60), spin('', 0, 0, 0)], [0, 0, 0, 60, -180]);
+    const wide = (from, to, norm) => FGMFixtureViewer.wideness({ fn: { physicalFrom: from, physicalTo: to }, norm });
+    assert.deepEqual([wide(5, 50, 0.2), wide(50, 5, 0.2), wide(0, 1, 1), wide(1, 0, 1)], [0.2, 0.8, 1, 0]);
+});

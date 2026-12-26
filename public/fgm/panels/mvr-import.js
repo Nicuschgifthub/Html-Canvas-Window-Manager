@@ -29,6 +29,12 @@ class FGMMvrImport {
         const notes = [];
         const types = mode === 'places' ? new Map() : await this._types(plan, notes);
         if (!types) return null;
+        const keys = new Map();
+        for (const found of types.values()) {
+            if (!found || found.key) continue;
+            if (!keys.has(found.type)) keys.set(found.type, await PatchManager.addType(found.type));
+            found.key = keys.get(found.type);
+        }
         const lights = plan.lights.map(l => this._entry(l, types.get(l.spec), mode, notes)).filter(Boolean);
         if (!lights.length) return '⚠ no light of the plan was used';
         const done = await PatchTools.importRig(lights, { mode });
@@ -62,7 +68,7 @@ class FGMMvrImport {
     }
 
     static async _types(plan, notes) {
-        const out = new Map();
+        const out = new Map(), fresh = [];
         const specs = new Map();
         plan.lights.forEach(l => specs.set(l.spec, [...(specs.get(l.spec) || []), l]));
         const server = await FixtureLibrary.listServerFiles();
@@ -71,14 +77,14 @@ class FGMMvrImport {
             const { window } = FGMModal.openTable({ title: `Reading the lights … ${++n} of ${specs.size}`, headers: ['Light'], rows: [[FixtureLibrary.prettyFileName(spec) || 'without a type']] });
             let found = null;
             try {
-                found = await this._typeFor(spec, lights, plan, server);
+                found = await this._typeFor(spec, lights, plan, server, fresh);
             } catch (e) {
                 notes.push([FixtureLibrary.prettyFileName(spec), `the GDTF file cannot be read: ${e.message}`]);
             } finally {
                 HCWDB.removeWindowByWindowId(window.getId());
             }
             if (!found) {
-                found = await this._askType(spec, lights);
+                found = await this._askType(spec, lights, fresh);
                 if (found === null) return null;
                 if (!found) notes.push([FixtureLibrary.prettyFileName(spec) || lights[0].name || 'without a type', `no GDTF file, ${lights.length} light${lights.length === 1 ? '' : 's'} left out`]);
             }
@@ -87,15 +93,22 @@ class FGMMvrImport {
         return out;
     }
 
-    static async _typeFor(spec, lights, plan, server) {
+    static _new(type, fresh) {
+        const same = fresh.find(t => t.type.manufacturer === type.manufacturer && t.type.name === type.name && JSON.stringify(t.type.modes) === JSON.stringify(type.modes));
+        if (same) return same;
+        const found = { key: null, type };
+        fresh.push(found);
+        return found;
+    }
+
+    static async _typeFor(spec, lights, plan, server, fresh) {
         const plain = (name) => MVRParser._decode(String(name || '')).replace(/\.gdtf$/i, '').toLowerCase();
         const fits = (type) => lights.every(l => !l.modeName || this._mode(type, l.modeName));
         const data = spec && await plan.gdtf(spec);
         if (data) {
             const type = await GDTFParser.loadFromFile(data, { fileName: /\.gdtf$/i.test(spec) ? spec : `${spec}.gdtf`, log: false });
-            const key = FixturePatchManager.typeKeyFor(type);
-            const own = PatchManager.getType(key);
-            return own && fits(own) ? { key, type: own } : { key: await PatchManager.addType(type), type };
+            const own = PatchManager.getTypes().find(t => t.type.manufacturer === type.manufacturer && t.type.name === type.name && fits(t.type));
+            return own || this._new(type, fresh);
         }
         if (!spec) return null;
         const [maker, name] = plain(spec).split('@');
@@ -103,9 +116,7 @@ class FGMMvrImport {
         if (known) return known;
         const file = server.find(f => plain(f.name) === plain(spec)) || (name && server.find(f => plain(f.name).replace(/_/g, ' ').startsWith(`${maker}@${name}`.replace(/_/g, ' '))));
         if (!file) return null;
-        const key = await FixtureLibrary.importServerFile(file.name);
-        for (let i = 0; i < 100 && !PatchManager.getType(key); i++) await new Promise(done => setTimeout(done, 50));
-        return PatchManager.getType(key) ? { key, type: PatchManager.getType(key) } : null;
+        return this._new(await FixtureLibrary.loadServerFile(file.name), fresh);
     }
 
     static _mode(type, name) {
@@ -113,7 +124,7 @@ class FGMMvrImport {
         return type.modes.find(m => m.name === name) || type.modes.find(m => plain(m.name) === plain(name)) || null;
     }
 
-    static async _askType(spec, lights) {
+    static async _askType(spec, lights, fresh) {
         const what = FixtureLibrary.prettyFileName(spec) || lights[0].name || 'lights without a type';
         const types = PatchManager.getTypes();
         const generic = GenericTypes.LIST.filter(g => !types.some(({ type }) => GenericTypes.isGeneric(type) && type.name === g.name));
@@ -130,11 +141,11 @@ class FGMMvrImport {
         if (!pick) return null;
         if (pick.out) return undefined;
         if (pick.modeName) return pick;
-        let { key, type } = pick;
-        if (pick.generic) { type = GenericTypes.create(pick.generic); key = await PatchManager.addType(type); }
-        if (type.modes.length < 2) return { key, type };
+        const found = pick.generic ? this._new(GenericTypes.create(pick.generic), fresh) : { key: pick.key, type: pick.type };
+        const { type } = found;
+        if (type.modes.length < 2) return found;
         const modeName = await FGMModal.choose({ title: `${type.name}: which mode?`, options: type.modes.map(m => ({ label: `${m.name} (${m.footprint} ch)`, value: m.name })) });
-        return modeName ? { key, type, modeName } : null;
+        return modeName ? { ...found, modeName } : null;
     }
 
     static _sameType(lights) {
@@ -166,6 +177,7 @@ class FGMMvrImport {
         if (done.renumbered.length) notes.push([`Light ${range(done.renumbered)}`, `had no free number in the plan and got ${done.renumbered.length === 1 ? 'this one' : 'these'}${copies ? ` (${copies} multipatch)` : ''}`]);
         if (done.unpatched.length) notes.push([`Light ${range(done.unpatched)}`, 'had no address in the plan and got the next free one']);
         if (done.overlaps.length) notes.push([`Light ${range(done.overlaps)}`, '⚠ overlap with the address of another light']);
+        if (done.outside.length) notes.push([`Light ${range(done.outside)}`, '⚠ reach over address 512, the channels above it do nothing']);
     }
 
     static async _show(title, notes) {

@@ -95,6 +95,7 @@ class HCW3DViewerField extends HCWBaseField {
 
     _say(text) {
         this._note = { text, until: Date.now() + 2500 };
+        this.updateFrame();
         setTimeout(() => this.updateFrame(), 2550);
     }
 
@@ -609,7 +610,7 @@ class HCW3DViewerField extends HCWBaseField {
         const { from, dir: way } = this._rayAt(x, y), ray = { from, dir: FGMStageEdit._unit(way) };
         const high = this.aimHigh ? HCW3DViewerField.FACE : 0, things = this.aimShape ? [] : FGMStageView.scene().things;
         const floor = FGMStageEdit.onPlane(ray, [0, 0, high], [0, 0, 1]);
-        const ways = [60, floor ? Math.hypot(...floor.map((v, k) => v - from[k])) : null];
+        const ways = [Math.max(60, this._eye.distance * 2), floor ? Math.hypot(...floor.map((v, k) => v - from[k])) : null];
         if (high) things.filter(t => t.kind === 'stage').forEach(t => ways.push(FGMStageParts.distanceTo({ ...t, z: t.z + t.h + high, h: 0.001 }, ray)));
         else things.filter(t => !['truss', 'tower'].includes(t.kind)).forEach(t => ways.push(FGMStageParts.distanceTo(t, ray)));
         const far = Math.min(...ways.filter(v => v !== null));

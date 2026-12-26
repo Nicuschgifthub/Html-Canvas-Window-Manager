@@ -239,6 +239,7 @@ class HCWKeyboardField extends HCWBaseField {
         if (interaction.type === 'mousedown') {
             const { mouseX, mouseY } = interaction;
             this._potentialClick = true;
+            this._clickStartX = mouseX;
             this._clickStartY = mouseY;
 
             const da = this.renderProps.displayArea;
@@ -256,7 +257,7 @@ class HCWKeyboardField extends HCWBaseField {
             }
         } else if (interaction.type === 'mousemove') {
             const { mouseX, mouseY } = interaction;
-            if (this._potentialClick && Math.abs(mouseY - this._clickStartY) > 5) {
+            if (this._potentialClick && Math.hypot(mouseX - this._clickStartX, mouseY - this._clickStartY) > 12 && this._findHitButton(mouseX, mouseY)?.key !== this._pressedKey) {
                 this._potentialClick = false;
                 this._pressedKey = null;
                 this.updateFrame();

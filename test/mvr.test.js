@@ -64,7 +64,7 @@ test('import: new lights, known lights and the ones without number or address', 
     ]);
     off();
     assert.deepEqual(events, ['patchChanged'], 'one change');
-    assert.deepEqual(done, { added: 3, updated: 1, removed: 0, renumbered: [3, 4], unpatched: [4], overlaps: [1, 5] });
+    assert.deepEqual(done, { added: 3, updated: 1, removed: 0, renumbered: [3, 4], unpatched: [4], overlaps: [1, 5], outside: [] });
     assert.deepEqual([1, 2, 3, 4, 5].map(fid => PatchManager.getFixture(fid).addressString), ['9.001', b.addressString, '9.100', '9.103', '9.003']);
     assert.deepEqual([PatchManager.getFixture(1).name, PatchManager.getFixture(1).stage.x, PatchManager.getFixture(5).invertPan, PatchManager.getFixture(4).name], ['Left', 1, true, 'LED 4']);
     bench.run('Go Seq 1');
@@ -72,7 +72,7 @@ test('import: new lights, known lights and the ones without number or address', 
 
     assert.equal(PatchTools.importRig([{ fid: 1, typeKey: led, modeName: 'RGB', universe: 9, address: 200 }]).updated, 1);
     bench.near(bench.out(1, 'ColorAdd_R'), 10, 1);
-    assert.deepEqual(PatchTools.importRig([{ fid: 1, stage: at(7) }, { fid: 77, stage: at(8) }], { mode: 'places' }), { added: 0, updated: 1, removed: 0, renumbered: [], unpatched: [], overlaps: [] });
+    assert.deepEqual(PatchTools.importRig([{ fid: 1, stage: at(7) }, { fid: 77, stage: at(8) }], { mode: 'places' }), { added: 0, updated: 1, removed: 0, renumbered: [], unpatched: [], overlaps: [], outside: [] });
     assert.deepEqual([PatchManager.getFixture(1).stage.x, PatchManager.getFixture(1).address, PatchManager.getFixture(77)], [7, 200, null]);
 
     const again = PatchTools.importRig([{ fid: 2, name: 'Only', typeKey: led, modeName: 'RGB', universe: 1, address: 1 }, { fid: null, typeKey: led, modeName: 'RGB' }], { mode: 'replace' });

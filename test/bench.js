@@ -11,6 +11,7 @@ dgram.createSocket = () => Object.assign(new EventEmitter(), {
 require('../server/console-core.js');
 const ConsoleEngine = require('../server/console-engine.js');
 const CommandEngine = require('../server/command-engine.js');
+const Clock = require('../server/clock.js');
 
 const quiet = console.warn;
 console.warn = (...args) => { if (process.env.LOUD) quiet(...args); };
@@ -23,6 +24,7 @@ class Bench {
         globalThis.FGMShowHandler = { getShowFile: () => this.show };
         this.now = 1e12;
         Date.now = () => this.now;
+        Clock.reset();
 
         global.setInterval = (...args) => { const t = realInterval(...args); intervals.push(t); t.unref(); return t; };
         this.engine = new ConsoleEngine({ broadcast() { }, remoteCount: () => 0 });

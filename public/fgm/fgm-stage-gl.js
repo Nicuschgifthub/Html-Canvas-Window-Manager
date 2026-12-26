@@ -1,6 +1,7 @@
 class FGMStageGL {
     static _gl = null;
-    static _failed = false;
+    static _tries = 0;
+    static _failedAt = 0;
     static _targets = new Map();
     static _solid = null;
     static _gobos = new Map();
@@ -11,7 +12,7 @@ class FGMStageGL {
     static get THROW() { return 45; }
 
     static _start() {
-        if (this._gl || this._failed) return this._gl;
+        if (this._gl || this._waits()) return this._gl;
         try {
             const canvas = document.createElement('canvas');
             const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
@@ -19,7 +20,7 @@ class FGMStageGL {
             canvas.addEventListener('webglcontextlost', (e) => {
                 e.preventDefault();
                 if (this._gl === gl) this._gl = null;
-                HCWRender.queueFrame();
+                HCWRender.updateFrame();
             });
             this._float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
             this._canvas = canvas;
@@ -33,10 +34,28 @@ class FGMStageGL {
             this._makeNoise(gl);
             this._gl = gl;
         } catch (e) {
-            console.warn('3D view without graphics card:', e.message);
-            this._failed = true;
+            this._fail(e);
         }
         return this._gl;
+    }
+
+    static get MOST_TRIES() { return 4; }
+
+    static _pause() { return 3000 * 4 ** (this._tries - 1); }
+
+    static _waits() {
+        return this._tries > 0 && (this._tries >= this.MOST_TRIES || performance.now() - this._failedAt < this._pause());
+    }
+
+    static _fail(e) {
+        console.warn('3D view without graphics card:', e.message);
+        const now = performance.now();
+        this._tries = now - this._failedAt > 600000 ? 1 : this._tries + 1;
+        this._failedAt = now;
+        const gl = this._gl;
+        this._gl = null;
+        if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
+        if (this._tries < this.MOST_TRIES) setTimeout(() => HCWRender.updateFrame(), this._pause() + 50);
     }
 
     static _program(gl, vertex, fragment) {
@@ -251,9 +270,7 @@ class FGMStageGL {
             this._drawLight(gl, t, lens, beams, haze);
             this._finish(gl, t, w, h);
         } catch (e) {
-            console.warn('3D view without graphics card:', e.message);
-            this._failed = true;
-            this._gl = null;
+            this._fail(e);
             return false;
         }
         if (gl.isContextLost()) return false;

@@ -155,6 +155,7 @@ class SequencesCore {
         all[String(to)] = a;
         if (b) all[String(from)] = b; else delete all[String(from)];
         Masters.swapSequences(from, to);
+        this._emit('moved', { from, to });
         this._changed();
         if (typeof Playback !== 'undefined') [from, to].forEach(slot => Playback.cueChanged(slot));
         return true;
@@ -221,6 +222,52 @@ class SequencesCore {
         seq.cues.sort((a, b) => a.no - b.no);
     }
 
+    static _setNo(cue, no) {
+        if (cue.name === `Cue ${cue.no}`) cue.name = `Cue ${no}`;
+        cue.no = no;
+        return cue;
+    }
+
+    cuesBetween(slot, from, to = from) {
+        const [a, b] = [Number(from), Number(to)];
+        const seq = this.get(slot);
+        return seq ? seq.cues.filter(c => c.no >= Math.min(a, b) && c.no <= Math.max(a, b)) : [];
+    }
+
+    copyCues(slot, from, to, at = null, target = null) {
+        return this._placeCues(false, slot, from, to, at, target);
+    }
+
+    moveCues(slot, from, to, at = null, target = null) {
+        return this._placeCues(true, slot, from, to, at, target);
+    }
+
+    _placeCues(move, slot, from, to, at, target) {
+        slot = Number(slot);
+        target = target === null || target === undefined ? slot : Number(target);
+        const cues = this.cuesBetween(slot, from, to);
+        if (!cues.length) throw new Error(`Sequence ${slot} has no cue ${Number(from) === Number(to) ? from : 'in this range'}`);
+        if (!Number.isInteger(target) || target < 1) throw new Error('Invalid sequence slot');
+        const first = at === null || at === undefined ? cues[0].no : SequencesCore.cleanNo(at);
+        if (!first) throw new Error(`"${at}" is not a cue number`);
+        const places = new Map(cues.map(cue => [cue.no, SequencesCore.cleanNo(first + cue.no - cues[0].no)]));
+        const same = target === slot;
+        const used = [...places.values()].find(no => this.getCue(target, no) && !(move && same && places.has(no)));
+        if (used !== undefined) throw new Error(`Cue ${used} already exists${same ? '' : ` in sequence ${target}`}`);
+
+        const into = this.get(target) || this.create(target);
+        const placed = move ? cues : JSON.parse(JSON.stringify(cues));
+        if (move) this.get(slot).cues = this.get(slot).cues.filter(cue => !cues.includes(cue));
+        placed.forEach(cue => SequencesCore._setNo(cue, places.get(cue.no)));
+        into.cues.push(...placed);
+        this._sort(into);
+
+        const touched = move && !same ? [slot, target] : [target];
+        touched.forEach(n => this._changed(n));
+        if (typeof Playback !== 'undefined') touched.forEach(n => Playback.cueChanged(n, { renumbered: move && same ? places : null }));
+        return [...places.values()];
+    }
+
     storeCue(slot, no = null, mode = 'ask', options = Pools.storeOptions) {
         slot = Number(slot);
         const entries = Pools.entriesFor(null, options);
@@ -230,14 +277,14 @@ class SequencesCore {
             return this._fail(`Store cue: ${limited ? 'the store options leave nothing to store' : 'the programmer is empty'}`);
         }
 
-        const seq = this.get(slot) || this.create(slot);
         const cueNo = no === null || no === undefined ? this.nextCueNo(slot) : SequencesCore.cleanNo(no);
         if (!cueNo) return this._fail(`Store cue: "${no}" is not a cue number`);
+        const seq = this.get(slot) || this.create(slot);
         const existing = this.getCue(slot, cueNo);
 
         if (existing && mode === 'ask') {
-            this._ask({ action: 'storeCue', slot, no: cueNo, cueName: existing.name, seqName: seq.name });
-            return 'ask';
+            return this._ask({ action: 'storeCue', slot, no: cueNo, cueName: existing.name, seqName: seq.name, options },
+                `Cue ${cueNo} already exists: type Store Cue ${cueNo} Seq ${slot} Merge or Overwrite`) && 'ask';
         }
 
         const content = { ...this._contentFromEntries(entries), effects };
@@ -250,7 +297,12 @@ class SequencesCore {
             this._sort(seq);
         }
         this._changed(slot);
-        if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { stored: cueNo });
+        if (typeof Playback !== 'undefined') {
+            Playback.cueChanged(slot, { stored: cueNo });
+            Playback.lastUsed = slot;
+        }
+        const { time, fade, delay } = options.times || {};
+        if (options.name || options.times) this.updateCue(slot, cueNo, { time, fade, delay, name: options.name });
         return cueNo;
     }
 
@@ -284,20 +336,16 @@ class SequencesCore {
             const n = SequencesCore.cleanNo(changes.no);
             if (!n) throw new Error('Invalid cue number');
             if (n !== cue.no && this.getCue(slot, n)) throw new Error(`Cue ${n} already exists`);
-            cue.no = n;
+            SequencesCore._setNo(cue, n);
             this._sort(seq);
         }
         if (changes.name !== undefined) {
             const name = String(changes.name).trim();
             if (name) cue.name = name;
         }
-        const seconds = (v) => Math.max(0, Math.min(3600, Number(v) || 0));
+        const seconds = SequencesCore._seconds;
         const before = SequencesCore.runsOver(cue);
-        ['time', 'fade'].filter(key => changes[key] !== undefined).forEach(key => {
-            const [from, to] = [].concat(changes[key]).map(seconds);
-            cue[key] = from;
-            if (to !== undefined && to !== from) cue[`${key}To`] = to; else delete cue[`${key}To`];
-        });
+        SequencesCore._setTimes(cue, changes);
         if (changes.spread !== undefined) cue.spread = SequencesCore._cleanSpread(changes.spread);
         else if (!before && !cue.spread && SequencesCore.runsOver(cue)) cue.spread = SequencesCore._cleanSpread({ direction: 'selection', refs: this.pickedFor(cue) });
         if (!cue.spread) delete cue.spread;
@@ -307,12 +355,30 @@ class SequencesCore {
                 .map(([k, v]) => [k, seconds(v)]));
             if (Object.keys(fades).length) cue.fades = fades; else delete cue.fades;
         }
-        if (changes.delay !== undefined) cue.delay = seconds(changes.delay);
         if (changes.trig !== undefined && SequencesCore.TRIGGERS.some(t => t.key === changes.trig)) cue.trig = changes.trig;
 
         this._changed(slot);
-        if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { renumbered: cue.no !== oldNo ? { from: oldNo, to: cue.no } : null });
+        if (typeof Playback !== 'undefined') Playback.cueChanged(slot, { renumbered: cue.no !== oldNo ? new Map([[oldNo, cue.no]]) : null });
         return cue;
+    }
+
+    static _seconds(v) {
+        return Math.max(0, Math.min(3600, Number(v) || 0));
+    }
+
+    static _setTimes(cue, times) {
+        ['time', 'fade'].filter(key => times[key] !== undefined).forEach(key => {
+            const [from, to] = [].concat(times[key]).map(SequencesCore._seconds);
+            cue[key] = from;
+            if (to !== undefined && to !== from) cue[`${key}To`] = to; else delete cue[`${key}To`];
+        });
+        if (times.delay !== undefined) cue.delay = SequencesCore._seconds(times.delay);
+        return cue;
+    }
+
+    static withTimes(cue, times) {
+        const { fades, ...rest } = cue;
+        return SequencesCore._setTimes(times.fade === undefined ? { ...cue } : rest, times);
     }
 
     pickedFor(cue) {
@@ -321,14 +387,17 @@ class SequencesCore {
     }
 
     removeCue(slot, no) {
+        return this.removeCues(slot, no).length > 0;
+    }
+
+    removeCues(slot, from, to = from) {
+        const gone = this.cuesBetween(slot, from, to);
+        if (!gone.length) return [];
         const seq = this.get(slot);
-        if (!seq) return false;
-        const before = seq.cues.length;
-        seq.cues = seq.cues.filter(c => c.no !== Number(no));
-        if (seq.cues.length === before) return false;
+        seq.cues = seq.cues.filter(cue => !gone.includes(cue));
         this._changed(slot);
         if (typeof Playback !== 'undefined') Playback.cueChanged(slot);
-        return true;
+        return gone.map(cue => cue.no);
     }
 
     removeLink(slot, no, pool, presetSlot) {
@@ -420,14 +489,26 @@ class SequencesCore {
         return out;
     }
 
-    renameFid(oldFid, newFid) {
+    rename(names) {
         Object.values(this._all()).forEach(seq => (seq.cues || []).forEach(cue => {
-            (cue.values || []).forEach(v => { if (v.fid === oldFid) v.fid = newFid; });
-            (cue.links || []).forEach(l => { if (l.fid === oldFid) l.fid = newFid; });
-            (cue.effects || []).forEach(e => { e.fids = e.fids.map(ref => FixturePatch.renameRef(ref, oldFid, newFid)); });
-            if (cue.spread?.refs) cue.spread.refs = cue.spread.refs.map(ref => FixturePatch.renameRef(ref, oldFid, newFid));
+            if (cue.values) cue.values = FixturePatch.renamedValues(cue.values, names);
+            if (cue.links) cue.links = FixturePatch.renamedValues(cue.links, names);
+            if (cue.effects) cue.effects = cue.effects.map(e => EffectsStore.withRefs(e, FixturePatch.renamedRefs(e.fids, names))).filter(e => e.fids.length);
+            if (cue.spread?.refs) cue.spread.refs = FixturePatch.renamedRefs(cue.spread.refs, names);
         }));
         this._changed();
+    }
+
+    freezePreset(pool, slot) {
+        const presets = new Map();
+        Object.values(this._all()).forEach(seq => (seq.cues || []).forEach(cue => (cue.links || []).forEach(l => {
+            if (l.pool !== pool || l.slot !== Number(slot)) return;
+            const live = SequencesCore._liveValues(l, presets);
+            l.values = l.values.map(v => {
+                const now = live.get(v.channelKey);
+                return now ? { channelKey: v.channelKey, attribute: now.attribute, fnIndex: now.fnIndex, raw: now.raw } : v;
+            });
+        })));
     }
 
     _contentFromEntries(entries) {
@@ -473,13 +554,24 @@ class SequencesCore {
         return { values, links: [...links.values()] };
     }
 
-    resolveCue(cue) {
+    static _liveValues({ pool, slot, fid }, presets) {
+        const place = `${pool}|${slot}`;
+        if (!presets.has(place)) {
+            const item = Pools.getSlot(pool, slot);
+            presets.set(place, item && item.values ? { item, byFid: PoolsCore.valuesByFid(item), lights: new Map() } : null);
+        }
+        const preset = presets.get(place);
+        if (!preset) return new Map();
+        if (!preset.lights.has(fid)) preset.lights.set(fid, new Map(Pools.resolveValues(preset.item, [fid], preset.byFid).map(v => [v.channelKey, v])));
+        return preset.lights.get(fid);
+    }
+
+    resolveCue(cue, presets = new Map()) {
         const out = new Map();
         (cue.links || []).forEach(l => {
-            const preset = typeof Pools !== 'undefined' ? Pools.getSlot(l.pool, l.slot) : null;
-            const live = preset && preset.values ? Pools.resolveValues(preset, [l.fid]) : [];
+            const live = SequencesCore._liveValues(l, presets);
             l.values.forEach(v => {
-                const hit = live.find(x => x.channelKey === v.channelKey);
+                const hit = live.get(v.channelKey);
                 const src = hit || v;
                 out.set(`${l.fid}\t${v.channelKey}`, {
                     fid: l.fid, channelKey: v.channelKey, attribute: src.attribute, fnIndex: src.fnIndex, raw: src.raw,
@@ -496,9 +588,10 @@ class SequencesCore {
         const out = new Map();
         if (!seq || index < 0 || index >= seq.cues.length) return out;
         const from = this.settingsOf(slot).tracking ? 0 : index;
+        const presets = new Map();
         for (let i = from; i <= index; i++) {
             const cue = seq.cues[i];
-            this.resolveCue(cue).forEach((v, k) => out.set(k, { ...v, cueNo: cue.no }));
+            this.resolveCue(cue, presets).forEach((v, k) => out.set(k, { ...v, cueNo: cue.no }));
             SequencesCore.cueEffectChannels(cue).forEach(({ key, fx, ...e }) => {
                 const base = out.get(key);
                 const fnIndex = base && base.attribute === e.attribute ? base.fnIndex : e.fnIndex;
@@ -589,8 +682,9 @@ class SequencesCore {
         return false;
     }
 
-    _ask(request) {
-        if (typeof this.uiRequest === 'function') this.uiRequest(request);
+    _ask(request, otherwise) {
+        if (typeof this.uiRequest !== 'function' || this.uiRequest(request) !== false) return true;
+        return this._fail(otherwise);
     }
 
     _changed(slot = null) {

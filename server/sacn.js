@@ -1,4 +1,5 @@
 const dgram = require('dgram');
+const SendStats = require('./send-stats.js');
 const crypto = require('crypto');
 const os = require('os');
 
@@ -9,7 +10,7 @@ const OPT_TERMINATED = 0x40;
 class SACNSender {
     constructor() {
         this.socket = null;
-        this.stats = { packets: 0, errors: 0, lastError: null };
+        this.stats = new SendStats('sACN');
         this.cid = crypto.createHash('md5').update(`vt-dmx-console:${os.hostname()}`).digest();
         this._sequence = new Map();
         this._announced = new Set();
@@ -44,8 +45,8 @@ class SACNSender {
 
         packet.writeUInt16BE(fl(packet.length - 38), 38);
         packet.writeUInt32BE(0x00000002, 40);
-        packet.write(String(sourceName || 'VT DMX Console').slice(0, 63), 44, 'utf8');
-        packet[108] = Math.max(0, Math.min(200, Number(priority) || 100));
+        packet.write(String(sourceName || 'VT DMX Console'), 44, 63, 'utf8');
+        packet[108] = Number.isFinite(parseFloat(priority)) ? Math.max(0, Math.min(200, Number(priority))) : 100;
         packet.writeUInt16BE(0, 109);
         packet[111] = sequence & 0xff;
         packet[112] = options;
@@ -80,15 +81,7 @@ class SACNSender {
             console.log(`[sACN] sending universe ${sacnUniverse} to ${ip}:${SACN_PORT} (priority ${packet[108]})`);
         }
 
-        this.socket.send(packet, 0, packet.length, SACN_PORT, ip, (err) => {
-            if (err) {
-                this.stats.errors++;
-                if (this.stats.lastError !== err.message) console.error(`[sACN] send to ${ip} failed:`, err.message);
-                this.stats.lastError = err.message;
-            } else {
-                this.stats.packets++;
-            }
-        });
+        this.socket.send(packet, 0, packet.length, SACN_PORT, ip, (err) => this.stats.sent(ip, err));
     }
 
     send(dest, data, settings) {

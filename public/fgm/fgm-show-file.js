@@ -7,7 +7,8 @@ class FGMShowFile {
         this.showFile = ShowDefaults.create();
         this.pageCursor = this._readPageCursor();
         this.HCWClass = null;
-        this._layoutSig = null;
+        this._synced = new Map();
+        this._onTheWay = new Set();
         this._defaultSig = null;
         this._layoutTimer = null;
         this._layoutName = this._readLayoutName();
@@ -98,6 +99,7 @@ class FGMShowFile {
     }
 
     layoutsChanged({ pages = null, layouts = {} }) {
+        this.checkLayout();
         if (pages) this.showFile.pages.content = pages;
         Object.entries(layouts).forEach(([name, content]) => {
             if (content) this.showFile.layouts[name] = content;
@@ -205,47 +207,73 @@ class FGMShowFile {
         return [
             w.getId(), w.getPageId(), w.x, w.y, w.sx, w.sy, w.minsizex, w.minsizey,
             f ? f.className : null,
-            f && !f.panel ? f.label : null,
+            f && !f.panel ? [f.label, !!f.labelCustom] : null,
             f && f.address ? f.address.locationId : null,
             f && f.sheetOptions ? f.sheetOptions : null,
             f && f.sequenceSlot ? f.sequenceSlot : null,
             f && f.viewerOptions ? f.viewerOptions : null,
             f && f.panel ? [f.panel, f.panelOptions || null, f.columnWidths || null] : null,
             f && f.className === 'HCWNetworkField' ? f.page : null,
-            f && f.updateRate ? f.updateRate : null
+            f && f.updateRate ? f.updateRate : null,
+            f && f.className === 'HCW3DViewerField' ? [f.camera, ...FGMShowFile.VIEW_KEYS.map(k => f[k])] : null
         ];
     }
 
-    layoutSignature() {
-        return JSON.stringify(this._persistentWindows().map(w => this._windowSig(w)).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+    static get VIEW_KEYS() { return ['haze', 'showNumbers', 'snap', 'turnStep', 'turnEach', 'aimShape', 'aimHigh']; }
+
+    _signatures() {
+        return new Map(this._persistentWindows().map(w => [w.getId(), JSON.stringify(this._windowSig(w))]));
     }
 
-    _userIsMovingWindows() {
+    layoutSignature() {
+        return JSON.stringify([...this._signatures()].sort((a, b) => a[0] - b[0]));
+    }
+
+    static _movedWindow() {
         const p = (typeof HCW !== 'undefined') ? HCW.pointer : null;
-        return !!(p && (p.draggingWindow || p.rightResizeWindow || p.multiResizeWindow || p.downResizeWindow));
+        return (p && (p.draggingWindow || p.rightResizeWindow || p.multiResizeWindow || p.downResizeWindow)) || null;
+    }
+
+    _ownChanges(now = this._signatures()) {
+        const changed = [...now.keys()].filter(id => now.get(id) !== this._synced.get(id));
+        return { changed, added: changed.filter(id => !this._synced.has(id)), removed: [...this._synced.keys()].filter(id => !now.has(id)) };
     }
 
     checkLayout() {
         if (typeof ConsoleLink === 'undefined' || !ConsoleLink.ready || !ConsoleLink.connected) return;
-        if (this._userIsMovingWindows()) return;
-        const sig = this.layoutSignature();
-        if (sig === this._layoutSig) return;
-        this._layoutSig = sig;
-        const untouched = sig === this._defaultSig;
+        if (FGMShowFile._movedWindow()) return;
+        const now = this._signatures();
+        const own = this._ownChanges(now);
+        if (!own.changed.length && !own.removed.length) return;
+        this._synced = now;
+        const untouched = this._defaultSig !== null && this.layoutSignature() === this._defaultSig;
         this._defaultSig = null;
         const pages = this.serializeLayout();
         this._setPages(this._shownLayout, pages);
-        ConsoleLink.Show.setLayout(pages, this._shownLayout, untouched).catch(e => console.warn('Layout not sent:', e.message));
+        const windows = Object.values(pages).flat().filter(w => own.changed.includes(w.id));
+        this._send(own, () => ConsoleLink.Show.changeWindows({ windows, added: own.added, removed: own.removed }, this._shownLayout, untouched), 'Windows not saved');
+    }
+
+    async _send(own, call, failed) {
+        const layout = this._shownLayout;
+        this._onTheWay.add(own);
+        let corrected = null;
+        try {
+            corrected = await call();
+        } catch (e) {
+            FGMMessages.failed(e, failed);
+        }
+        const known = this._onTheWay.delete(own);
+        if (known && corrected && typeof corrected === 'object' && layout === this._shownLayout) this.applyLayout(corrected, false);
     }
 
     removeWindow(window) {
+        const id = window.getId();
         this.checkLayout();
-        HCWDB.removeWindowByWindowId(window.getId());
-        this._layoutSig = this.layoutSignature();
+        HCWDB.removeWindowByWindowId(id);
+        this._synced.delete(id);
         this._setPages(this._shownLayout, this.serializeLayout());
-        ConsoleLink.Show.removeWindow(window.getId(), this._shownLayout)
-            .then(found => { if (!found) this._layoutSig = null; })
-            .catch(e => console.warn('Window not deleted:', e.message));
+        this._send({ changed: [], added: [], removed: [id] }, () => ConsoleLink.Show.removeWindow(id, this._shownLayout), 'Window not deleted');
     }
 
     startLayoutSync() {
@@ -257,6 +285,9 @@ class FGMShowFile {
         const incoming = [];
         Object.values(pages || {}).forEach(list => { if (Array.isArray(list)) incoming.push(...list); });
         const windows = HCWDB.getWindows();
+        const own = full ? [] : [...this._onTheWay, this._ownChanges()];
+        const mine = (kind) => new Set(own.flatMap(change => change[kind]));
+        const [changed, added, removed] = [mine('changed'), mine('added'), mine('removed')];
 
         if (full) {
             for (let i = windows.length - 1; i >= 0; i--) {
@@ -273,8 +304,10 @@ class FGMShowFile {
             const byId = new Map(this._persistentWindows().map(w => [w.getId(), w]));
             const seen = new Set();
             incoming.forEach(data => {
+                if (removed.has(data.id) && !byId.has(data.id)) return;
                 seen.add(data.id);
                 const existing = byId.get(data.id);
+                if (existing && changed.has(data.id)) return;
                 const df = data.contextfield || {};
                 const field = existing && existing.getContextField();
                 if (existing && field && field.className === df.className) {
@@ -286,20 +319,25 @@ class FGMShowFile {
                 }
             });
             byId.forEach((w, id) => {
-                if (!seen.has(id)) windows.splice(windows.indexOf(w), 1);
+                if (seen.has(id) || added.has(id)) return;
+                if (w === FGMShowFile._movedWindow()) HCWTouch._dropWindow();
+                windows.splice(windows.indexOf(w), 1);
+                this._synced.delete(id);
             });
         }
 
         this._shownLayout = this.getLayoutName();
-        this._setPages(this._shownLayout, pages || {});
+        this._setPages(this._shownLayout, own.some(o => o.changed.length || o.removed.length) ? this.serializeLayout() : pages || {});
         HCWDB._syncIndexes();
         this._fillMenus();
         this.applyPageNames();
         this.setPageCursor();
-        const sig = this.layoutSignature();
         const built = full && !incoming.length;
-        this._layoutSig = built ? null : sig;
-        this._defaultSig = built ? sig : null;
+        if (full) {
+            this._onTheWay.clear();
+            this._synced = built ? new Map() : this._signatures();
+            this._defaultSig = built ? this.layoutSignature() : null;
+        } else this._signatures().forEach((sig, id) => { if (!changed.has(id)) this._synced.set(id, sig); });
         if (typeof FGMMapping !== 'undefined') FGMMapping.refreshAll(true);
         if (typeof FGMFixtureSheet !== 'undefined') FGMFixtureSheet.refreshAll();
         if (typeof HCWRender !== 'undefined') HCWRender.updateFrame();
@@ -320,6 +358,7 @@ class FGMShowFile {
         const field = w.getContextField();
         const df = data.contextfield || {};
         if (df.label !== undefined && df.label !== field.label) field.label = df.label;
+        field.labelCustom = !!df.labelCustom;
         const loc = df.address ? df.address.locationId : undefined;
         if (loc !== undefined && loc !== field.getLocationId()) field.setLocationId(loc);
         if (df.sheetOptions) field.sheetOptions = df.sheetOptions;
@@ -328,6 +367,7 @@ class FGMShowFile {
         if (df.updateRate) field.updateRate = df.updateRate;
         if (df.panel) Object.assign(field, { panel: df.panel, panelOptions: df.panelOptions || null, columnWidths: df.columnWidths || null, _filled: false });
         if (df.className === 'HCWNetworkField' && df.page) field.page = df.page;
+        if (df.className === 'HCW3DViewerField') FGMShowFile.VIEW_KEYS.filter(k => df[k] !== undefined).forEach(k => { field[k] = df[k]; });
     }
 
     async exportShowToFile(filename = null) {

@@ -40,6 +40,14 @@ class FixtureGridStore {
         return out;
     }
 
+    rename(names) {
+        const store = this._store();
+        const moved = FixturePatch.renamedKeys(store, names);
+        Object.keys(store).forEach(fid => delete store[fid]);
+        Object.assign(store, moved);
+        this._emit('grid', {});
+    }
+
     get(fid) {
         return this.positions()[fid] || null;
     }

@@ -271,6 +271,7 @@ class HCWTouch {
     static _pointers = new Map();
     static _pinch = null;
     static _look = null;
+    static _wheeled = null;
 
     static _toCanvas(point) {
         const rect = HCW.canvas.getBoundingClientRect();
@@ -281,7 +282,7 @@ class HCWTouch {
     }
 
     static isHeld(field) {
-        return this._of(field).length > 0;
+        return this._of(field).length > 0 || this._wheeled?.field === field;
     }
 
     static _of(field) {
@@ -353,7 +354,7 @@ class HCWTouch {
         if (kind === 'background') HCWBackgroundActions.backgroundClickEnd();
         else if (kind === 'window') {
             const changed = this._dropWindow();
-            if (changed) HCWWindow.resolveCollisions(changed);
+            if (changed && HCW.windows.includes(changed)) HCWWindow.resolveCollisions(changed);
             if (Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) < 5) {
                 FGMEvents.onAction(GLOBAL_TYPES.ACTIONS.WINDOW.CLICKED, { window });
             }
@@ -412,6 +413,7 @@ class HCWTouch {
     }
 
     static _startLook(e) {
+        HCWRender.finishFrame();
         const { mouseX, mouseY } = this._toCanvas(e);
         const { field } = HCWInteraction.getContextHitByCords(mouseX, mouseY);
         this._look = field && field.canLook ? { field, x: mouseX, y: mouseY } : null;
@@ -468,6 +470,8 @@ class HCWTouch {
     }
 
     static _mouse(e, action) {
+        if (action === '_down') HCWRender.finishFrame();
+        else if (!this._pointers.has('mouse')) return;
         const { mouseX, mouseY } = this._toCanvas(e);
         this[action]('mouse', mouseX, mouseY, e.shiftKey);
         HCWRender.updateFrame();
@@ -476,6 +480,7 @@ class HCWTouch {
     static _touches(e, action) {
         e.preventDefault();
         [...e.changedTouches].forEach(t => {
+            if (action === '_down') HCWRender.finishFrame();
             const { mouseX, mouseY } = this._toCanvas(t);
             this[action](t.identifier, mouseX, mouseY);
         });
@@ -488,6 +493,7 @@ class HCWTouch {
         const held = this._pointers.get('mouse');
         if (held && held.kind === 'field' && held.field.canLook) { this._letGo(held, true); HCWRender.updateFrame(); }
         if (this._pointers.size) return;
+        HCWRender.finishFrame();
         const { mouseX, mouseY } = this._toCanvas(e);
         const window = HCWInteraction.topWindowAt(mouseX, mouseY);
         const { field } = HCWInteraction.getContextHitByCords(mouseX, mouseY);
@@ -498,13 +504,28 @@ class HCWTouch {
 
     static _handleWheel(e) {
         e.preventDefault();
+        HCWRender.finishFrame();
         const { mouseX, mouseY } = HCWTouch._toCanvas(e);
 
         const contextHit = HCWInteraction.getContextHitByCords(mouseX, mouseY);
         if (contextHit.field) {
-            contextHit.field._interaction({ type: 'scroll', deltaY: e.deltaY, deltaX: e.deltaX, mouseX, mouseY, ctrlKey: e.ctrlKey });
+            contextHit.field._interaction({ type: 'scroll', notches: HCWTouch._notches(e), deltaY: e.deltaY, deltaX: e.deltaX, mouseX, mouseY, ctrlKey: e.ctrlKey });
+            HCWTouch._keepWheeled(contextHit.field);
             HCWRender.updateFrame();
         }
+    }
+
+    static get WHEEL_REST_MS() { return 250; }
+
+    static _keepWheeled(field) {
+        clearTimeout(this._wheeled?.timer);
+        const timer = setTimeout(() => { this._wheeled = null; FGMMapping.queueFeedback(); }, this.WHEEL_REST_MS);
+        this._wheeled = { field, timer };
+    }
+
+    static _notches({ deltaX, deltaY, deltaMode }) {
+        if (Math.abs(deltaX) > Math.abs(deltaY)) return 0;
+        return Math.max(-1, Math.min(1, deltaY / (deltaMode ? 3 : 100)));
     }
 
     static _handleKeyDown(e) {
@@ -565,24 +586,17 @@ class HCWTouch {
         const files = e.dataTransfer ? e.dataTransfer.files : null;
         if (!files || files.length === 0) return;
 
-        const file = files[0];
-        const name = file.name.toLowerCase();
+        const isType = (f) => /\.gdtf$/i.test(f.name);
+        const types = [...files].filter(isType), file = [...files].find(f => !isType(f));
+        if (types.length) FixtureLibrary.importFiles(types);
+        if (!file) return;
 
-        if (name.endsWith('.gdtf')) {
-            if (typeof FixtureLibrary !== 'undefined') {
-                FixtureLibrary.importFile(file).catch(err => console.error('GDTF import failed:', err));
-            } else {
-                console.error('FixtureLibrary is not loaded.');
-            }
+        if (/\.mvr$/i.test(file.name)) {
+            FGMMvrImport.dropped(file).catch(e => FGMMessages.failed(e, `${file.name} not imported`));
             return;
         }
 
-        if (name.endsWith('.mvr')) {
-            FGMMvrImport.dropped(file).catch(err => console.error('MVR import failed:', err));
-            return;
-        }
-
-        FGMShowLoader.dropped(file).catch(err => console.error('Show import failed:', err));
+        FGMShowLoader.dropped(file).catch(e => FGMMessages.failed(e, `${file.name} not opened`));
     }
 
     static setupListener() {

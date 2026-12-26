@@ -5,8 +5,10 @@ const EffectEngine = require('./effect-engine.js');
 const PlaybackEngine = require('./playback-engine.js');
 const ProgrammerFader = require('./programmer-fader.js');
 const MacroRunner = require('./macro-runner.js');
+const Clock = require('./clock.js');
 
 const STATUS_INTERVAL_MS = 1000;
+const DARK_BEFORE_END_MS = 2000;
 
 class ConsoleEngine {
     constructor({ broadcast, remoteCount, screens = () => [] }) {
@@ -34,15 +36,17 @@ class ConsoleEngine {
         this.preview = null;
         this._lastSent = new Map();
         this._changed = new Set();
+        this._unused = new Map();
         this._monitorVersion = 1;
         this._renderNow = true;
 
         this._timer = null;
         this._frameMs = 0;
+        this._failing = new Map();
         this.stats = { frames: 0, renders: 0 };
 
         this._restartLoop();
-        setInterval(() => this.sendStatus(), STATUS_INTERVAL_MS);
+        setInterval(() => this._safely('status', () => this.sendStatus()), STATUS_INTERVAL_MS);
     }
 
     invalidate() {
@@ -89,10 +93,27 @@ class ConsoleEngine {
         this._timer = setInterval(() => this._frame(), 1000 / rate);
     }
 
+    _safely(what, job) {
+        try {
+            job();
+            this._failing.delete(what);
+        } catch (e) {
+            if (this._failing.get(what) !== e.message) console.error(`[Console] ${what} failed:`, e);
+            this._failing.set(what, e.message);
+        }
+    }
+
     _frame() {
-        const now = Date.now();
+        const now = Clock.now();
         this.stats.frames++;
-        this.playback.tick(now);
+        this._safely('playback', () => this.playback.tick(now));
+        if ([...this._unused.values()].some(end => now >= end)) this.invalidate();
+        this._safely('light output', () => this._renderIfNeeded(now));
+        this._safely('sending DMX', () => this._sendDmx(now));
+        this._safely('DMX view', () => this._sendMonitor(now));
+    }
+
+    _renderIfNeeded(now) {
         if (this._renderNow || this.effects.hasRunning() || this.playback.hasRunning(now) || this.playback.hasEffects() || this.programmer.running || this.macros.running) {
             this._renderNow = false;
             const t0 = process.hrtime.bigint();
@@ -100,8 +121,6 @@ class ConsoleEngine {
             this._frameMs = Number(process.hrtime.bigint() - t0) / 1e6;
             this.stats.renders++;
         }
-        this._sendDmx(now);
-        this._sendMonitor(now);
     }
 
     _sendDmx(now) {
@@ -151,6 +170,9 @@ class ConsoleEngine {
         const all = new Set([...this.universes.keys(), ...next.keys()]);
         all.forEach(u => {
             const before = this.universes.get(u);
+            if (next.has(u)) this._unused.delete(u);
+            else if (!this._unused.has(u)) this._unused.set(u, now + DARK_BEFORE_END_MS);
+            else if (now >= this._unused.get(u)) { this._endUniverse(u); return; }
             const after = next.get(u) || new Uint8Array(512);
             if (ConsoleEngine._differs(before, after)) {
                 this._changed.add(u);
@@ -159,7 +181,14 @@ class ConsoleEngine {
             next.set(u, after);
         });
         this.universes = next;
+        this.macros.clean();
         this._renderPreview(now);
+    }
+
+    _endUniverse(u) {
+        [this._unused, this._changed, this._lastSent].forEach(list => list.delete(u));
+        if (this.sacnSettings.enabled) this.sacn.terminate(OutputRouting.sacnDestinations(u, this.sacnSettings), this.sacnSettings);
+        this.monitorDirty();
     }
 
     static _differs(a, b) {
@@ -191,7 +220,7 @@ class ConsoleEngine {
         return raws;
     }
 
-    stageValues(now = Date.now()) {
+    stageValues(now = Clock.now()) {
         const raws = this._defaults();
         this.playback.apply((fixture, ch, raw) => { const m = raws.get(fixture); if (m) m.set(ch.key, raw); }, now);
         const own = new Map();
@@ -279,6 +308,9 @@ class ConsoleEngine {
             const held = ConsoleEngine._hold(fixture, m);
             const isolated = isolate(fixture);
             if (isolated <= 0) fixture.masterDimmers.forEach(ch => ConsoleEngine._claim(own, fixture, ch));
+            if (held) fixture.virtualDimmers.forEach(({ channel, colors }) => {
+                if (held[channel.key]) colors.forEach(ch => ConsoleEngine._claim(own, fixture, ch));
+            });
             const mine = own.get(fixture);
             if (mine) fixture.virtualDimmers.forEach(({ channel, colors }) => {
                 if (mine.has(channel.key)) colors.forEach(ch => ConsoleEngine._claim(own, fixture, ch, mine.get(channel.key)));

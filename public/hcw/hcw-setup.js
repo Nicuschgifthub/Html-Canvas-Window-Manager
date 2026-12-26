@@ -31,8 +31,7 @@ let HCW = {
     },
     grid: {
         pointDistanceX: null,
-        pointDistanceY: null,
-        snappoints: null
+        pointDistanceY: null
     },
     temp: {}
 }
@@ -98,6 +97,7 @@ class HCWSetup {
         HCW.grid.pointDistanceY = data.everyPixelY;
         HCW.grid.lineColor = data.lineColor;
         HCW.grid.crossLineLength = data.crossLineLength;
+        if (HCW.temp.filesloaded) HCWRender.updateFrame();
         return this;
     }
 

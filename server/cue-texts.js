@@ -70,6 +70,19 @@ class CueTexts {
         return only(ta, tb) + only(tb, ta);
     }
 
+    static moved(pairs, side) {
+        return new Map(Object.entries(pairs || {}).filter(([, pair]) => pair[0] && pair[1]).map(([slot, pair]) => {
+            const [from, to] = [pair[1 - side].cues, pair[side].cues];
+            const [before, after] = [new Map(from), new Map(to)];
+            const bare = ([no, text]) => {
+                const cue = JSON.parse(text);
+                return JSON.stringify({ ...cue, no: 0, name: cue.name === `Cue ${no}` ? '' : cue.name });
+            };
+            const places = new Map(to.filter(([no, text]) => before.get(no) !== text).reverse().map(cue => [bare(cue), cue[0]]));
+            return [Number(slot), new Map(from.filter(([no, text]) => after.get(no) !== text).map(cue => [cue[0], places.get(bare(cue))]).filter(([no, place]) => place !== undefined && place !== no))];
+        }));
+    }
+
     static restore(pairs, side) {
         const all = Sequences.all();
         Object.entries(pairs).forEach(([slot, pair]) => {

@@ -63,7 +63,7 @@ class MidiFeedback {
         const known = this._known.get(control);
         if (a.relative) { this.changed(); return false; }
         const button = this._isButton(a);
-        if (known && now - known.sentAt < (button ? BUTTON_ECHO_MS : ECHO_MS) && MidiFeedback._same(known.at, value)) return true;
+        if (known && !(button && value === 0) && now - known.sentAt < (button ? BUTTON_ECHO_MS : ECHO_MS) && MidiFeedback._same(known.at, value)) return true;
         this._known.set(control, button ? {} : { at: value, movedAt: now, echo: true });
         this.changed();
         return false;

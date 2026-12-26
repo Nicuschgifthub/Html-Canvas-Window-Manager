@@ -11,12 +11,25 @@ class FixtureLibrary {
         }
     }
 
-    static async importServerFile(fileName) {
+    static async loadServerFile(fileName) {
         const res = await fetch(`/api/gdtf/${encodeURIComponent(fileName)}`);
         if (!res.ok) throw new Error(`Could not download ${fileName} (${res.status})`);
         const buffer = await res.arrayBuffer();
-        const type = await GDTFParser.loadFromFile(buffer, { fileName });
-        return PatchManager.addType(type);
+        return GDTFParser.loadFromFile(buffer, { fileName });
+    }
+
+    static async importServerFile(fileName) {
+        return PatchManager.addType(await this.loadServerFile(fileName));
+    }
+
+    static async importFiles(files) {
+        const done = [], failed = [];
+        for (const file of files) {
+            try { done.push(PatchManager.getType(await this.importFile(file))?.name || file.name); }
+            catch (e) { failed.push(`${file.name} not imported: ${e.message || e}`); }
+        }
+        const good = done.length > 1 ? `${done.length} fixture types imported` : done.length ? `${done[0]} imported` : '';
+        FGMMessages.say([good, ...failed].filter(Boolean).join(' · '), { ok: !failed.length });
     }
 
     static async importFile(file) {

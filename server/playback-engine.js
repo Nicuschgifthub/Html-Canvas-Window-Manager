@@ -1,3 +1,4 @@
+const Clock = require('./clock.js');
 const EffectEngine = require('./effect-engine.js');
 const EffectCurve = require('../public/programmer/effect-curve.js');
 
@@ -19,13 +20,18 @@ class PlaybackEngine {
         return Sequences.list()[0]?.slot || 1;
     }
 
+    swapped(from, to) {
+        this.lastUsed = this.lastUsed === from ? to : this.lastUsed === to ? from : this.lastUsed;
+    }
+
     go(slot) {
         slot = Number(slot);
         const seq = Sequences.get(slot);
         if (!seq || !seq.cues.length) return this._fail(`Sequence ${slot} has no cues`);
         const p = this.players.get(slot);
-        let index = p && !p.releasing ? p.index + 1 : 0;
-        if (p && p.paused) { this.pause(slot); return true; }
+        const running = !!p && !p.releasing && !p.flashed;
+        if (running && p.paused) { this.pause(slot); return true; }
+        let index = running ? p.index + 1 : 0;
         if (index >= seq.cues.length) {
             if (!Sequences.settingsOf(slot).wrap) return this._fail(`${seq.name}: last cue`);
             index = 0;
@@ -44,19 +50,19 @@ class PlaybackEngine {
         return true;
     }
 
-    goto(slot, no) {
+    goto(slot, no, times = null) {
         slot = Number(slot);
         const index = Sequences.cueIndex(slot, no);
         if (index < 0) return this._fail(`Sequence ${slot}: no cue ${no}`);
-        this._start(slot, index);
+        this._start(slot, index, { times });
         return true;
     }
 
     pause(slot) {
         slot = Number(slot);
         const p = this.players.get(slot);
-        if (!p) return false;
-        const now = Date.now();
+        if (!p || p.releasing) return false;
+        const now = Clock.now();
         if (p.paused) {
             const held = now - p.pausedAt;
             p.goAt += held;
@@ -80,6 +86,10 @@ class PlaybackEngine {
         return true;
     }
 
+    offAll() {
+        return [...this.players.keys()].filter(slot => this.off(slot)).length;
+    }
+
     release(slot) {
         if (this.players.delete(Number(slot))) this._notify();
         return true;
@@ -88,9 +98,9 @@ class PlaybackEngine {
     releaseAll() {
         this._gone.clear();
         this._blind = null;
+        this._flashes.clear();
         if (!this.players.size) return;
         this.players.clear();
-        this._flashes.clear();
         this._notify();
     }
 
@@ -100,13 +110,9 @@ class PlaybackEngine {
         const holding = this._flashes.get(slot);
         if (on) {
             if (!seq || !seq.cues.length) return this._fail(`Sequence ${slot} has no cues`);
-            if (holding) { holding.add(client); return true; }
-            this._flashes.set(slot, new Set([client]));
+            if (holding) holding.add(client); else this._flashes.set(slot, new Set([client]));
             const p = this.players.get(slot);
-            if (!p || p.releasing) {
-                this._start(slot, 0, { instant: true });
-                this.players.get(slot).flashed = true;
-            }
+            if (!p || p.releasing) this._start(slot, 0, { instant: true, flashed: true });
         } else {
             if (!holding || !holding.delete(client) || holding.size) return false;
             this._flashes.delete(slot);
@@ -128,8 +134,12 @@ class PlaybackEngine {
         const p = this.players.get(slot);
         const running = !!p && !p.releasing;
         const { faderStart, faderStop } = Sequences.settingsOf(slot);
-        if (faderStart && before === 0 && level > 0 && !running && Sequences.get(slot)?.cues.length) this.go(slot);
-        else if (faderStop && level === 0 && running) this.off(slot);
+        if (faderStart && before === 0 && level > 0 && (!running || p.flashed) && Sequences.get(slot)?.cues.length) this.go(slot);
+        else if (faderStop && level === 0 && running && this._flashes.has(slot)) {
+            p.flashed = true;
+            p.nextAt = null;
+            this._notify();
+        } else if (faderStop && level === 0 && running) this.off(slot);
         else if (p) this._notify();
     }
 
@@ -143,6 +153,22 @@ class PlaybackEngine {
             changed = true;
         });
         if (changed) this._notify();
+    }
+
+    rename(names) {
+        const renamed = (map) => new Map([...map].map(([key, v]) => {
+            const [fid, channelKey] = String(key).split('\t');
+            const next = FixturePatch.renamed(fid, names);
+            return [next === null ? null : channelKey === undefined ? FixturePatch.cleanRef(next) : `${next}\t${channelKey}`, v];
+        }).filter(([key]) => key !== null));
+        [...this.players.values(), ...this._gone.values()].forEach(p => {
+            p.from = renamed(p.from);
+            p.to = renamed(p.to);
+            p.black = null;
+            p.planned = false;
+            if (p.spread) p.spread = { ...p.spread, order: renamed(p.spread.order), known: new Map() };
+        });
+        this.presetsChanged();
     }
 
     cueChanged(slot, { renumbered = null, stored = null, restored = false } = {}) {
@@ -159,7 +185,7 @@ class PlaybackEngine {
         this._gone.delete(slot);
         const p = this.players.get(slot);
         if (!p || p.releasing) return;
-        if (renumbered && !p.held && p.cueNo === renumbered.from) p.cueNo = renumbered.to;
+        if (renumbered && !p.held && renumbered.has(p.cueNo)) p.cueNo = renumbered.get(p.cueNo);
 
         const index = seq.cues.findIndex(c => c.no === p.cueNo);
         p.held = index === -1 || (p.held && !restored && stored !== p.cueNo);
@@ -172,7 +198,9 @@ class PlaybackEngine {
         }
         p.done = false;
         p.planned = false;
+        const waiting = p.nextAt !== null;
         this._schedule(p, seq);
+        if (!waiting && p.nextAt !== null && p.nextAt <= (p.paused ? p.pausedAt : Clock.now())) p.nextAt = null;
         this._notify();
     }
 
@@ -180,8 +208,9 @@ class PlaybackEngine {
         const cue = Programmer.blindCue;
         if (!cue || cue.slot !== slot) return;
         this._blind = null;
-        const no = renumbered && renumbered.from === cue.no ? renumbered.to : cue.no;
-        if (no !== cue.no || !Sequences.getCue(slot, no)) Programmer.setBlind(true, Sequences.getCue(slot, no) ? slot : null, no);
+        const no = renumbered && renumbered.has(cue.no) ? renumbered.get(cue.no) : cue.no;
+        if (!Sequences.getCue(slot, no)) Programmer.setBlind(true, null, null, { slot, no: cue.no });
+        else if (no !== cue.no) Programmer.setBlind(true, slot, no);
     }
 
     _blindPlayer() {
@@ -203,7 +232,7 @@ class PlaybackEngine {
         return p ? { slot: p.slot, no: p.cueNo, entry: p.to.get(key) } : null;
     }
 
-    preview(writeRaw, now = Date.now()) {
+    preview(writeRaw, now = Clock.now()) {
         const blind = this._blindPlayer();
         if (!blind) { this._layer(now).forEach(({ fixture, ch, raw }) => writeRaw(fixture, ch, raw)); return; }
         blind.to.forEach((entry, key) => {
@@ -212,9 +241,10 @@ class PlaybackEngine {
         });
     }
 
-    refresh() {
-        if (Programmer.blindCue) this._blindCueChanged(Programmer.blindCue.slot, null);
-        new Set([...this.players.keys(), ...this._gone.keys()]).forEach(slot => this.cueChanged(slot, { restored: true }));
+    refresh(moved = new Map()) {
+        const blind = Programmer.blindCue;
+        if (blind && !this.players.has(blind.slot) && !this._gone.has(blind.slot)) this._blindCueChanged(blind.slot, moved.get(blind.slot));
+        new Set([...this.players.keys(), ...this._gone.keys()]).forEach(slot => this.cueChanged(slot, { restored: true, renumbered: moved.get(slot) }));
     }
 
     static _groupFades(cue, seconds) {
@@ -228,7 +258,7 @@ class PlaybackEngine {
     }
 
     _setTarget(p, slot, index) {
-        const now = Date.now();
+        const now = Clock.now();
         const ready = new Map();
         p.to = Sequences.trackedState(slot, index);
         p.to.forEach(entry => {
@@ -247,14 +277,21 @@ class PlaybackEngine {
         });
     }
 
-    _start(slot, index, { release = false, instant = false } = {}) {
-        const now = Date.now();
+    _uncovered(slot, values, now) {
+        if (this.players.size < 2) return values;
+        const stage = this._layer(now);
+        return new Map([...values].filter(([key, entry]) => entry.attribute === 'Dimmer' || (stage.get(key)?.slot ?? slot) === slot));
+    }
+
+    _start(slot, index, { release = false, instant = false, flashed = false, times = null } = {}) {
+        const now = Clock.now();
         const seq = Sequences.get(slot);
-        const cue = seq.cues[index];
+        const cue = times ? SequencesCore.withTimes(seq.cues[index], times) : seq.cues[index];
         this.lastUsed = slot;
         const old = this.players.get(slot);
         this._gone.delete(slot);
-        const from = old ? this._output(old, now) : new Map();
+        const before = old ? this._output(old, now) : new Map();
+        const from = release ? before : this._uncovered(slot, before, now);
         const seconds = (v) => (instant ? 0 : (Number(v) || 0) * 1000);
         const fade = seconds(release ? Sequences.settingsOf(slot).offFade : cue.fade);
         const fades = release ? null : PlaybackEngine._groupFades(cue, seconds);
@@ -278,7 +315,8 @@ class PlaybackEngine {
             fades,
             spread,
             delay: release ? 0 : seconds(cue.delay),
-            order: ++this._order,
+            order: release ? old.order : ++this._order,
+            flashed,
             paused: false,
             pausedAt: null,
             black: null,
@@ -303,7 +341,7 @@ class PlaybackEngine {
 
     _schedule(p, seq) {
         p.nextAt = null;
-        if (p.held) return;
+        if (p.held || p.flashed) return;
         const next = seq.cues[this._nextIndex(p, seq)];
         if (!next || next.trig !== 'follow') return;
         const moving = Sequences.settingsOf(p.slot).realFade ? PlaybackEngine._realFade(p) : 0;
@@ -360,10 +398,10 @@ class PlaybackEngine {
     static _value(ch, entry, rest, now) {
         if (!entry.fx) return entry;
         const { effect, index, start } = entry.fx;
-        const fn = ch.functions[entry.fnIndex];
+        const fn = ch.functions[entry.fnIndex] || ch.functions.find(f => f.attribute === entry.attribute) || ch.functions[0];
         const target = PatchManager.getTarget(effect.fids[index]);
         const w = EffectCurve.valueAt(effect, index, EffectEngine.cyclesAt(effect, start, now));
-        const raw = w === null || !target ? null : EffectEngine.rawFor(effect, w, target, { channel: ch, fn, attribute: entry.attribute }, () => entry.raw ?? rest.raw);
+        const raw = w === null || !target || !fn ? null : EffectEngine.rawFor(effect, w, target, { channel: ch, fn, attribute: entry.attribute }, () => entry.raw ?? rest.raw);
         return { raw: raw ?? entry.raw ?? rest.raw, attribute: entry.attribute, fnIndex: entry.fnIndex };
     }
 
@@ -410,7 +448,7 @@ class PlaybackEngine {
         return out;
     }
 
-    tick(now = Date.now()) {
+    tick(now = Clock.now()) {
         [...this.players.values()].forEach(p => {
             if (p.paused) return;
             if (p.releasing && p.done) { this.players.delete(p.slot); this._notify(); return; }
@@ -582,7 +620,7 @@ class PlaybackEngine {
         }));
     }
 
-    snapshotValues(now = Date.now()) {
+    snapshotValues(now = Clock.now()) {
         const out = new Map();
         const add = ({ fixture, ch, raw, attribute, fnIndex, slot }, key) => {
             const fn = ch.functions[fnIndex] || fixture.decodeValue(ch, raw).fn;
@@ -597,7 +635,7 @@ class PlaybackEngine {
         return out;
     }
 
-    apply(writeRaw, now = Date.now()) {
+    apply(writeRaw, now = Clock.now()) {
         this.players.forEach(p => { if (p.done && !p.planned) this._planBlack(p, now); });
         this._layer(now).forEach(({ fixture, ch, raw }) => writeRaw(fixture, ch, raw));
         this.players.forEach(p => {
@@ -618,7 +656,7 @@ class PlaybackEngine {
         return false;
     }
 
-    hasRunning(now = Date.now()) {
+    hasRunning(now = Clock.now()) {
         for (const p of this.players.values()) {
             if (p.paused) continue;
             if (!p.done || p.nextAt !== null || !p.planned) return true;
@@ -642,7 +680,7 @@ class PlaybackEngine {
         return { phase, basePhase, progress: Math.round(progress * 20) / 20 };
     }
 
-    runtimeJSON(now = Date.now()) {
+    runtimeJSON(now = Clock.now()) {
         const out = {};
         this.players.forEach((p, slot) => {
             const seq = Sequences.get(slot);

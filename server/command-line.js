@@ -43,7 +43,7 @@ class CommandLine {
     static tokenize(line) {
         const text = String(line || '');
         const out = [];
-        const re = /\s+|'([^']*)'|"([^"]*)"|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|([+\-%,@])/y;
+        const re = /\s+|'([^']*)'|"([^"]*)"|(\d+(?:\.\d+)?|\.\d+)|([A-Za-z_][A-Za-z0-9_]*)|([+\-%,@])/y;
         let at = 0;
         while (at < text.length) {
             re.lastIndex = at;
@@ -133,16 +133,17 @@ class CommandLine {
         if (single) { this.done(); return [single]; }
 
         const steps = [];
-        if (this.startsSelection()) {
-            this.selection = this.parseSelection();
-            const refs = this.selection;
-            steps.push(() => {
-                Programmer.select(refs, 'replace');
-                return `${refs.length} light${refs.length === 1 ? '' : 's'}`;
-            });
-        }
+        if (this.startsSelection()) steps.push(this.select());
         while (this.next) steps.push(this.clause());
         return steps;
+    }
+
+    select() {
+        const refs = this.selection = this.parseSelection();
+        return () => {
+            Programmer.select(refs, 'replace');
+            return `${refs.length} light${refs.length === 1 ? '' : 's'}`;
+        };
     }
 
     command() {
@@ -219,16 +220,21 @@ class CommandLine {
         }
 
         const go = this.word('go', 'back', 'pause', 'off');
+        if (go === 'off' && this.word('all')) {
+            return () => {
+                const count = Playback.offAll();
+                return count ? `${count} sequence${count === 1 ? '' : 's'} off` : CommandLine.fail('No sequence is on');
+            };
+        }
         if (go) {
             const slot = this.sequence();
             return () => this.playback(slot, go === 'go' ? Playback.go(slot) : go === 'back' ? Playback.back(slot) : go === 'pause' ? Playback.pause(slot) : Playback.off(slot));
         }
-        if (this.word('goto', 'cue')) {
-            this.word('cue');
-            const no = Number(this.number('The cue number').text);
-            const slot = this.sequence();
+        const goto = this.word('goto');
+        if (goto || this.startsCue()) {
+            const { slot, from: no } = this.cues({ one: true });
             const times = this.times();
-            return () => (times ? this.setTimes(slot, no, times) : this.playback(slot, Playback.goto(slot, no)));
+            return () => (times && !goto ? this.setTimes(slot, no, times) : this.playback(slot, Playback.goto(slot, no, times)));
         }
 
         const job = this.word('clone', 'renumber');
@@ -255,6 +261,7 @@ class CommandLine {
             return () => { this.used(pool, short, slot); Pools.setLabel(pool, slot, name); return `${short} ${slot} is "${name}"`; };
         }
         const way = this.word('move', 'copy');
+        if (way && this.startsCue()) return this.placeCues(way);
         if (way) {
             const { pool, short, slot } = this.poolSlot(way === 'move' ? 'Move' : 'Copy');
             this.word('at', 'to');
@@ -267,6 +274,46 @@ class CommandLine {
             };
         }
         return null;
+    }
+
+    startsCue() {
+        const is = (t, ...words) => !!t && t.type === 'word' && words.includes(t.text.toLowerCase());
+        return is(this.next, 'cue') || (is(this.next, 'seq', 'sequence') && is(this.tokens[this.at + 2], 'cue'));
+    }
+
+    cues({ one = false } = {}) {
+        const first = this.word('seq', 'sequence') ? this.slot('The sequence number') : null;
+        this.word('cue');
+        const thru = () => !one && this.word('thru', 'through');
+        const number = () => Number(this.number('The cue number').text);
+        const more = () => (this.next && this.next.type === 'number' ? number() : Infinity);
+        let from, to;
+        if (thru()) [from, to] = [0, more()];
+        else {
+            from = number();
+            to = thru() ? more() : from;
+        }
+        return { slot: first ?? this.sequence(), from: Math.min(from, to), to: Math.max(from, to) };
+    }
+
+    static cueList(slot, numbers) {
+        return `${slot === null ? '' : `Seq ${slot} cue${numbers.length === 1 ? '' : 's'} `}${numbers[0]}${numbers.length === 1 ? '' : ` … ${numbers[numbers.length - 1]}`}`;
+    }
+
+    placeCues(way) {
+        const { slot, from, to } = this.cues();
+        const example = `${way === 'copy' ? 'Copy' : 'Move'} Cue 3 At 8`;
+        if (!this.word('at', 'to')) CommandLine.fail(`Where to? e.g. ${example}, or ${example} Seq 2`);
+        let target = this.word('seq', 'sequence') ? this.slot('The sequence number') : null;
+        const at = this.word('cue') || target === null || this.next?.type === 'number' ? Number(this.number('The new cue number').text) : null;
+        if (target === null) target = this.word('seq', 'sequence') ? this.slot('The sequence number') : slot;
+        return () => {
+            try {
+                const old = Sequences.cuesBetween(slot, from, to).map(cue => cue.no);
+                const numbers = Sequences[`${way}Cues`](slot, from, to, at, target);
+                return `${CommandLine.cueList(slot, old)} ${way === 'copy' ? 'copied' : 'moved'} to ${CommandLine.cueList(target === slot ? null : target, numbers)}`;
+            } catch (e) { return CommandLine.fail(e.message); }
+        };
     }
 
     times() {
@@ -345,9 +392,9 @@ class CommandLine {
 
     name() {
         const t = this.next;
-        if (!t || t.type !== 'text' || !t.text.trim()) return null;
+        if (!t || t.type !== 'text') return null;
         this.at++;
-        return t.text.trim();
+        return t.text.trim() || null;
     }
 
     store() {
@@ -377,6 +424,9 @@ class CommandLine {
             }
         }
 
+        if (name) options.name = name;
+        if (Object.keys(times).length) options.times = times;
+
         return () => {
             Pools.disarm();
             const take = { ...Pools.storeOptions, ...options };
@@ -386,35 +436,25 @@ class CommandLine {
                 Pools.notify();
                 this.pools(result);
                 if (result === 'ask') return `${short} ${slot} is used: merge or overwrite?`;
-                if (name) Pools.setLabel(pool, slot, name);
                 return `${short} ${slot} stored`;
             }
             const no = Sequences.storeCue(target.slot, target.no, mode, take);
             if (no === false) CommandLine.fail(this.reason('Did not work'));
             if (no === 'ask') return `Cue ${target.no} is used: merge or overwrite?`;
-            if (name || Object.keys(times).length) Sequences.updateCue(target.slot, no, { ...times, ...(name ? { name } : {}) });
-            Playback.lastUsed = target.slot;
             return `Seq ${target.slot} cue ${no} stored`;
         };
     }
 
     remove() {
-        if (this.word('cue')) {
-            const no = Number(this.number('The cue number').text);
-            const slot = this.sequence();
+        if (this.startsCue()) {
+            const { slot, from, to } = this.cues();
             return () => {
-                if (!Sequences.removeCue(slot, no)) CommandLine.fail(`Sequence ${slot} has no cue ${no}`);
-                return `Seq ${slot} cue ${no} deleted`;
+                const gone = Sequences.removeCues(slot, from, to);
+                if (!gone.length) CommandLine.fail(`Sequence ${slot} has no cue ${from === to ? from : 'in this range'}`);
+                return `${CommandLine.cueList(slot, gone)} deleted`;
             };
         }
         const { pool, short, slot } = this.poolSlot('Delete');
-        if (Pools.isSequencePool(pool) && this.word('cue')) {
-            const no = Number(this.number('The cue number').text);
-            return () => {
-                if (!Sequences.removeCue(slot, no)) CommandLine.fail(`Sequence ${slot} has no cue ${no}`);
-                return `Seq ${slot} cue ${no} deleted`;
-            };
-        }
         return () => { this.used(pool, short, slot); Pools.remove(pool, slot); Pools.notify(); return `${short} ${slot} deleted`; };
     }
 
@@ -522,6 +562,7 @@ class CommandLine {
         if (park) return this.park(park === 'unpark' || !!this.word('off'), first);
         const t = this.next;
         const after = this.tokens[this.at + 1];
+        if (t.type === 'word' && t.text.toLowerCase() === 'group' && after && after.type === 'number') return this.select();
         if (t.type === 'word' && after && after.type === 'word' && after.text.toLowerCase() === 'off') return this.off();
         if (t.type === 'word' && after && after.type === 'number') {
             const word = this.word(...Object.keys(CommandLine.POOLS));
@@ -591,6 +632,7 @@ class CommandLine {
     }
 
     apply(attribute, targets, values, into = Programmer) {
+        const relative = (v, angle) => !!v.sign && (!v.tight || v.sign === '+' || !angle);
         const degrees = (fixture, fn) => fixture.type.attributes[attribute]?.physicalUnit === 'Angle' && Math.abs(fn.physicalTo - fn.physicalFrom) > 1.5;
         const spread = values.length > 1;
         const played = Playback.snapshotValues();
@@ -602,7 +644,7 @@ class CommandLine {
             if (!spread) return values[0];
             const at = targets.length > 1 ? i / (targets.length - 1) * (values.length - 1) : 0;
             const k = Math.min(values.length - 2, Math.floor(at));
-            return { n: values[k].n + (values[k + 1].n - values[k].n) * (at - k), percent: values.some(v => v.percent) };
+            return { n: values[k].n + (values[k + 1].n - values[k].n) * (at - k), percent: values.some(v => v.percent), sign: values[0].sign, tight: values[0].tight };
         };
         const place = new Map(targets.map((f, i) => [f.ref, i]));
         let unit = '%';
@@ -611,7 +653,7 @@ class CommandLine {
             const angle = !v.percent && degrees(fixture, fn);
             if (angle) unit = '°';
             const span = angle ? Math.abs(fn.physicalTo - fn.physicalFrom) : 100;
-            if (v.sign && (!v.tight || v.sign === '+' || !angle)) {
+            if (relative(v, angle)) {
                 const raw = before(fixture, ch);
                 const norm = raw >= fn.dmxFrom && raw <= fn.dmxTo ? FixturePatch.rawToNorm(fn, raw) : 0;
                 const way = angle && fn.physicalTo < fn.physicalFrom ? -1 : 1;

@@ -237,7 +237,7 @@ class HCWEffectEngineField extends HCWBaseField {
     _interaction(interaction) {
         const { type } = interaction;
         if (type === 'scroll') {
-            const z = this._zoneAt(this._lastX ?? 0, this._lastY ?? 0);
+            const z = this._zoneAt(interaction.mouseX, interaction.mouseY);
             if (z === 'list') this._listScroll = Math.max(0, this._listScroll + interaction.deltaY / 2);
             else if (z === 'grid') {
                 this.gridScrollX -= (interaction.deltaX || 0) / 2;
@@ -407,7 +407,7 @@ class HCWEffectEngineField extends HCWBaseField {
         ctx.font = GS.FONTS.TITLE;
         ctx.textAlign = 'left';
         ctx.fillStyle = GS.PALETTE.TEXT_PRIMARY;
-        ctx.fillText(this._fit(ctx, this.getLabel(), sx * 0.4), x + 8, y + this.titleHeight / 2);
+        ctx.fillText(this._fit(ctx, FGMEffectEngine.titleOf(this), sx * 0.4), x + 8, y + this.titleHeight / 2);
 
         let right = this.modal ? 86 : 8;
         if (this.modal) this._button(ctx, { key: 'close', label: '✕ Close', x: x + sx - 80, y: y + 3, w: 76, h: this.titleHeight - 7, bg: GS.UI.BUTTON.CLOSE_BG });

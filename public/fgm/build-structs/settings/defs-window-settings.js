@@ -22,7 +22,8 @@ _DEFS_STORE.add('window-settings', (input) => {
             label: "Location ID",
             getValue: () => targetContext.getLocationId(),
             getKeyboardValue: () => targetContext.getLocationId(),
-            setterFunction: (value) => {
+            setterFunction: (typed) => {
+                const value = typed.toString().trim();
                 const old = targetContext.getLocationId();
                 const assignment = FGMMapping.get(old);
                 if (!FGMShowHandler.usedOnOtherScreen(old)) FGMMapping.moveLocation(old, value);

@@ -70,7 +70,7 @@ class FGMShowLoader {
             Pools.fail('Close the open window first, then drop the file again');
             return;
         }
-        if (opened) this.open().catch(e => console.error('Show window:', e));
+        if (opened) this.open().catch(e => FGMMessages.failed(e, 'Show'));
         const ok = await this.handle(this._field().field, 'upload', { file });
         if (opened && ok) GlobalInterrupter.resolveEvent(this.CLOSE_EVENT, {});
     }

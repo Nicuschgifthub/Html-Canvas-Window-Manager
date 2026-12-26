@@ -7,23 +7,26 @@ class FixturePatchManager {
     }
 
     static typeKeyFor(type) {
-        return `${type.manufacturer}_${type.name}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        return `${type.manufacturer}_${type.name}`.normalize('NFC').toLowerCase().replace(/\+/g, '_plus_').replace(/[^\p{L}\p{M}\p{N}]+/gu, '_').replace(/^_|_$/g, '') || 'type';
+    }
+
+    static _content({ source, ...type }, name) {
+        return JSON.stringify({ ...type, name });
     }
 
     addType(type) {
-        const key = FixturePatchManager.typeKeyFor(type);
-        const replacing = !!this._types[key];
-        this._types[key] = type;
-
-        if (replacing) {
-            this._fixtures.forEach((f, fid) => {
-                if (f.typeKey === key) this._fixtures.set(fid, this._createPatch({ ...f.toJSON() }));
-            });
+        const base = FixturePatchManager.typeKeyFor(type);
+        const content = FixturePatchManager._content(type, type.name);
+        for (let n = 1; ; n++) {
+            const key = n === 1 ? base : `${base}_${n}`;
+            const name = n === 1 ? type.name : `${type.name} (${n})`;
+            const own = this._types[key];
+            if (own && own.name === name && FixturePatchManager._content(own, type.name) === content) return key;
+            if (own && this.isTypeUsed(key)) continue;
+            this._types[key] = n === 1 ? type : { ...type, name };
+            this._emit('typesChanged', { key });
+            return key;
         }
-
-        this._emit('typesChanged', { key });
-        if (replacing) this._emit('patchChanged', {});
-        return key;
     }
 
     getType(key) {
@@ -57,9 +60,11 @@ class FixturePatchManager {
         const mode = type.modes.find(m => m.name === modeName) || type.modes[0];
         if (!mode) return { fixtures: [], errors: ['Fixture type has no DMX modes'] };
 
-        const footprint = Math.max(1, mode.footprint);
+        if (universe && address && (!FixturePatch.isUniverse(universe) || !FixturePatch.isAddress(address))) return { fixtures: [], errors: [`The address has to be 1.001 to ${FixturePatch.MAX_UNIVERSE}.512`] };
+
+        const size = FixturePatch.sizeOf(mode);
         let nextFid = fid ?? this.nextFreeFid();
-        let pos = (universe && address) ? { universe, address } : this.nextFreeAddress(footprint);
+        let pos = (universe && address) ? { universe, address } : this.nextFreeAddress(size);
 
         const fixtures = [];
         const errors = [];
@@ -69,7 +74,7 @@ class FixturePatchManager {
 
         for (let i = 0; i < count; i++) {
             while (this._fixtures.has(nextFid)) nextFid++;
-            if (pos.address + footprint - 1 > 512) pos = { universe: pos.universe + 1, address: 1 };
+            pos = FixturePatchManager.fitting(pos, size);
 
             const patch = this._createPatch({
                 fid: nextFid,
@@ -82,12 +87,13 @@ class FixturePatchManager {
 
             const clash = this.findCollisions(patch);
             if (clash.length) errors.push(`FID ${nextFid} @ ${patch.addressString} overlaps ${clash.map(c => c.fid).join(', ')}`);
+            if (patch.outside) errors.push(patch.outsideText);
 
             this._fixtures.set(nextFid, patch);
             fixtures.push(patch);
 
             nextFid++;
-            pos = { universe: pos.universe, address: pos.address + footprint };
+            pos = patch.end;
         }
 
         this._sort();
@@ -120,14 +126,13 @@ class FixturePatchManager {
         };
         entries.forEach(entry => {
             const next = { ...(this._fixtures.get(entry.fid)?.toJSON() || {}), ...entry };
-            if (next.universe && next.address) put(next); else waiting.push(next);
+            if (FixturePatch.isUniverse(next.universe) && FixturePatch.isAddress(next.address)) put(next); else waiting.push(next);
         });
         let at = waiting.length ? this.nextFreeAddress() : null;
         waiting.forEach(entry => {
-            const size = Math.max(1, this._createPatch({ ...entry, universe: 1, address: 1 }).footprint);
-            if (at.address + size - 1 > 512) at = { universe: at.universe + 1, address: 1 };
+            at = FixturePatchManager.fitting(at, this._createPatch({ ...entry, universe: 1, address: 1 }).size);
             put({ ...entry, ...at });
-            at = { universe: at.universe, address: at.address + size };
+            at = this._fixtures.get(entry.fid).end;
         });
 
         this._sort();
@@ -141,6 +146,9 @@ class FixturePatchManager {
         if (!current) return null;
         const next = { ...current.toJSON(), ...changes };
 
+        if (!Number.isInteger(next.fid) || next.fid < 1) throw new Error('The FID has to be 1 or more');
+        if (!FixturePatch.isUniverse(next.universe)) throw new Error(`The universe has to be 1 to ${FixturePatch.MAX_UNIVERSE}`);
+        if (!FixturePatch.isAddress(next.address)) throw new Error('The address has to be 1 to 512');
         if (next.fid !== fid && this._fixtures.has(next.fid)) throw new Error(`FID ${next.fid} is already used`);
 
         const patch = this._createPatch(next);
@@ -150,9 +158,21 @@ class FixturePatchManager {
         this._fixtures.set(patch.fid, patch);
         this._sort();
 
-        this._emit('patchChanged', { updated: patch.fid, previousFid: fid });
+        this._emit('patchChanged', { updated: patch.fid, ...(patch.fid !== fid ? { names: FixturePatchManager.newNames([[fid, patch.fid]]) } : {}) });
         if (done) done();
         return patch;
+    }
+
+    static newNames(moves) {
+        return new Map([...moves.map(([, to]) => [to, null]), ...moves]);
+    }
+
+    renumber(moves) {
+        const moving = moves.map(([from, to]) => this._createPatch({ ...this._fixtures.get(from).toJSON(), fid: to }));
+        moves.forEach(([from]) => this._fixtures.delete(from));
+        moving.forEach(patch => this._fixtures.set(patch.fid, patch));
+        this._sort();
+        this._emit('patchChanged', { names: FixturePatchManager.newNames(moves) });
     }
 
     removeFixture(fid) {
@@ -224,7 +244,11 @@ class FixturePatchManager {
         return fid;
     }
 
-    nextFreeAddress(footprint = 1) {
+    static fitting({ universe, address }, size) {
+        return address > 1 && address + size - 1 > 512 ? { universe: universe + 1, address: 1 } : { universe, address };
+    }
+
+    nextFreeAddress(size = 1) {
         let universe = 1;
         let address = 1;
         this._fixtures.forEach(f => {
@@ -235,8 +259,7 @@ class FixturePatchManager {
                 }
             });
         });
-        if (address + footprint - 1 > 512) return { universe: universe + 1, address: 1 };
-        return { universe, address };
+        return FixturePatchManager.fitting({ universe, address }, size);
     }
 
     findCollisions(patch) {
@@ -309,8 +332,16 @@ class FixturePatchManager {
         }
     }
 
-    restorePatch(entries) {
-        this.hydrate({ patch: entries });
+    restorePatch(entries, types = {}) {
+        const keys = {};
+        Object.entries(types).forEach(([key, type]) => {
+            if (this._types[key] === type || !entries.some(e => e.typeKey === key)) return;
+            if (!this._types[key]) {
+                this._types[key] = type;
+                this._emit('typesChanged', { key });
+            } else keys[key] = this.addType(type);
+        });
+        this.hydrate({ patch: entries.map(e => ({ ...e, typeKey: keys[e.typeKey] || e.typeKey })) });
     }
 
     on(callback) {

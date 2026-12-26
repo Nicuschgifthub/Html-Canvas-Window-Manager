@@ -24,6 +24,33 @@ class ColorMix {
         ];
     }
 
+    static get SHINE() {
+        return [
+            ...ColorMix.EXTRA,
+            { attribute: 'ColorAdd_C', rgb: [0, 1, 1] },
+            { attribute: 'ColorAdd_M', rgb: [1, 0, 1] },
+            { attribute: 'ColorAdd_Y', rgb: [1, 1, 0] },
+            { attribute: 'ColorAdd_GC', rgb: [0, 1, 0.7] },
+            { attribute: 'ColorAdd_BC', rgb: [0, 0.6, 1] },
+            { attribute: 'ColorAdd_BM', rgb: [0.5, 0, 1] },
+            { attribute: 'ColorAdd_RM', rgb: [1, 0, 0.5] },
+            { attribute: 'ColorAdd_UV', rgb: [0.3, 0, 1] }
+        ];
+    }
+
+    static shine(target, level) {
+        const parts = [
+            ...Object.values(ColorMix.ADDITIVE).map((list, i) => ({ attribute: ColorMix._first(target, list), rgb: [0, 1, 2].map(k => (k === i ? 1 : 0)) })),
+            ...ColorMix.SHINE
+        ].filter(({ attribute }) => attribute && target.hasAttribute(attribute));
+        if (!parts.length) return null;
+        const sum = [0, 0, 0], levels = parts.map(({ attribute }) => level(attribute));
+        parts.forEach(({ rgb }, n) => rgb.forEach((c, i) => { sum[i] += c * levels[n]; }));
+        const mixed = parts.some(({ attribute }) => Object.values(ColorMix.ADDITIVE).flat().includes(attribute));
+        const top = mixed ? Math.max(1, ...sum) : Math.max(...sum) / Math.max(...levels) || 1;
+        return sum.map(v => v / top);
+    }
+
     static get SUBTRACTIVE() {
         return { r: 'ColorSub_C', g: 'ColorSub_M', b: 'ColorSub_Y' };
     }
@@ -94,7 +121,8 @@ class ColorMix {
                 base,
                 lights: lights.every(Boolean) ? lights : null,
                 extra: ColorMix.EXTRA.filter(e => target.hasAttribute(e.attribute))
-                    .map(e => ({ ...e, light: ColorMix._emitter(target, e.attribute) || e.rgb }))
+                    .map(e => ({ ...e, light: ColorMix._emitter(target, e.attribute) || e.rgb })),
+                startsOn: ColorMix.SHINE.map(e => e.attribute).filter(a => target.getChannelsForAttribute(a).some(ch => ch.default > 0))
             };
             byCell.set(target.cellIndex, info);
         }
@@ -112,7 +140,7 @@ class ColorMix {
         }
         if (system !== 'add') return {};
 
-        const { base, lights, extra } = ColorMix._primaries(target);
+        const { base, lights, extra, startsOn } = ColorMix._primaries(target);
         const calibrated = mode === 'calibrated' && lights;
         let rest = [rgb.r, rgb.g, rgb.b];
         const bright = Math.max(...rest);
@@ -133,6 +161,7 @@ class ColorMix {
 
         const top = Math.max(...Object.values(out));
         if (calibrated && top > 0) Object.keys(out).forEach(a => { out[a] = out[a] / top * bright; });
+        startsOn.forEach(a => { if (out[a] === undefined) out[a] = 0; });
         return out;
     }
 

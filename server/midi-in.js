@@ -88,25 +88,35 @@ class MidiIn {
     _scan() {
         const files = this._files();
         [...this.devices.keys()].filter(f => !files.includes(f)).forEach(f => this._close(f));
-        files.filter(f => !this.devices.has(f)).forEach(f => this._open(f));
+        files.forEach(f => {
+            const before = this.devices.get(f);
+            if (before && before.child) {
+                if (performance.now() - before.openedAt >= SCAN_MS) before.error = null;
+                return;
+            }
+            if (before) this._close(f);
+            this._open(f, before);
+        });
     }
 
-    _open(file) {
+    _open(file, before = null) {
+        const again = !!before && performance.now() - before.openedAt < SCAN_MS * 1.5;
         const names = [...this.devices.values()].map(d => d.name);
         let name = this._name(file);
         for (let n = 2; names.includes(name); n++) name = `${this._name(file)}#${n}`;
         const parser = new MidiParser((m) => this.onMessage(`midi/${name}/${m.control}`, m));
         const child = spawn('cat', [path.join(this.dir, file)], { stdio: ['ignore', 'pipe', 'pipe'] });
-        const device = { name, file, child, error: null, out: undefined };
+        const device = { name, file, child, error: again ? before.error : null, out: undefined, openedAt: performance.now() };
         this.devices.set(file, device);
-        child.stdout.on('data', (data) => parser.push(data));
+        child.stdout.on('data', (data) => { device.error = null; parser.push(data); });
         child.stderr.on('data', (text) => {
-            device.error = String(text).trim().split(': ').pop();
-            console.warn(`[MIDI] ${name}: ${device.error}`);
+            const error = String(text).trim().split(': ').pop();
+            if (error !== device.error) console.warn(`[MIDI] ${name}: ${error}`);
+            device.error = error;
         });
         child.on('error', (e) => { device.error = e.message; });
         child.on('close', () => { if (this.devices.get(file) === device) { device.child = null; this._lost(device); } });
-        console.log(`[MIDI] ${name} connected`);
+        if (!again) console.log(`[MIDI] ${name} connected`);
         if (this.onFound) this.onFound(`midi/${name}/`);
     }
 

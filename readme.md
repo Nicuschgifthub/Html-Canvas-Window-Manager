@@ -58,6 +58,12 @@ The Command Line window understands for example:
 | `Store Cue 4 Seq 2 Fade 2` | Saves a cue with a fade of 2 seconds |
 | `Cue 4 Seq 2 Time 0 Thru 2` | Lights of this cue start one after the other |
 | `Go Seq 2` | Next cue |
+| `Goto Cue 3 Fade 5` | Goes to cue 3 in 5 seconds, this time only |
+| `Copy Cue 3 At 8` | Copies a cue. With a number that is already used nothing happens |
+| `Move Seq 1 Cue 3 Thru 5 At 10` | Moves several cues and keeps the distances |
+| `Copy Seq 1 Cue 2 Thru 4 At Seq 4` | Same numbers in another sequence |
+| `Delete Cue 3 Thru 8 Seq 1` | Deletes several cues |
+| `Off All` | All sequences off |
 | `Park 101 Dimmer At 40` | Light 101 stays at 40 %, also in a cue or a Blackout. `Unpark 101` lets go of it |
 | `Undo` | One step back |
 

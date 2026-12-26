@@ -5,6 +5,8 @@ const MidiFeedback = require('./midi-feedback.js');
 
 const RECENT_MS = 60000;
 const MAX_RECENT = 60;
+const AGAIN_MS = 100;
+const TAKE_OVER_MS = 300;
 
 class Inputs {
     constructor({ run, begin, changed, invalidate, toScreen = () => false, midi = {} }) {
@@ -25,7 +27,11 @@ class Inputs {
         this.midi.onFound = (prefix) => this.feedback.forget(prefix);
         this.midi.onGone = (prefix) => { this.feedback.forget(prefix); this._release(c => c.startsWith(prefix)); };
         this.osc = new OscIn((m) => this._osc(m));
-        this.dmx = new DmxIn({ onChange: invalidate, onControl: (control, value) => this.receive(control, value) });
+        this.dmx = new DmxIn({
+            onChange: invalidate,
+            onControl: (control, value) => this.receive(control, value),
+            onGone: (prefix) => this._release(c => c.startsWith(prefix))
+        });
         setInterval(() => this.dmx.tick(), 1000).unref();
     }
 
@@ -35,6 +41,7 @@ class Inputs {
         this.feedback.run(s.midi && s.feedback);
         this.feedback.forget('');
         this.osc.listen(s.osc ? s.oscPort : null);
+        if (!s.osc) this._release(c => c.startsWith('osc/'));
         this.dmx.configure(s.artnet);
     }
 
@@ -67,7 +74,7 @@ class Inputs {
         if (assignment && assignment.type && assignment.type !== 'none') this._memory()[control] = JSON.parse(JSON.stringify(assignment));
         else delete this._memory()[control];
         const known = this.recent.get(control);
-        if (known) { known.caught = false; known.wrote = null; }
+        if (known) { known.caught = false; known.wrote = null; known.turned = null; }
         this.feedback.assigned(control, this._memory()[control]);
         return true;
     }
@@ -92,13 +99,24 @@ class Inputs {
         this.receive(control, 0);
     }
 
-    screenMidi(client, device, bytes) {
+    _heardTwice(name, client, address) {
+        const at = this._screens.get(name), now = performance.now();
+        if (!at) return false;
+        if (at.client === client) { at.silentSince = null; return false; }
+        if (at.address !== address) return false;
+        at.silentSince ??= now;
+        return now - at.silentSince < TAKE_OVER_MS;
+    }
+
+    screenMidi(client, device, bytes, address = '') {
         if (!Array.isArray(bytes)) return;
         const name = String(device || 'MIDI').replace(/[\/\s]+/g, ' ').trim().slice(0, 40);
         const key = `${client}|${name}`;
+        if (this._heardTwice(name, client, address)) return;
         const at = this._screens.get(name);
+        if (!bytes.length) this._release(c => c.startsWith(`midi/${name}/`));
         if (!at || at.client !== client || !bytes.length) {
-            this._screens.set(name, { client, device: String(device || '') });
+            this._screens.set(name, { client, address, device: String(device || ''), silentSince: null });
             this.feedback.forget(`midi/${name}/`);
         }
         if (!FGMShowHandler.getShowFile().settings.input?.midi) return;
@@ -106,7 +124,13 @@ class Inputs {
         this._parsers.get(key).push(bytes.slice(0, 1024).map(b => Number(b) & 0xff));
     }
 
+    releaseScreen(client) {
+        const prefixes = [...this._screens].filter(([, at]) => at.client === client).map(([name]) => `midi/${name}/`);
+        this._release(c => prefixes.some(prefix => c.startsWith(prefix)));
+    }
+
     clientGone(client) {
+        this.releaseScreen(client);
         [...this._parsers.keys()].filter(k => k.startsWith(`${client}|`)).forEach(k => this._parsers.delete(k));
         [...this._screens].filter(([, at]) => at.client === client).forEach(([name]) => {
             this._screens.delete(name);
@@ -122,9 +146,11 @@ class Inputs {
     receive(control, value, ticks = null) {
         value = Math.max(0, Math.min(1, Number(value) || 0));
         if (this.feedback.heard(control, value)) return;
-        const known = this.recent.get(control) || { value: null, down: false, caught: false, wrote: null };
+        const known = this.recent.get(control) || { value: null, down: false, caught: false, wrote: null, at: 0 };
         const before = known.value;
-        Object.assign(known, { value, at: Date.now() });
+        const now = Date.now();
+        const again = now - known.at >= AGAIN_MS && (value === before || /\/note\d+$/.test(control));
+        Object.assign(known, { value, at: now });
         this.recent.delete(control);
         this.recent.set(control, known);
         if (this.recent.size > MAX_RECENT * 2) this._forget();
@@ -134,8 +160,8 @@ class Inputs {
         const label = `${control.split('/').slice(1).join(' ')}`;
         const own = a.type === MappingCore.TYPES.ATTRIBUTE || Inputs.isButton(a);
         this._begin(null, { key: own ? `input ${control}` : 'input', label, moving: true });
-        if (Inputs.isButton(a)) this._button(control, a, known, value);
-        else if (a.relative && ticks !== null) this._turn(control, a, Inputs.RELATIVE[a.relative]?.(ticks) || 0);
+        if (Inputs.isButton(a)) this._button(control, a, known, value, again);
+        else if (a.relative && ticks !== null) this._turn(control, a, known, Inputs.RELATIVE[a.relative]?.(ticks) || 0);
         else this._move(control, a, known, before, a.invert ? 1 - value : value);
         this._changed();
     }
@@ -149,15 +175,19 @@ class Inputs {
         return ['command', 'executorKey', 'programmerKey'].includes(a.type);
     }
 
-    _button(control, a, known, value) {
-        const down = value >= 0.5 || (value > 0 && /\/note\d+$/.test(control));
-        if (down === known.down) return;
+    _button(control, a, known, value, again) {
+        const flash = a.type === 'executorKey' && a.key === 'flash';
+        let down = value >= 0.5 || (value > 0 && /\/note\d+$/.test(control));
+        if (down === known.down) {
+            if (!down || !again) return;
+            if (flash) down = false;
+        }
         known.down = down;
         const client = `input:${control}`;
-        if (a.type === 'executorKey' && a.key === 'flash') this._run(`Seq ${a.slot} Flash ${down ? 'on' : 'off'}`, client);
+        if (flash) this._run(`Seq ${a.slot} Flash ${down ? 'on' : 'off'}`, client);
         else if (!down) return;
         else if (a.type === 'executorKey') this._run(`Seq ${a.slot} ${a.key}`, client);
-        else if (a.type === 'programmerKey') Mapping.programmerKey(a.key);
+        else if (a.type === 'programmerKey') this._run(`Key ${a.key}`, client);
         else this._run(a.line, client);
     }
 
@@ -189,9 +219,15 @@ class Inputs {
         }
     }
 
+    static position(a) {
+        if (a.type !== MappingCore.TYPES.ATTRIBUTE) return Inputs.current(a);
+        return MappingCore.controlNorm(a, MappingCore.attributeOf(a), Programmer.stageReader());
+    }
+
     _move(control, a, known, before, value) {
+        const moves = a.type === MappingCore.TYPES.ATTRIBUTE && MappingCore.modeOf(a).key !== 'absolute';
         if (a.pickup) {
-            const now = Inputs.current(a);
+            const now = Inputs.position(a);
             if (now !== null) {
                 if (known.wrote === null || Math.abs(now - known.wrote) > 0.02) known.caught = false;
                 if (!known.caught) {
@@ -204,17 +240,24 @@ class Inputs {
             known.wrote = value;
         }
         this._apply(control, a, value);
+        if (a.pickup && moves) known.wrote = Inputs.position(a);
     }
 
-    _turn(control, a, ticks) {
+    _turn(control, a, known, ticks) {
         const by = (a.invert ? -1 : 1) * ticks * (a.step || 0.005);
         if (!by) return;
         if (a.type === MappingCore.TYPES.ATTRIBUTE) {
-            Programmer.live(() => Programmer.nudgeAttribute(MappingCore.attributeOf(a), by, a.fids && a.fids.length ? a.fids : null));
+            Programmer.live(() => Mapping.turnAttribute(control, a, MappingCore.attributeOf(a), by, a.fids && a.fids.length ? a.fids : null));
             return;
         }
-        const now = Inputs.current(a);
-        if (now !== null) this._apply(control, a, Math.max(0, Math.min(1, now + by)));
+        const speed = a.type === MappingCore.TYPES.SPEED;
+        const read = () => (speed ? Speed.bpm(a.group) / SpeedGroups.FADER_BPM : Inputs.current(a));
+        const now = read();
+        if (now === null) return;
+        const from = known.turned && known.turned.now === now ? known.turned.wanted : now;
+        const wanted = Math.max(0, speed ? from + by : Math.min(1, from + by));
+        if (speed) Speed.set(a.group, wanted * SpeedGroups.FADER_BPM); else this._apply(control, a, wanted);
+        known.turned = { wanted, now: read() };
     }
 
     _apply(control, a, value) {
@@ -229,7 +272,7 @@ class Inputs {
             .map(control => {
                 const known = this.recent.get(control);
                 const a = mapped[control] || null;
-                const waits = !!(a && a.pickup && known && !known.caught && !Inputs.isButton(a) && Inputs.current(a) !== null);
+                const waits = !!(a && a.pickup && known && !known.caught && !Inputs.isButton(a) && Inputs.position(a) !== null);
                 return { control, assignment: a, value: known ? known.value : null, ago: known ? now - known.at : null, waits };
             });
         return {

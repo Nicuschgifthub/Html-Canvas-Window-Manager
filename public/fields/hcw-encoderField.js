@@ -34,6 +34,30 @@ class HCWEncoderField extends HCWBaseField {
         return GLOBAL_TYPES.CONTEXT_FIELDS.ENCODER;
     }
 
+    get holdTitleHeight() { return HCWEncoderField.TITLE_HEIGHT; }
+
+    static get TITLE_HEIGHT() { return 26; }
+
+    static carry(coarse, fine) {
+        const steps = Math.floor(fine);
+        coarse += steps / 255;
+        fine -= steps;
+        const all = coarse + fine / 255;
+        if (all <= 0) return [0, 0];
+        return all >= 1 ? [1, 0] : [Math.max(0, coarse), fine];
+    }
+
+    static layout({ x, y, sx, sy }) {
+        const showText = sy > 110;
+        const showBadges = sy >= 140;
+        const top = y + (showText ? this.TITLE_HEIGHT : 4);
+        const bottom = y + sy - (showBadges ? 38 : 4);
+        const outerRadius = Math.max(12, Math.min(Math.min(sx, sy) * 0.32, (bottom - top) / 2 - 8));
+        const lowest = bottom - outerRadius - 8;
+        const centerY = Math.min(lowest, Math.max(top + outerRadius + 8, y + sy * (showText ? 0.42 : 0.5)));
+        return { showText, showBadges, centerX: x + sx / 2, centerY, outerRadius };
+    }
+
     getV1_DMX() {
         return Math.round(this.value * 255);
     }
@@ -49,20 +73,7 @@ class HCWEncoderField extends HCWBaseField {
     }
 
     setFloats(val1, val2 = null) {
-        let v1 = val1;
-        let v2 = (val2 !== null) ? val2 : this.value2;
-
-        while (v2 >= 1.0) {
-            v2 -= 1.0;
-            v1 += (1 / 255);
-        }
-        while (v2 < 0.0) {
-            v2 += 1.0;
-            v1 -= (1 / 255);
-        }
-
-        this.value = Math.max(0, Math.min(1, v1));
-        this.value2 = Math.max(0, Math.min(1, v2));
+        [this.value, this.value2] = HCWEncoderField.carry(val1, val2 !== null ? val2 : this.value2);
 
         this._triggerCallback();
         this.updateFrame();
@@ -131,9 +142,7 @@ class HCWEncoderField extends HCWBaseField {
             this.renderProps.activeRing = null;
             this._lastInteractionAngle = null;
         } else if (interaction.type === 'scroll') {
-            const step = 0.01;
-            const direction = interaction.deltaY > 0 ? -1 : 1;
-            this.setFloats(this.value + (step * direction));
+            if (interaction.notches) this.setFloats(this.value - 0.01 * interaction.notches);
         }
     }
 
@@ -217,14 +226,8 @@ class HCWEncoderField extends HCWBaseField {
         if (!ctx) return;
 
         const { x, y, sx, sy } = contextwindow;
-        const showText = sy > 110;
-        const cx = x + (sx / 2);
-
-        let knobCy = showText ? y + (sy * 0.42) : y + (sy * 0.5);
-
-        const minDim = Math.min(sx, sy);
-        const outerRadius = Math.max(20, minDim * 0.32);
-        const innerRadius = Math.max(12, minDim * 0.18);
+        const { showText, showBadges, centerX: cx, centerY: knobCy, outerRadius } = HCWEncoderField.layout(contextwindow);
+        const innerRadius = Math.max(8, outerRadius * 0.56);
 
         this.renderProps.centerX = cx;
         this.renderProps.centerY = knobCy;
@@ -284,7 +287,7 @@ class HCWEncoderField extends HCWBaseField {
         ctx.fillStyle = GS.FIELDS.ENCODER.CENTER_BG;
         ctx.fill();
 
-        if (showText && sy >= 140) {
+        if (showBadges) {
             const v1Str = `V1: ${this._getFormattedValue(this.value)}`;
             const v2Str = `V2: ${this._getFormattedValue(this.value2)}`;
 

@@ -83,3 +83,32 @@ test('a show of a newer console is refused', () => {
     fs.writeFileSync(path.join(dir, 'newer.json'), JSON.stringify(show));
     assert.throws(() => store.open('newer.json'), /newer version/);
 });
+
+test('Save as with a similar name makes a second file', () => {
+    const files = [];
+    [['Act 1/2', 'Act 12'], ['Club night', 'Club Night!'], ['Шоу Москва', 'Шоу Казань'], ['演出一', '演出二']].forEach(([first, second]) => {
+        store.newShow(first);
+        const kept = store.info().fileName;
+        store.saveAs(second);
+        assert.notEqual(store.info().fileName, kept);
+        assert.deepEqual([read(kept).name, read(store.info().fileName).name], [first, second]);
+        store.saveAs(second);
+        files.push(kept, store.info().fileName);
+    });
+    assert.equal(new Set(files).size, 8);
+    assert.equal(ShowStore.slug('x'.repeat(300)).length, 50);
+});
+
+test('a full disk changes nothing', () => {
+    store.newShow('Friday');
+    store.markDirty();
+    const before = JSON.stringify([store.info(), fs.readdirSync(dir)]);
+    const { writeFileSync } = fs;
+    fs.writeFileSync = () => { throw new Error('ENOSPC'); };
+    try {
+        [() => store.saveAs('Saturday'), () => store.newShow('Sunday'), () => store.save()].forEach(job => assert.throws(job, /ENOSPC/));
+    } finally {
+        fs.writeFileSync = writeFileSync;
+    }
+    assert.equal(JSON.stringify([store.info(), fs.readdirSync(dir)]), before);
+});

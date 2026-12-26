@@ -1,4 +1,5 @@
 const dgram = require('dgram');
+const SendStats = require('./send-stats.js');
 
 const ARTNET_PORT = 6454;
 
@@ -6,7 +7,7 @@ class ArtNetSender {
     constructor() {
         this.socket = null;
         this.boundPort = null;
-        this.stats = { packets: 0, errors: 0, lastError: null };
+        this.stats = new SendStats('Art-Net');
         this._sequence = new Map();
         this._announced = new Set();
         this.onPacket = null;
@@ -67,15 +68,7 @@ class ArtNetSender {
             console.log(`[Art-Net] sending${universe ? ` universe ${universe}` : ''} to ${ip}:${port} (port-address ${portAddress})`);
         }
 
-        this.socket.send(packet, 0, packet.length, port, ip, (err) => {
-            if (err) {
-                this.stats.errors++;
-                if (this.stats.lastError !== err.message) console.error(`[Art-Net] send to ${ip} failed:`, err.message);
-                this.stats.lastError = err.message;
-            } else {
-                this.stats.packets++;
-            }
-        });
+        this.socket.send(packet, 0, packet.length, port, ip, (err) => this.stats.sent(ip, err));
     }
 }
 
